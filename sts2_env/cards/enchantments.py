@@ -127,6 +127,9 @@ def enchant_play_count_bonus(card: CardInstance) -> int:
     bonus += card.enchantments.get("Spiral", 0)
     if card.has_enchantment("Glam") and not card.combat_vars.get(_used_key("Glam")):
         bonus += card.enchantments.get("Glam", 0)
+    # Per-combat replay bonus from potions (e.g. SoldiersStew). Stored in
+    # combat_vars so reset_combat_enchantments clears it at combat end.
+    bonus += card.combat_vars.get("_enchant_potion_replay_bonus", 0)
     return bonus
 
 

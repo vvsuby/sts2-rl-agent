@@ -1208,6 +1208,28 @@ class NoDrawPower(PowerInstance):
         self.amount = 0
 
 
+class NoEnergyGainPower(PowerInstance):
+    """Blocks all energy gain for the owner this turn.
+
+    C# ref: NoEnergyGainPower.cs
+    - ModifyEnergyGain: returns 0 for the owner.
+    - AfterSideTurnEnd: remove self when owner's side ends turn.
+    StackType.Single.
+
+    Simplified: combat.gain_energy() checks owner.has_power(NO_ENERGY_GAIN)
+    and short-circuits to 0 if present.
+    """
+
+    power_type = PowerType.DEBUFF
+    stack_type = PowerStackType.SINGLE
+
+    def __init__(self, amount: int = 1):
+        super().__init__(PowerId.NO_ENERGY_GAIN, amount)
+
+    def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
+        self.amount = 0
+
+
 # ---------------------------------------------------------------------------
 # NostalgiaPower
 # ---------------------------------------------------------------------------
@@ -1902,6 +1924,7 @@ _ALL_POWERS: dict[PowerId, type[PowerInstance]] = {
     PowerId.NEUROSURGE: NeurosurgePower,
     PowerId.NIGHTMARE: NightmarePower,
     PowerId.NO_DRAW: NoDrawPower,
+    PowerId.NO_ENERGY_GAIN: NoEnergyGainPower,
     PowerId.NOSTALGIA: NostalgiaPower,
     PowerId.OBLIVION: OblivionPower,
     PowerId.ORBIT: OrbitPower,

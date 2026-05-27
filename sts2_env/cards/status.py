@@ -180,6 +180,18 @@ def make_burn() -> CardInstance:
     )
 
 
+def make_wither() -> CardInstance:
+    """STS2 Aeonglass status. Cost X / Status / NONE / unplayable.
+    End of turn (if still in hand): take 3 damage."""
+    return CardInstance(
+        card_id=CardId.WITHER, cost=-1, card_type=CardType.STATUS,
+        target_type=TargetType.NONE, rarity=CardRarity.STATUS,
+        keywords=frozenset({"unplayable"}),
+        effect_vars={"damage": WITHER_DAMAGE},
+        instance_id=_get_next_id(),
+    )
+
+
 def make_void() -> CardInstance:
     return CardInstance(
         card_id=CardId.VOID, cost=-1, card_type=CardType.STATUS,
@@ -1233,11 +1245,11 @@ def sovereign_blade_target_type(card: CardInstance, owner: Creature, target_type
     return target_type
 
 
-def is_sovereign_blade(card: CardInstance) -> bool:
-    return card.card_id == CardId.SOVEREIGN_BLADE
+def is_sovereign_blade(card: CardInstance | None) -> bool:
+    return card is not None and card.card_id == CardId.SOVEREIGN_BLADE
 
 
-def is_forgeable_sovereign_blade(card: CardInstance) -> bool:
+def is_forgeable_sovereign_blade(card: CardInstance | None) -> bool:
     return is_sovereign_blade(card) and not bool(card.combat_vars.get("_is_dupe"))
 
 
@@ -1379,6 +1391,21 @@ def burn_effect(card: CardInstance, combat: CombatState, target: Creature | None
 @register_turn_end_in_hand_hook(CardId.BURN)
 def burn_turn_end_in_hand(card: CardInstance, combat: CombatState, cards_in_hand_at_turn_end: int) -> None:
     _deal_self_damage(card, combat, card.effect_vars.get("damage", BURN_DAMAGE))
+
+
+# --- Wither (STS2 v0.106.1, Aeonglass status) -------------------------------
+WITHER_DAMAGE = 3
+
+
+@register_effect(CardId.WITHER)
+def wither_effect(card, combat, target):
+    """Unplayable. End-of-turn (if still in hand): deal 3 damage to player."""
+    pass
+
+
+@register_turn_end_in_hand_hook(CardId.WITHER)
+def wither_turn_end_in_hand(card, combat, cards_in_hand_at_turn_end):
+    _deal_self_damage(card, combat, card.effect_vars.get("damage", WITHER_DAMAGE))
 
 
 @register_effect(CardId.DAZED)

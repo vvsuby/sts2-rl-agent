@@ -1009,6 +1009,10 @@ class TestPotionInstance:
 
         assert combat.use_potion(0, target_index=FIRST_ALLY_PLAYER_TARGET_INDEX)
 
+        # Per the tooltip, SoldiersStew's +1 replay only applies for the
+        # current combat. We now store it in ``combat_vars`` (combat-scoped)
+        # instead of mutating the permanent ``base_replay_count``, so the
+        # bonus disappears on the next ``reset_combat_enchantments`` call.
         for card in [
             ally_hand_strike,
             ally_draw_strike,
@@ -1016,9 +1020,12 @@ class TestPotionInstance:
             ally_exhaust_strike,
             ally_play_strike,
         ]:
-            assert card.base_replay_count == SOLDIERS_STEW_REPLAY_GAIN
+            assert card.base_replay_count == 0
+            assert card.combat_vars.get("_enchant_potion_replay_bonus") == SOLDIERS_STEW_REPLAY_GAIN
         assert ally_defend.base_replay_count == 0
+        assert ally_defend.combat_vars.get("_enchant_potion_replay_bonus") in (None, 0)
         assert primary_strike.base_replay_count == 0
+        assert primary_strike.combat_vars.get("_enchant_potion_replay_bonus") in (None, 0)
 
     def test_bottled_potential_moves_hand_into_draw_pile_then_draws_five(self):
         combat = _make_silent_combat()

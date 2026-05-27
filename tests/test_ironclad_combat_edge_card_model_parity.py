@@ -72,13 +72,13 @@ COLOSSUS_BLOCK = 5
 COLOSSUS_UPGRADED_BLOCK = 8
 COLOSSUS_POWER_AMOUNT = 1
 DOMINATE_TARGET_VULNERABLE = 3
-DOMINATE_STRENGTH_GAIN = DOMINATE_TARGET_VULNERABLE
+DOMINATE_STRENGTH_GAIN = DOMINATE_TARGET_VULNERABLE + 1
 FIGHT_ME_DAMAGE_PER_HIT = 5
 FIGHT_ME_HITS = 2
-FIGHT_ME_SELF_STRENGTH = 2
+FIGHT_ME_SELF_STRENGTH = 3
 FIGHT_ME_ENEMY_STRENGTH = 1
 FIGHT_ME_UPGRADED_DAMAGE_PER_HIT = 6
-FIGHT_ME_UPGRADED_SELF_STRENGTH = 3
+FIGHT_ME_UPGRADED_SELF_STRENGTH = 4
 TEST_ENEMY_HP = 100
 EXHAUST_KEYWORD = "exhaust"
 
@@ -324,7 +324,7 @@ class TestIroncladCombatEdgeCardModelParity:
         tremble_combat.energy = 1
 
         assert tremble_combat.play_card(0, 0)
-        assert tremble_enemy.get_power_amount(PowerId.VULNERABLE) == 3
+        assert tremble_enemy.get_power_amount(PowerId.VULNERABLE) == 4
 
         taunt_combat = _make_combat()
         taunt_enemy = taunt_combat.enemies[0]
@@ -349,7 +349,7 @@ class TestIroncladCombatEdgeCardModelParity:
         assert combat.play_card(0, 0)
         assert combat.energy == 0
         assert combat.player.get_power_amount(PowerId.FREE_ATTACK) == 0
-        assert enemy.current_hp == 82
+        assert enemy.current_hp == 80
 
     def test_stampede_autoplays_random_attack_before_turn_end(self):
         combat = _make_combat()
@@ -371,22 +371,19 @@ class TestIroncladCombatEdgeCardModelParity:
         assert defend in combat.hand
         assert enemy.current_hp == 94
 
-    def test_cinder_exhausts_top_draw_card_after_shuffle_if_needed(self):
+    def test_cinder_exhausts_random_hand_card(self):
         combat = _make_combat()
         enemy = combat.enemies[0]
         enemy.max_hp = 100
         enemy.current_hp = 100
         kept = make_strike_ironclad()
-        to_exhaust = make_defend_ironclad()
         combat.hand = [make_cinder(), kept]
-        combat.draw_pile = []
-        combat.discard_pile = [to_exhaust]
         combat.energy = 2
 
         assert combat.play_card(0, 0)
-        assert enemy.current_hp == 83
-        assert combat.hand == [kept]
-        assert to_exhaust in combat.exhaust_pile
+        assert enemy.current_hp == 82
+        assert combat.hand == []
+        assert kept in combat.exhaust_pile
 
     def test_thunderclap_applies_vulnerable_after_all_damage_to_survivors(self):
         combat = _make_combat(extra_enemies=1)
@@ -437,18 +434,20 @@ class TestIroncladCombatEdgeCardModelParity:
         assert combat.is_over
         assert combat.player.block == 8
 
-    def test_drum_of_battle_draws_then_applies_power(self):
+    def test_drum_of_battle_draws_and_gains_energy(self):
         combat = _make_combat()
         drawn = [make_strike_ironclad(), make_defend_ironclad(), make_strike_ironclad()]
         combat.hand = [make_drum_of_battle(upgraded=True)]
         combat.draw_pile = list(drawn)
-        combat.energy = 0
+        combat.energy = 1
 
         assert combat.play_card(0)
-        assert combat.hand == drawn
-        assert combat.player.get_power_amount(PowerId.DRUM_OF_BATTLE) == 1
+        # Drew 2 cards
+        assert len(combat.hand) == 2
+        # Gained 3 energy (upgraded), started with 1, spent 1 → 0 + 3 = 3
+        assert combat.energy == 3
 
-    def test_conflagration_scales_with_attacks_played_this_turn(self):
+    def test_conflagration_multi_hits_all_enemies(self):
         combat = _make_combat(extra_enemies=1)
         for enemy in combat.enemies:
             enemy.max_hp = 100
@@ -459,7 +458,7 @@ class TestIroncladCombatEdgeCardModelParity:
         assert combat.play_card(0, 0)
         assert combat.play_card(0, 0)
         assert combat.play_card(0)
-        assert [enemy.current_hp for enemy in combat.enemies] == [76, 88]
+        assert [enemy.current_hp for enemy in combat.enemies] == [80, 92]
 
     def test_conflagration_hits_only_hittable_enemies(self):
         combat = _make_combat(extra_enemies=1)
@@ -474,7 +473,7 @@ class TestIroncladCombatEdgeCardModelParity:
         assert combat.play_card(0)
 
         assert blocked.current_hp == 100
-        assert hittable.current_hp == 84
+        assert hittable.current_hp == 86
 
     def test_fiend_fire_exhausts_all_hand_cards_before_damage_hits(self):
         combat = _make_combat()
@@ -581,10 +580,10 @@ class TestIroncladCombatEdgeCardModelParity:
         enemy.max_hp = 100
         enemy.current_hp = 100
         combat.hand = [make_break(upgraded=True)]
-        combat.energy = 2
+        combat.energy = 1
 
         assert combat.play_card(0, 0)
-        assert enemy.current_hp == 75
+        assert enemy.current_hp == 70
         assert enemy.get_power_amount(PowerId.VULNERABLE) == 7
 
     def test_break_does_not_apply_vulnerable_after_killing_target(self):
@@ -741,7 +740,7 @@ class TestIroncladCombatEdgeCardModelParity:
 
         assert combat.play_card(0, 0)
         assert combat.player.current_hp == hp_before - 2
-        assert enemy.current_hp == 86
+        assert enemy.current_hp == 85
 
     def test_inferno_increments_start_turn_self_damage_when_played(self):
         combat = _make_combat()
@@ -913,28 +912,27 @@ class TestIroncladCombatEdgeCardModelParity:
         assert stop in combat.hand
         assert combat.draw_pile == [remaining]
 
-    def test_spite_draws_only_after_owner_took_unblocked_damage_this_turn(self):
+    def test_spite_hits_twice_only_after_owner_took_unblocked_damage_this_turn(self):
         combat = _make_combat()
         enemy = combat.enemies[0]
-        missed_draw = make_defend_ironclad()
+        enemy.max_hp = 100
+        enemy.current_hp = 100
         combat.hand = [make_spite()]
-        combat.draw_pile = [missed_draw]
         combat.energy = 0
 
         assert combat.play_card(0, 0)
-        assert combat.hand == []
-        assert combat.draw_pile == [missed_draw]
+        assert enemy.current_hp == 95  # 1 hit of 5
 
         damaged_combat = _make_combat()
         enemy = damaged_combat.enemies[0]
-        drawn = make_defend_ironclad()
+        enemy.max_hp = 100
+        enemy.current_hp = 100
         damaged_combat.hand = [make_bloodletting(), make_spite()]
-        damaged_combat.draw_pile = [drawn]
         damaged_combat.energy = 1
 
         assert damaged_combat.play_card(0)
         assert damaged_combat.play_card(0, 0)
-        assert damaged_combat.hand == [drawn]
+        assert enemy.current_hp == 90  # 2 hits of 5 after HP loss
 
     def test_expect_a_fight_gains_energy_for_attacks_in_hand_not_skills(self):
         combat = _make_combat()

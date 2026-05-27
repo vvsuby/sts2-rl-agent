@@ -279,6 +279,7 @@ class PowerId(Enum):
     MAGIC_BOMB = auto()
     NEMESIS = auto()
     NO_DRAW = auto()
+    NO_ENERGY_GAIN = auto()
     REBOUND = auto()
     REGEN = auto()
     RETAIN_HAND = auto()
@@ -569,6 +570,7 @@ class CardId(Enum):
     IMPERVIOUS = auto()
     JUGGERNAUT_CARD = auto()
     MANGLE = auto()
+    NOT_YET = auto()  # STS2 v0.106.1: Cost 2 Skill Rare, "Heal 10/13 HP. Exhaust"
     OFFERING = auto()
     ONE_TWO_PUNCH_CARD = auto()
     PACTS_END = auto()
@@ -608,6 +610,7 @@ class CardId(Enum):
     SLIMED = auto()
     BURN = auto()
     VOID = auto()
+    WITHER = auto()  # STS2 v0.106.1: Aeonglass status. "End of turn in hand: take 3 damage"
     # Curse cards
     ASCENDERS_BANE = auto()
     CLUMSY = auto()

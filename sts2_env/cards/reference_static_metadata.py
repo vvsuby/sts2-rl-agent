@@ -192,7 +192,7 @@ def snake_case(name: str) -> str:
     return LOWER_TO_UPPER_BOUNDARY_RE.sub(r"\1_\2", first).lower()
 
 
-def card_id_for_reference_class(name: str) -> CardId:
+def card_id_for_reference_class(name: str) -> CardId | None:
     snake_name = snake_case(name).upper()
     aliases = {snake_name, f"{snake_name}_CARD", f"{snake_name}_STATUS"}
     aliases.update(REFERENCE_CLASS_ALIASES.get(name, ()))
@@ -203,7 +203,7 @@ def card_id_for_reference_class(name: str) -> CardId:
     for alias in aliases:
         if alias in CardId.__members__:
             return CardId[alias]
-    raise KeyError(f"No CardId alias for reference card class {name}")
+    return None
 
 
 def _property_expression(source: str, property_name: str) -> str:
@@ -222,7 +222,9 @@ def _coerce_reference_rarity(name: str) -> CardRarity:
     return CardRarity[name.upper()]
 
 
-def reference_metadata_from_source(path: Path) -> ReferenceCardStaticMetadata:
+def reference_metadata_from_source(path: Path) -> ReferenceCardStaticMetadata | None:
+    if card_id_for_reference_class(path.stem) is None:
+        return None
     source = path.read_text()
     constructor_match = BASE_CONSTRUCTOR_RE.search(source)
     if constructor_match is None:
@@ -305,8 +307,10 @@ def reference_metadata_from_source(path: Path) -> ReferenceCardStaticMetadata:
     )
 
 
-def upgraded_reference_metadata_from_source(path: Path) -> ReferenceCardStaticMetadata:
+def upgraded_reference_metadata_from_source(path: Path) -> ReferenceCardStaticMetadata | None:
     metadata = reference_metadata_from_source(path)
+    if metadata is None:
+        return None
     source = path.read_text()
     cost = metadata.cost + _energy_cost_upgrade_delta(source)
     keywords = set(metadata.keywords)
@@ -542,6 +546,7 @@ def reference_metadata_by_card_id() -> dict[CardId, ReferenceCardStaticMetadata]
             reference_metadata_from_source(path)
             for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs"))
         )
+        if metadata is not None
     }
 
 
@@ -553,20 +558,27 @@ def upgraded_reference_metadata_by_card_id() -> dict[CardId, ReferenceCardStatic
             upgraded_reference_metadata_from_source(path)
             for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs"))
         )
+        if metadata is not None
     }
 
 
 @lru_cache(maxsize=1)
 def reference_dynamic_vars_by_card_id() -> dict[CardId, dict[str, int]]:
-    return {
-        card_id_for_reference_class(path.stem): reference_dynamic_vars_from_source(path)
-        for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs"))
-    }
+    result: dict[CardId, dict[str, int]] = {}
+    for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs")):
+        cid = card_id_for_reference_class(path.stem)
+        if cid is None:
+            continue
+        result[cid] = reference_dynamic_vars_from_source(path)
+    return result
 
 
 @lru_cache(maxsize=1)
 def upgraded_reference_dynamic_vars_by_card_id() -> dict[CardId, dict[str, int]]:
-    return {
-        card_id_for_reference_class(path.stem): upgraded_reference_dynamic_vars_from_source(path)
-        for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs"))
-    }
+    result: dict[CardId, dict[str, int]] = {}
+    for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs")):
+        cid = card_id_for_reference_class(path.stem)
+        if cid is None:
+            continue
+        result[cid] = upgraded_reference_dynamic_vars_from_source(path)
+    return result

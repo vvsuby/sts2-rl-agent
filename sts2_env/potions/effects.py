@@ -726,9 +726,15 @@ def _snecko_oil(combat: CombatState, user: Creature, target: Creature | None) ->
 
 
 def _soldiers_stew(combat: CombatState, user: Creature, target: Creature | None) -> None:
-    """All Strike-tagged cards gain +1 base replay count.
+    """All Strike-tagged cards gain +1 replay this combat.
 
-    Adds replay_count attribute if available.
+    The in-game tooltip is "during *this combat*, cards with 'strike' in
+    their name gain +1 reuse" -- so the bonus must reset at combat end.
+    Previously we mutated ``base_replay_count`` directly, which is a
+    permanent attribute (snapshotted at card creation), so the boost
+    persisted across every later fight in the run. Use a combat-scoped
+    field via the enchantment combat_vars channel so
+    ``reset_combat_enchantments`` clears it automatically.
     """
     from sts2_env.core.enums import CardTag
     t = target if target is not None else user
@@ -737,9 +743,12 @@ def _soldiers_stew(combat: CombatState, user: Creature, target: Creature | None)
         return
     for pile in state.all_piles:
         for card in pile:
-            if hasattr(card, "tags") and CardTag.STRIKE in card.tags:
-                if hasattr(card, "base_replay_count"):
-                    card.base_replay_count += SOLDIERS_STEW_REPLAY_GAIN
+            if not (hasattr(card, "tags") and CardTag.STRIKE in card.tags):
+                continue
+            if not hasattr(card, "combat_vars"):
+                continue
+            key = "_enchant_potion_replay_bonus"
+            card.combat_vars[key] = card.combat_vars.get(key, 0) + SOLDIERS_STEW_REPLAY_GAIN
 
 
 # =====================================================================

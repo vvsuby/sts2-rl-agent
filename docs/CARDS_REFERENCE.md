@@ -159,9 +159,9 @@
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 17, CardsToExhaust: 1}
-- **Effect:** Deal Damage to target enemy; Exhaust card(s) from hand; Shuffle draw pile
-- **Upgrade:** Damage+5
+- **Vars:** {Damage: 18}
+- **Effect:** Deal Damage to target enemy; Exhaust 1 random card from hand
+- **Upgrade:** Damage+6
 ### Havoc
 - **ID:** HAVOC
 - **Color:** ironclad
@@ -290,9 +290,9 @@
 - **Type:** Skill
 - **Rarity:** Common
 - **Target:** AnyEnemy
-- **Keywords:** None
+- **Keywords:** Exhaust
 - **Tags:** None
-- **Vars:** {VulnerablePower: 2}
+- **Vars:** {VulnerablePower: 3}
 - **Effect:** Apply Vulnerable to target
 - **Upgrade:** Vulnerable+1
 ### TrueGrit
@@ -415,21 +415,21 @@
 - **Target:** AnyEnemy
 - **Keywords:** Exhaust
 - **Tags:** None
-- **Vars:** {StrengthPerVulnerable: 1}
-- **Effect:** Apply Strength to self
-- **Upgrade:** Remove Exhaust
+- **Vars:** {VulnerablePower: 1, StrengthPerVulnerable: 1}
+- **Effect:** Apply Vulnerable to target; gain Strength equal to target's Vulnerable
+- **Upgrade:** Vulnerable+1; Remove Exhaust
 ### DrumOfBattle
 - **ID:** DRUM_OF_BATTLE
 - **Color:** ironclad
-- **Cost:** 0
-- **Type:** Power
+- **Cost:** 1
+- **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {DrumOfBattlePower: 1, Cards: 2}
-- **Effect:** Apply DrumOfBattle to self; Draw card(s)
-- **Upgrade:** Cards+1
+- **Vars:** {Cards: 2, Energy: 2}
+- **Effect:** Draw 2 cards. Gain 2 Energy when exhausted.
+- **Upgrade:** Energy+1
 ### EvilEye
 - **ID:** EVIL_EYE
 - **Color:** ironclad
@@ -476,8 +476,8 @@
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 5, StrengthPower: 2, EnemyStrength: 1}
-- **Effect:** Deal Damage to target enemy multiple times; Apply Strength to self; Apply Strength to target
+- **Vars:** {Damage: 5, Repeat: 2, StrengthPower: 3, EnemyStrength: 1}
+- **Effect:** Deal Damage 2x to target enemy; Apply Strength to self; Apply Strength to target
 - **Upgrade:** Damage+1; Strength+1
 ### FlameBarrier
 - **ID:** FLAME_BARRIER
@@ -524,8 +524,8 @@
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 14, HpLoss: 2}
-- **Effect:** Deal Damage to target enemy; Deal non-attack damage
+- **Vars:** {Damage: 15, HpLoss: 2}
+- **Effect:** Lose 2 HP. Deal Damage to target enemy.
 - **Upgrade:** Damage+5
 ### HowlFromBeyond
 - **ID:** HOWL_FROM_BEYOND
@@ -657,9 +657,9 @@
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 6, Cards: 1}
-- **Effect:** Deal Damage to target enemy; Draw card(s)
-- **Upgrade:** Damage+3
+- **Vars:** {Damage: 5, Repeat: 2}
+- **Effect:** Deal 5 damage. If you lost HP this turn, hit twice.
+- **Upgrade:** Repeat+1
 ### Stampede
 - **ID:** STAMPEDE
 - **Color:** ironclad
@@ -717,7 +717,7 @@
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 12}
+- **Vars:** {Damage: 14}
 - **Effect:** Deal Damage to target enemy; Apply FreeAttack to self
 - **Upgrade:** Damage+6
 ### Uppercut
@@ -811,7 +811,7 @@
 - **Color:** ironclad
 - **Cost:** 1
 - **Type:** Skill
-- **Rarity:** Rare
+- **Rarity:** Uncommon
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
@@ -827,9 +827,9 @@
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {CalcBase: 8, ExtraDamage: 2, CalculatedDamage: dynamic}
-- **Effect:** Deal Damage to ALL enemies
-- **Upgrade:** Damage+1; CalculationBase+1; ExtraDamage+1
+- **Vars:** {Damage: 2, Repeat: 4}
+- **Effect:** Deal 2 damage to ALL enemies 4 times.
+- **Upgrade:** Repeat+1
 ### CrimsonMantle
 - **ID:** CRIMSON_MANTLE
 - **Color:** ironclad
@@ -1017,11 +1017,11 @@
 - **Type:** Skill
 - **Rarity:** Rare
 - **Target:** Self
-- **Keywords:** Exhaust
+- **Keywords:** None
 - **Tags:** None
 - **Vars:** None
-- **Effect:** Draw card(s); Exhaust card(s) from hand
-- **Upgrade:** Cost-1
+- **Effect:** Exhaust your hand. Add that many random cards to your hand.
+- **Upgrade:** Generated cards are upgraded
 ### Tank
 - **ID:** TANK
 - **Color:** ironclad
@@ -1073,7 +1073,7 @@
 ### Break
 - **ID:** BREAK
 - **Color:** ironclad
-- **Cost:** 2
+- **Cost:** 1
 - **Type:** Attack
 - **Rarity:** Ancient
 - **Target:** AnyEnemy
@@ -1081,7 +1081,7 @@
 - **Tags:** None
 - **Vars:** {Damage: 20, VulnerablePower: 5}
 - **Effect:** Deal Damage to target enemy; Apply Vulnerable to target
-- **Upgrade:** Damage+5; Vulnerable+2
+- **Upgrade:** Damage+10; Vulnerable+2
 ### Corruption
 - **ID:** CORRUPTION
 - **Color:** ironclad

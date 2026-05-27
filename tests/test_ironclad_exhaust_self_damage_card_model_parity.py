@@ -273,7 +273,7 @@ class TestIroncladExhaustSelfDamageCardModelParity:
         assert combat.play_card(0)
         assert combat.play_card(0, 0)
         assert combat.player.current_hp == start_hp - 2
-        assert enemy.current_hp == 86
+        assert enemy.current_hp == 85
         assert combat.player.get_power_amount(PowerId.STRENGTH) == 1
         assert [event[1] for event in combat._damage_events_combat[-2:]] == [combat.player, enemy]  # noqa: SLF001
 

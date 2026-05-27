@@ -24,106 +24,80 @@ class ActConfig:
 
 # ── Act definitions ───────────────────────────────────────────────────
 
+# NOTE on indexing: the sim uses ``current_act_index = 0`` for the FIRST act
+# the player encounters (game's "Act 1" / Overgrowth), 1 for game Act 2 (Hive),
+# 2 for game Act 3 (Glory). So ``acts[0]`` *is* game Act 1.
+#
+# The C# game has no "Act 0" -- our variable names ACT_0/1/2 refer to the
+# list-index position, not to any in-game label. STS2 also has Underdocks as
+# an alternate Act 1 (unlocked progression), not modelled here yet.
+
+
 ACT_0 = ActConfig(
+    # Game Act 1: Overgrowth.
+    # Source: decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Acts/Overgrowth.cs
     act_index=0,
-    num_rooms=15,
-    boss_ids=["TheLich"],
-    elite_ids=["SentryAndSentry", "GremlinNob", "BookOfStabbing"],
+    num_rooms=15,  # Overgrowth.BaseNumberOfRooms = 15
+    num_weak_encounters=3,  # Overgrowth.NumberOfWeakEncounters = 3
+    # boss/elite/encounter id lists are *documentation only* -- the actual
+    # encounter pools come from sts2_env/encounters/act1.py via
+    # _get_encounter_pools(). Only event_ids is consumed.
+    boss_ids=["Vantom", "CeremonialBeast", "TheKin"],
+    elite_ids=["BygoneEffigy", "Byrdonis", "PhrogParasite"],
     weak_encounter_ids=[
-        "TwoLouses", "ThreeJawWorms", "SmallSlimes",
-        "Cultist", "GremlinGang",
+        "NibbitsWeak", "SlimesWeak", "ShrinkerBeetleWeak", "FuzzyWurmCrawlerWeak",
     ],
     strong_encounter_ids=[
-        "BlueSlaver", "RedSlaver", "FungiBeast",
-        "LooterGroup", "ExordiumWildlife", "LotOfSlimes",
+        "CubexConstructNormal", "FlyconidNormal", "FogmogNormal",
+        "InkletsNormal", "MawlerNormal", "NibbitsNormal",
+        "OvergrowthCrawlers", "RubyRaidersNormal", "SlimesNormal",
+        "SlitheringStranglerNormal", "SnappingJaxfruitNormal", "VineShamblerNormal",
     ],
+    # Authoritative: Overgrowth.AllEvents (13 events). Neow is an AncientEvent
+    # handled at run start, not in this pool.
     event_ids=[
-        "AbyssalBaths", "Amalgamator", "BattlewornDummy", "BrainLeech",
-        "Bugslayer", "ByrdonisNest", "ColorfulPhilosophers",
-        "ColossalFlower", "Darv", "DenseVegetation",
-        "DoorsOfLightAndDark", "DrowningBeacon",
-        "GraveOfTheForgotten", "HungryForMushrooms",
-        "InfestedAutomaton", "LostWisp", "Nonupeipe",
-        "Orobas", "Pael", "PunchOff", "Reflections",
-        "RoomFullOfCheese", "RoundTeaParty", "SapphireSeed",
-        "SelfHelpBook", "SpiritGrafter", "SunkenStatue",
-        "SunkenTreasury", "TabletOfTruth", "Tanx",
-        "TeaMaster", "Tezcatara", "TheLegendsWereTrue",
-        "ThisOrThat", "TinkerTime", "TrashHeap", "Trial",
-        "UnrestSite", "Vakuu", "Wellspring",
-        "WoodCarvings", "ZenWeaver",
+        "AromaOfChaos", "ByrdonisNest", "DenseVegetation",
+        "JungleMazeAdventure", "LuminousChoir", "MorphicGrove",
+        "SapphireSeed", "SunkenStatue", "TabletOfTruth",
+        "UnrestSite", "Wellspring", "WhisperingHollow",
+        "WoodCarvings",
     ],
 )
 
 ACT_1 = ActConfig(
+    # Game Act 2: Hive.
+    # Source: decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Acts/Hive.cs
     act_index=1,
-    num_rooms=14,  # C# Hive.BaseNumberOfRooms = 14
-    num_weak_encounters=2,  # C# Hive.NumberOfWeakEncounters = 2
-    boss_ids=["TheCollector", "Automaton", "Champ"],
-    elite_ids=["TaskMaster", "SphericGuardian", "Snecko"],
-    weak_encounter_ids=[
-        "SnakePlant", "Centurion", "ThreeByrds",
-    ],
-    strong_encounter_ids=[
-        "SlaverGroup", "BookOfStabbing", "MushroomGroup",
-    ],
+    num_rooms=14,  # Hive.BaseNumberOfRooms = 14
+    num_weak_encounters=2,  # Hive.NumberOfWeakEncounters = 2
+    boss_ids=["TheInsatiable", "KnowledgeDemon", "KaiserCrab"],
+    elite_ids=[],  # TODO: populate from Hive.GenerateAllEncounters
+    weak_encounter_ids=[],
+    strong_encounter_ids=[],
+    # Hive.AllEvents (10 events). Ancient events Orobas/Pael/Tezcatara are
+    # handled separately as one-shot encounters during the act.
     event_ids=[
-        "AbyssalBaths", "Amalgamator", "AromaOfChaos",
-        "BattlewornDummy", "Bugslayer", "ByrdonisNest",
-        "ColorfulPhilosophers", "ColossalFlower", "CrystalSphere",
-        "Darv", "DenseVegetation", "DollRoom",
-        "DoorsOfLightAndDark", "DrowningBeacon", "EndlessConveyor",
-        "FakeMerchant", "FieldOfManSizedHoles",
-        "GraveOfTheForgotten", "HungryForMushrooms",
-        "InfestedAutomaton", "JungleMazeAdventure",
-        "LostWisp", "LuminousChoir", "MorphicGrove",
-        "Nonupeipe", "Orobas", "Pael", "PotionCourier",
-        "PunchOff", "RanwidTheElder", "Reflections",
-        "RelicTrader", "RoundTeaParty", "SapphireSeed",
-        "SelfHelpBook", "SlipperyBridge", "SpiralingWhirlpool",
-        "SpiritGrafter", "StoneOfAllTime", "SunkenStatue",
-        "SunkenTreasury", "Symbiote", "TabletOfTruth",
-        "Tanx", "Tezcatara", "TheFutureOfPotions",
-        "TheLanternKey", "ThisOrThat", "TinkerTime",
-        "TrashHeap", "Trial", "UnrestSite", "Vakuu",
-        "WaterloggedScriptorium", "WelcomeToWongos",
-        "Wellspring", "WhisperingHollow", "WoodCarvings",
-        "ZenWeaver",
+        "Amalgamator", "Bugslayer", "ColorfulPhilosophers",
+        "ColossalFlower", "FieldOfManSizedHoles", "InfestedAutomaton",
+        "LostWisp", "SpiritGrafter", "TheLanternKey", "ZenWeaver",
     ],
 )
 
 ACT_2 = ActConfig(
+    # Game Act 3: Glory.
+    # Source: decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Acts/Glory.cs
+    # NOTE: Doormaker was replaced by Aeonglass in v0.106.1.
     act_index=2,
-    num_rooms=13,  # C# Glory.BaseNumberOfRooms = 13
-    num_weak_encounters=2,  # C# Glory.NumberOfWeakEncounters = 2
-    boss_ids=["AwakenedOne", "TimeEater", "DonuAndDeca"],
-    elite_ids=["GiantHead", "Nemesis", "Reptomancer"],
-    weak_encounter_ids=[
-        "Darkling", "OrbWalker",
-    ],
-    strong_encounter_ids=[
-        "WrithingMass", "Transient", "Maw",
-    ],
+    num_rooms=15,  # Glory.BaseNumberOfRooms
+    num_weak_encounters=3,
+    boss_ids=["Aeonglass", "Champ", "TheCollector"],
+    elite_ids=[],  # TODO
+    weak_encounter_ids=[],
+    strong_encounter_ids=[],
+    # Glory.AllEvents (7 events) + Tanx is an *AncientEvent* (one-shot).
     event_ids=[
-        "AbyssalBaths", "Amalgamator", "AromaOfChaos",
-        "BattlewornDummy", "Bugslayer", "ByrdonisNest",
-        "ColorfulPhilosophers", "ColossalFlower", "CrystalSphere",
-        "Darv", "DenseVegetation", "DoorsOfLightAndDark",
-        "DrowningBeacon", "EndlessConveyor", "FakeMerchant",
-        "FieldOfManSizedHoles", "GraveOfTheForgotten",
-        "HungryForMushrooms", "InfestedAutomaton",
-        "JungleMazeAdventure", "LostWisp", "LuminousChoir",
-        "MorphicGrove", "Nonupeipe", "Orobas", "Pael",
-        "PotionCourier", "PunchOff", "RanwidTheElder",
-        "Reflections", "RelicTrader", "RoundTeaParty",
-        "SapphireSeed", "SelfHelpBook", "SlipperyBridge",
-        "SpiralingWhirlpool", "SpiritGrafter",
-        "SunkenStatue", "SunkenTreasury", "Symbiote",
-        "TabletOfTruth", "Tanx", "Tezcatara",
-        "TheFutureOfPotions", "TheLanternKey", "ThisOrThat",
-        "TinkerTime", "TrashHeap", "Trial", "UnrestSite",
-        "Vakuu", "WaterloggedScriptorium", "Wellspring",
-        "WhisperingHollow", "WoodCarvings", "ZenWeaver",
+        "BattlewornDummy", "GraveOfTheForgotten", "HungryForMushrooms",
+        "Reflections", "RoundTeaParty", "Trial", "TinkerTime",
     ],
 )
 

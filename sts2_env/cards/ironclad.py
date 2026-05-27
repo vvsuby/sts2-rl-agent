@@ -328,13 +328,18 @@ def make_breakthrough(upgraded: bool = False) -> CardInstance:
 
 
 # --- Cinder ---
+# STS2 v0.106.1: Cost 2 Attack Common. Damage 18 (+6 upg). Exhaust 1 random
+# card from HAND (not draw pile). C# ref: Cinder.cs.
 @register_effect(CardId.CINDER)
 def cinder(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     assert target is not None
     _deal_damage_to_target(card, combat, target)
     owner = _owner(card, combat)
-    exhaust_count = card.effect_vars.get("cards_to_exhaust", 1)
-    combat.exhaust_from_draw_pile(owner, exhaust_count)
+    state = combat.combat_player_state_for(owner)
+    hand = list(state.hand) if state is not None else list(combat.hand)
+    if hand:
+        target_card = combat.combat_card_selection_rng.choice(hand)
+        combat.exhaust_card(target_card)
 
 
 def make_cinder(upgraded: bool = False) -> CardInstance:
@@ -344,8 +349,7 @@ def make_cinder(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.COMMON,
-        base_damage=22 if upgraded else 17,
-        effect_vars={"cards_to_exhaust": 1},
+        base_damage=24 if upgraded else 18,
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -611,7 +615,7 @@ def make_thunderclap(upgraded: bool = False) -> CardInstance:
 @register_effect(CardId.TREMBLE)
 def tremble(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     assert target is not None
-    vuln = card.effect_vars.get("vulnerable", 2)
+    vuln = card.effect_vars.get("vulnerable", 3)
     combat.apply_power_to(target, PowerId.VULNERABLE, vuln)
 
 
@@ -622,7 +626,8 @@ def make_tremble(upgraded: bool = False) -> CardInstance:
         card_type=CardType.SKILL,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.COMMON,
-        effect_vars={"vulnerable": 3 if upgraded else 2},
+        effect_vars={"vulnerable": 4 if upgraded else 3},
+        keywords=frozenset({"exhaust"}),
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -886,11 +891,11 @@ def make_dismantle(upgraded: bool = False) -> CardInstance:
 @register_effect(CardId.DOMINATE)
 def dominate(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     assert target is not None
-    # Gain strength per vulnerable on target
-    strength_per = card.effect_vars.get("strength_per_vulnerable", 1)
-    vuln = target.get_power_amount(PowerId.VULNERABLE)
-    if vuln > 0:
-        combat.apply_power_to(_owner(card, combat), PowerId.STRENGTH, strength_per * vuln)
+    vuln_to_apply = card.effect_vars.get("vulnerable", 1)
+    combat.apply_power_to(target, PowerId.VULNERABLE, vuln_to_apply)
+    total_vuln = target.get_power_amount(PowerId.VULNERABLE)
+    if total_vuln > 0:
+        combat.apply_power_to(_owner(card, combat), PowerId.STRENGTH, total_vuln)
 
 
 def make_dominate(upgraded: bool = False) -> CardInstance:
@@ -901,7 +906,10 @@ def make_dominate(upgraded: bool = False) -> CardInstance:
         card_type=CardType.SKILL,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.UNCOMMON,
-        effect_vars={"strength_per_vulnerable": 1},
+        effect_vars={
+            "vulnerable": 2 if upgraded else 1,
+            "strength_per_vulnerable": 1,
+        },
         keywords=kw,
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -911,19 +919,19 @@ def make_dominate(upgraded: bool = False) -> CardInstance:
 # --- Drum of Battle ---
 @register_effect(CardId.DRUM_OF_BATTLE_CARD)
 def drum_of_battle(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    draw = card.effect_vars.get("cards", 2)
-    _draw_cards(combat, draw)
-    combat.apply_power_to(_owner(card, combat), PowerId.DRUM_OF_BATTLE, card.effect_vars.get("drum_of_battle_power", 1))
+    owner = _owner(card, combat)
+    _draw_cards(combat, card.effect_vars.get("cards", 2))
+    combat.gain_energy(owner, card.effect_vars.get("energy", 2))
 
 
 def make_drum_of_battle(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.DRUM_OF_BATTLE_CARD,
-        cost=0,
-        card_type=CardType.POWER,
+        cost=1,
+        card_type=CardType.SKILL,
         target_type=TargetType.SELF,
         rarity=CardRarity.UNCOMMON,
-        effect_vars={"drum_of_battle_power": 1, "cards": 3 if upgraded else 2},
+        effect_vars={"cards": 2, "energy": 3 if upgraded else 2},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -959,6 +967,7 @@ def expect_a_fight(card: CardInstance, combat: CombatState, target: Creature | N
     state = combat.combat_player_state_for(owner)
     attack_count = sum(1 for c in state.hand if c.is_attack) if state is not None else 0
     combat.gain_energy(owner, attack_count)
+    combat.apply_power_to(owner, PowerId.NO_ENERGY_GAIN, 1)
 
 
 def make_expect_a_fight(upgraded: bool = False) -> CardInstance:
@@ -1006,7 +1015,7 @@ def fight_me(card: CardInstance, combat: CombatState, target: Creature | None) -
         damage = calculate_damage(card.base_damage, owner, target, ValueProp.MOVE, combat)
         apply_damage(target, damage, ValueProp.MOVE, combat, owner)
     # Gain strength
-    str_amount = card.effect_vars.get("strength", 2)
+    str_amount = card.effect_vars.get("strength", 3)
     combat.apply_power_to(_owner(card, combat), PowerId.STRENGTH, str_amount)
     # Give enemy strength
     enemy_str = card.effect_vars.get("enemy_strength", 1)
@@ -1024,7 +1033,7 @@ def make_fight_me(upgraded: bool = False) -> CardInstance:
         base_damage=6 if upgraded else 5,
         effect_vars={
             "repeat": 2,
-            "strength": 3 if upgraded else 2,
+            "strength": 4 if upgraded else 3,
             "enemy_strength": 1,
         },
         upgraded=upgraded,
@@ -1072,6 +1081,7 @@ def make_forgotten_ritual(upgraded: bool = False) -> CardInstance:
         target_type=TargetType.SELF,
         rarity=CardRarity.UNCOMMON,
         effect_vars={"energy": 4 if upgraded else 3},
+        keywords=frozenset({"exhaust"}),
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1116,7 +1126,7 @@ def make_hemokinesis(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.UNCOMMON,
-        base_damage=19 if upgraded else 14,
+        base_damage=20 if upgraded else 15,
         effect_vars={"hp_loss": 2},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -1176,6 +1186,29 @@ def make_infernal_blade(upgraded: bool = False) -> CardInstance:
         target_type=TargetType.SELF,
         rarity=CardRarity.UNCOMMON,
         keywords=frozenset({"exhaust"}),
+        upgraded=upgraded,
+        instance_id=_get_next_id(),
+    )
+
+
+# --- Not Yet (STS2 v0.106.1, Ironclad Rare) ---
+@register_effect(CardId.NOT_YET)
+def not_yet(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
+    """Heal 10 HP (13 upg), Exhaust."""
+    heal = card.effect_vars.get("heal", 10)
+    owner = _owner(card, combat)
+    owner.heal(heal)
+
+
+def make_not_yet(upgraded: bool = False) -> CardInstance:
+    return CardInstance(
+        card_id=CardId.NOT_YET,
+        cost=2,
+        card_type=CardType.SKILL,
+        target_type=TargetType.SELF,
+        rarity=CardRarity.RARE,
+        keywords=frozenset({"exhaust"}),
+        effect_vars={"heal": 13 if upgraded else 10},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1380,10 +1413,13 @@ def make_second_wind(upgraded: bool = False) -> CardInstance:
 def spite(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     assert target is not None
     owner = _owner(card, combat)
-    _deal_damage_to_target(card, combat, target)
-    draw = card.effect_vars.get("cards", 1)
-    if combat.has_unblocked_damage_received_this_turn(owner, side=CombatSide.PLAYER):
-        _draw_cards(combat, draw, owner)
+    repeat = card.effect_vars.get("repeat", 2)
+    hits = repeat if combat.has_unblocked_damage_received_this_turn(owner, side=CombatSide.PLAYER) else 1
+    for _ in range(hits):
+        if owner.is_dead or target.is_dead:
+            break
+        damage = calculate_damage(card.base_damage, owner, target, ValueProp.MOVE, combat)
+        apply_damage(target, damage, ValueProp.MOVE, combat, owner)
 
 
 def make_spite(upgraded: bool = False) -> CardInstance:
@@ -1393,8 +1429,8 @@ def make_spite(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.UNCOMMON,
-        base_damage=9 if upgraded else 6,
-        effect_vars={"cards": 1},
+        base_damage=5,
+        effect_vars={"repeat": 3 if upgraded else 2},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1521,7 +1557,7 @@ def make_unrelenting(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.UNCOMMON,
-        base_damage=18 if upgraded else 12,
+        base_damage=20 if upgraded else 14,
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1715,7 +1751,7 @@ def make_colossus(upgraded: bool = False) -> CardInstance:
         cost=1,
         card_type=CardType.SKILL,
         target_type=TargetType.SELF,
-        rarity=CardRarity.RARE,
+        rarity=CardRarity.UNCOMMON,
         base_block=8 if upgraded else 5,
         effect_vars={"colossus": 1},
         upgraded=upgraded,
@@ -1726,16 +1762,17 @@ def make_colossus(upgraded: bool = False) -> CardInstance:
 # --- Conflagration ---
 @register_effect(CardId.CONFLAGRATION)
 def conflagration(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    calc_base = card.effect_vars.get("calc_base", 8)
-    extra = card.effect_vars.get("extra_damage", 2)
     owner = _owner(card, combat)
-    attack_count = combat.count_card_plays_finished_this_turn(owner, card_type=CardType.ATTACK)
-    base = calc_base + extra * attack_count
-    if owner.is_dead:
-        return
-    for enemy in list(combat.hittable_enemies):
-        damage = calculate_damage(base, owner, enemy, ValueProp.MOVE, combat)
-        apply_damage(enemy, damage, ValueProp.MOVE, combat, owner)
+    repeat = card.effect_vars.get("repeat", 4)
+    for _ in range(repeat):
+        if owner.is_dead:
+            return
+        alive = list(combat.hittable_enemies)
+        if not alive:
+            return
+        for enemy in alive:
+            damage = calculate_damage(card.base_damage, owner, enemy, ValueProp.MOVE, combat)
+            apply_damage(enemy, damage, ValueProp.MOVE, combat, owner)
 
 
 def make_conflagration(upgraded: bool = False) -> CardInstance:
@@ -1745,11 +1782,8 @@ def make_conflagration(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ALL_ENEMIES,
         rarity=CardRarity.RARE,
-        base_damage=8,  # Dynamic
-        effect_vars={
-            "calc_base": 9 if upgraded else 8,
-            "extra_damage": 3 if upgraded else 2,
-        },
+        base_damage=2,
+        effect_vars={"repeat": 5 if upgraded else 4},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -2097,20 +2131,35 @@ def make_pyre(upgraded: bool = False) -> CardInstance:
 # --- Stoke ---
 @register_effect(CardId.STOKE)
 def stoke(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    count = len(combat.hand)
-    for hand_card in list(combat.hand):
+    from sts2_env.cards.factory import create_character_cards
+
+    owner = _owner(card, combat)
+    hand_cards = list(combat.hand)
+    exhaust_count = len(hand_cards)
+    for hand_card in hand_cards:
         combat.exhaust_card(hand_card)
-    _draw_cards(combat, count)
+    if exhaust_count == 0:
+        return
+    generated = create_character_cards(
+        combat.character_id,
+        combat.combat_card_generation_rng,
+        exhaust_count,
+        distinct=False,
+        is_multiplayer=combat.is_multiplayer,
+    )
+    for gen in generated:
+        if card.upgraded:
+            gen.upgraded = True
+        combat.add_generated_card_to_creature_hand(owner, gen)
 
 
 def make_stoke(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.STOKE,
-        cost=0 if upgraded else 1,
+        cost=1,
         card_type=CardType.SKILL,
         target_type=TargetType.SELF,
         rarity=CardRarity.RARE,
-        keywords=frozenset({"exhaust"}),
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -2229,11 +2278,11 @@ def break_card(card: CardInstance, combat: CombatState, target: Creature | None)
 def make_break(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.BREAK,
-        cost=2,
+        cost=1,
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.ANCIENT,
-        base_damage=25 if upgraded else 20,
+        base_damage=30 if upgraded else 20,
         effect_vars={"vulnerable": 7 if upgraded else 5},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -2322,8 +2371,9 @@ IRONCLAD_CARD_POOL = {
         make_fight_me,
         make_flame_barrier,
         make_forgotten_ritual,
-        make_grapple,
+        # make_grapple,  # Removed in STS2 v0.106.1
         make_hemokinesis,
+        make_not_yet,  # STS2 v0.106.1: new Ironclad Rare
         make_howl_from_beyond,
         make_infernal_blade,
         make_inferno,
