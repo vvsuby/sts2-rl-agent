@@ -45,6 +45,11 @@ bridge_mod_minimal/obj/
 # Extracted PCK resources (2.5GB, too large for git)
 extracted_pck/
 
+# Decompiled game source (MegaCrit Games IP — NEVER commit)
+decompiled/
+decompiled_v0_106_1/
+decompiled_*/
+
 # Temp
 *.log
 .pytest_cache/
@@ -52,3 +57,9 @@ extracted_pck/
 
 # NuGet
 nuget.config
+
+# Per-session work logs / Claude notes (kept local)
+CLAUDE.md
+BOT_IMPROVEMENT_LOG.md
+OVERNIGHT_REPORT.md
+dotnet-install.ps1
