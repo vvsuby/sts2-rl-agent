@@ -1376,7 +1376,11 @@ class RunState:
         self.modifiers: list[Any] = []
 
         # Primary-player compatibility aliases.
-        self.relics = self.player.relics
+        # NOTE: ``self.relics = self.player.relics`` only binds at init time --
+        # if ``player.relics`` later gets reassigned to a new list (e.g. by
+        # ``_build_player_state`` during combat entry), the alias goes stale
+        # and we lose relics gained in non-combat phases. Use a property so
+        # ``run_state.relics`` always tracks the current ``player.relics``.
         self.relic_grab_bag = self.player.relic_grab_bag
 
         # Odds systems
@@ -1396,6 +1400,25 @@ class RunState:
     @property
     def current_act(self) -> ActConfig:
         return self.acts[self.current_act_index]
+
+    @property
+    def relics(self) -> list[str]:
+        """Always reflect the primary player's current relic list.
+
+        Earlier this was a one-shot init-time alias ``self.relics = self.player.relics``
+        which silently went stale when combat entry reassigned ``player.relics``
+        via ``_build_player_state``. Reading ``run_state.relics`` then handed
+        callers (notably the next combat's ``CombatState``) the pre-combat
+        list, dropping every relic added in the meantime (event/treasure
+        gains). Property form keeps the alias live.
+        """
+        return self.player.relics
+
+    @relics.setter
+    def relics(self, value: list[str]) -> None:
+        # A few legacy paths (e.g. transform_relic) set ``self.relics`` directly.
+        # Forward to player so writes still land on the canonical list.
+        self.player.relics = value
 
     def add_player(self, player: PlayerState) -> PlayerState:
         if any(existing.player_id == player.player_id for existing in self.players):

@@ -170,6 +170,11 @@ class CombatState:
         self.current_side: CombatSide = CombatSide.PLAYER
         self.is_over: bool = False
         self.player_won: bool = False
+        # Tracks whether combat ever had a non-minion enemy. Set during
+        # ``start_combat`` and consulted by ``_check_combat_end`` so that
+        # standalone-minion unit-test scenarios (no summoner ever existed)
+        # don't trigger the "minions-only -> combat ends" rule.
+        self._had_non_minion_enemy: bool = False
         self.turn_count: int = 0
         self._pending_retain_count: dict[int, int] = {}
         self.pending_choice: PendingCardChoice | None = None
@@ -180,6 +185,18 @@ class CombatState:
         self.in_play_phase: bool = False
         self._damage_events_this_turn: list[tuple[Creature | None, Creature, ValueProp]] = []
         self._damage_events_combat: list[tuple[Creature | None, Creature, ValueProp, int]] = []
+        # Phase tracking for narration: tag each damage event with the
+        # macro-phase it occurred in so the narrator can group events as
+        # "during your turn", "end-of-turn effects", "enemy turn",
+        # "next turn start" rather than dumping them all under END_TURN.
+        # Values: "player_turn" (default during player actions),
+        # "player_before_turn_end", "player_turn_end_in_hand",
+        # "player_after_turn_end", "enemy_turn", "player_turn_start".
+        self._current_turn_phase: str = "player_turn"
+        # Phase-tagged event log for the *current* turn's end sequence; the
+        # narrator reads this from `last_turn_phase_events` after each step.
+        self._phase_tagged_events: list[dict] = []
+        self.last_turn_phase_events: list[dict] = []
         self._block_events_this_turn: list[tuple[Creature, ValueProp, object | None]] = []
         self._draw_events_this_turn: list[tuple[Creature, CardInstance, bool]] = []
         self._draw_events_combat: list[Creature] = []
@@ -677,8 +694,21 @@ class CombatState:
             state.orb_queue = OrbQueue(char_cfg.base_orb_slots)
         return state
 
-    def combat_player_state_for(self, creature: Creature) -> CombatPlayerState | None:
-        return self._combat_player_state_by_creature.get(creature)
+    def combat_player_state_for(self, creature) -> CombatPlayerState | None:
+        # ``creature`` is usually a ``Creature`` instance, but some call sites
+        # pass a ``PlayerState`` (a dataclass that is not hashable). Fall back
+        # to looking the corresponding Creature up by player_id rather than
+        # raising ``TypeError`` from the dict lookup.
+        try:
+            return self._combat_player_state_by_creature.get(creature)
+        except TypeError:
+            player_id = getattr(creature, "player_id", None)
+            if player_id is None:
+                return None
+            for state in self._combat_player_state_by_creature.values():
+                if state.player_state.player_id == player_id:
+                    return state
+            return None
 
     def relics_for_creature(self, creature: Creature) -> list[RelicInstance]:
         state = self.combat_player_state_for(creature)
@@ -800,8 +830,16 @@ class CombatState:
     def start_combat(self) -> None:
         """Initialize combat and enter the first player turn."""
         from sts2_env.core.hooks import fire_before_combat_start
+        from sts2_env.core.enums import PowerId
 
         self._combat_started = True
+        # Latch whether combat ever had a non-minion at start. Used by
+        # ``_check_combat_end`` to decide if "only minions alive" should
+        # terminate combat. Unit tests that create standalone minions for
+        # AI testing keep this False so they don't trigger the rule.
+        self._had_non_minion_enemy = any(
+            not e.has_power(PowerId.MINION) for e in self.enemies
+        )
         self.current_side = CombatSide.PLAYER
         self.round_number = 1
         self.energy = 0
@@ -838,6 +876,9 @@ class CombatState:
             fire_before_side_turn_start,
         )
 
+        # Mark phase so damage dealt by turn-start hooks (Mercury Hourglass,
+        # turn-start powers, etc.) is tagged correctly in the narrator log.
+        self._current_turn_phase = "player_turn_start"
         self.current_side = CombatSide.PLAYER
         self.turn_count += 1
         self._pending_retain_count = {}
@@ -947,6 +988,10 @@ class CombatState:
             if self.pending_choice is not None or self.is_over:
                 return
         self._check_combat_end()
+        # Setup complete -- player is now in the action phase. Subsequent
+        # damage events should be tagged as in-turn (not in turn-start).
+        if not self.is_over and self.pending_choice is None:
+            self._current_turn_phase = "player_turn"
 
     def _prepare_opening_draw_for_owner(self, owner: Creature, draw_count: int) -> int:
         """Round-1 innate handling from `SetupPlayerTurn()`."""
@@ -1510,9 +1555,16 @@ class CombatState:
         if self.is_over:
             return
 
+        # Stash current turn's phase log and reset for the new end-turn sequence
+        # so the narrator can dump it via combat.last_turn_phase_events.
+        self.last_turn_phase_events = []
+        self._phase_tagged_events = []
+
+        self._current_turn_phase = "player_before_turn_end"
         fire_before_turn_end(CombatSide.PLAYER, self)
         self._check_combat_end()
         if self.is_over:
+            self.last_turn_phase_events = list(self._phase_tagged_events)
             return
 
         for state in self.combat_player_states:
@@ -1521,18 +1573,23 @@ class CombatState:
                     state.orb_queue.trigger_before_turn_end(self)
                 self._check_combat_end()
                 if self.is_over:
+                    self.last_turn_phase_events = list(self._phase_tagged_events)
                     return
 
+        self._current_turn_phase = "player_turn_end_in_hand"
         self._resolve_end_of_turn_hand()
         self._check_combat_end()
         if self.is_over:
+            self.last_turn_phase_events = list(self._phase_tagged_events)
             return
 
         self._cleanup_cards_end_of_turn()
+        self._current_turn_phase = "player_after_turn_end"
         fire_after_turn_end(CombatSide.PLAYER, self)
         self._apply_card_after_turn_end(CombatSide.PLAYER)
         self._check_combat_end()
         if self.is_over:
+            self.last_turn_phase_events = list(self._phase_tagged_events)
             return
 
         from sts2_env.core.hooks import fire_after_taking_extra_turn, should_take_extra_turn
@@ -1540,14 +1597,19 @@ class CombatState:
             self.round_number += 1
             fire_after_taking_extra_turn(self)
             self._start_player_turn()
+            self.last_turn_phase_events = list(self._phase_tagged_events)
             return
 
+        self._current_turn_phase = "enemy_turn"
         self._execute_enemy_turn()
         if self.is_over or self.pending_choice is not None:
+            self.last_turn_phase_events = list(self._phase_tagged_events)
             return
 
         self.round_number += 1
         self._start_player_turn()
+        # _start_player_turn sets phase back to "player_turn" at the end.
+        self.last_turn_phase_events = list(self._phase_tagged_events)
 
     def _resolve_end_of_turn_hand(self) -> None:
         from sts2_env.core.hooks import (
@@ -2132,6 +2194,8 @@ class CombatState:
     def gain_energy(self, owner: Creature, amount: int) -> None:
         state = self.combat_player_state_for(owner)
         if not self.is_over and state is not None and amount > 0:
+            if owner.has_power(PowerId.NO_ENERGY_GAIN):
+                return
             state.energy += amount
 
     def lose_energy(self, owner: Creature, amount: int) -> None:
@@ -2263,6 +2327,18 @@ class CombatState:
     ) -> None:
         self._damage_events_this_turn.append((dealer, target, props))
         self._damage_events_combat.append((dealer, target, props, unblocked_damage))
+        # Phase-tagged log so the narrator can group events by macro-phase.
+        # We only record outside the normal action phase ("player_turn") so the
+        # log stays small -- player card plays are already shown inline by the
+        # narrator from the per-action snapshot diff.
+        if self._current_turn_phase != "player_turn":
+            self._phase_tagged_events.append({
+                "phase": self._current_turn_phase,
+                "dealer": dealer,
+                "target": target,
+                "props": props,
+                "unblocked": unblocked_damage,
+            })
 
     def count_powered_hits_this_turn(self, dealer: Creature, target: Creature) -> int:
         return sum(
@@ -3797,6 +3873,8 @@ class CombatState:
     # ---- Combat end ----
 
     def _check_combat_end(self) -> None:
+        from sts2_env.core.enums import PowerId
+
         def _blocks_combat_end(enemy: Creature, power: object) -> bool:
             should_stop = getattr(power, "should_stop_combat_ending", None)
             if not callable(should_stop):
@@ -3814,6 +3892,24 @@ class CombatState:
                 for power in enemy.powers.values()
             )
         ]
+        # STS2 rule: minions don't keep combat alive after their summoner
+        # is dead. If combat originally had a non-minion AND none are
+        # currently alive, end combat -- even if revivable minions are
+        # still standing. Without this, fights with FOGMOG (whose
+        # EYE_WITH_TEETH minions self-revive forever via ILLUSION) loop
+        # until max_steps: agent kills FOGMOG, then farms EYE_WITH_TEETH
+        # revivals for enemy-damage shaping until truncation.
+        #
+        # The ``_had_non_minion_enemy`` guard skips this rule for unit-test
+        # scenarios that create a standalone minion to test AI behavior --
+        # those aren't valid game states but we don't want to break them.
+        if self._had_non_minion_enemy:
+            non_minion_alive = [
+                e for e in self.alive_enemies if not e.has_power(PowerId.MINION)
+            ]
+            if not non_minion_alive and not blocking_dead_enemies:
+                self._end_combat(player_won=True)
+                return
         if not self.alive_enemies and not blocking_dead_enemies:
             self._end_combat(player_won=True)
         elif self.primary_player.is_dead:

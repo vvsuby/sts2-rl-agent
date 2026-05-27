@@ -13,6 +13,9 @@ train = [
     "stable-baselines3>=2.3.0",
     "sb3-contrib>=2.3.0",
     "torch>=2.0",
+    "tensorboard>=2.14",
+    "tqdm>=4.66",
+    "rich>=13.0",
 ]
 dev = [
     "pytest>=8.0",

@@ -205,10 +205,33 @@ class RunManager:
         seed: int = 0,
         character_id: str = "Ironclad",
         ascension_level: int = 0,
+        max_acts: int = 3,
+        force_encounter_pool: str | None = None,
+        start_with_neow: bool = False,
     ):
         self._seed = seed
         self._character_id = character_id
         self._ascension_level = ascension_level
+        # Curriculum cap: when the agent finishes act ``max_acts - 1``, the
+        # next transition is treated as a full-run win. Default 3 = vanilla
+        # STS2 (Act 1 + Act 2 + Act 3).
+        self._max_acts = max_acts
+        # Override encounter selection so every combat draws from this pool
+        # ("weak"/"normal"/"elite"/"boss"). Used by curriculum stage 0 to
+        # repeatedly drill the agent on a specific encounter tier (e.g.
+        # ``"boss"`` for boss practice).
+        if force_encounter_pool is not None and force_encounter_pool not in {
+            "weak", "normal", "elite", "boss",
+        }:
+            raise ValueError(
+                f"force_encounter_pool must be one of "
+                f"weak/normal/elite/boss, got {force_encounter_pool!r}"
+            )
+        self._force_encounter_pool = force_encounter_pool
+        # Whether to present the Neow blessing choice at run start. Default
+        # True so the agent sees the same starting-power structure as a real
+        # STS2 run (positive relic from a pool of 2 + 1 cursed option).
+        self._start_with_neow = start_with_neow
 
         # Master RNG (for encounter selection, gold rolls, etc.)
         self._rng = Rng(seed + RUN_MANAGER_RNG_SEED_OFFSET)
@@ -263,8 +286,12 @@ class RunManager:
         self._boss_relics: list[str] = []
         self._resume_after_run_choice = None
 
-        # Kick off the map
-        self._enter_map_choice()
+        # Kick off the run -- either with the Neow blessing event or
+        # directly with the first map choice (legacy / test mode).
+        if self._start_with_neow:
+            self._enter_neow_event()
+        else:
+            self._enter_map_choice()
 
     # ------------------------------------------------------------------
     # Public properties
@@ -491,6 +518,17 @@ class RunManager:
         if not self._available_coords:
             self._transition_next_act()
 
+    def start_combat_practice(self, room_type: RoomType = RoomType.MONSTER) -> None:
+        """Skip the map phase and immediately spawn a combat.
+
+        Used by curriculum stage 0 to drill the agent on a specific
+        encounter tier (combined with ``force_encounter_pool`` and the
+        env-level ``terminate_after_first_combat`` flag). The combat pool
+        is selected per the configured ``force_encounter_pool`` if set,
+        otherwise it follows the standard ``room_type``-based rules.
+        """
+        self._enter_combat(room_type)
+
     def _enter_combat(self, room_type: RoomType) -> None:
         """Set up a combat encounter for the given room type."""
         self._phase = self.PHASE_COMBAT
@@ -517,7 +555,9 @@ class RunManager:
 
         # Select encounter from appropriate pool
         pools = _get_encounter_pools(self._run_state.current_act_index)
-        if room_type == RoomType.BOSS:
+        if self._force_encounter_pool is not None:
+            pool = pools[self._force_encounter_pool]
+        elif room_type == RoomType.BOSS:
             pool = pools["boss"]
         elif room_type == RoomType.ELITE:
             pool = pools["elite"]
@@ -754,6 +794,31 @@ class RunManager:
             self._event_options = [
                 EventOption(option_id="leave", label="Leave"),
             ]
+
+    def _enter_neow_event(self) -> None:
+        """Trigger the Neow blessing event at run start.
+
+        Bypasses the random-event pool (Neow's ``is_allowed`` is False) by
+        loading it directly from the registry. After the player picks an
+        option, the event handler resumes into :meth:`_enter_map_choice`.
+        """
+        # Eagerly import all event modules so the registry is populated.
+        import sts2_env.events  # noqa: F401
+        from sts2_env.run.events import get_event
+
+        event = get_event("Neow")
+        if event is None:
+            # Registry not populated -- fall through to map choice so the
+            # run is still playable.
+            self._enter_map_choice()
+            return
+        self._phase = self.PHASE_EVENT
+        self._event_model = event
+        event.reset_rng_for_run(self._run_state)
+        event.before_event_started(self._run_state)
+        self._event_started = True
+        event.ensure_vars_calculated(self._run_state)
+        self._event_options = event.generate_initial_options(self._run_state)
 
     def _enter_treasure(self) -> None:
         self._phase = self.PHASE_TREASURE
@@ -1968,7 +2033,17 @@ class RunManager:
     # ------------------------------------------------------------------
 
     def _transition_next_act(self) -> None:
-        """Move to the next act, or win the run if there are no more acts."""
+        """Move to the next act, or win the run if there are no more acts.
+
+        Honors the curriculum-cap ``max_acts``: if advancing past the
+        configured cap, terminate the run as a win so the agent receives
+        the win signal at the end of the trained-on act.
+        """
+        if self._run_state.current_act_index + 1 >= self._max_acts:
+            self._run_state.is_over = True
+            self._run_state.player_won = True
+            self._phase = self.PHASE_RUN_OVER
+            return
         success = self._run_state.enter_next_act()
         if not success:
             # Run completed (all acts cleared)

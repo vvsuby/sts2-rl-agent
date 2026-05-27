@@ -104,11 +104,32 @@ The training script saves two model checkpoints:
 
 ### TensorBoard
 
-Training logs are saved for TensorBoard:
+All training scripts write TensorBoard event files to
+``<output_dir>/tb_logs/``. To visualize:
 
 ```bash
-tensorboard --logdir output/combat_ppo/tb_logs
+# Watch a single run
+tensorboard --logdir output/curric_stage0/tb_logs
+
+# Compare every run side-by-side (auto-discovers subdirectories)
+tensorboard --logdir output
 ```
+
+Then open <http://localhost:6006> in a browser. The most useful charts:
+
+- ``rollout/ep_rew_mean`` -- true learning signal (smoothed over recent
+  training rollouts). This is the metric to watch trend over time.
+- ``rollout/ep_len_mean`` -- average episode length. Surviving longer
+  generally means the agent is making it deeper into the game.
+- ``eval/mean_reward`` -- deterministic-policy evaluation reward.
+  More stable than rollout but updated less frequently.
+- ``train/entropy_loss`` -- policy entropy; if this collapses to ~0
+  before learning is done the agent has lost exploration and may
+  plateau (consider raising ``--ent-coef``).
+- ``train/approx_kl`` -- per-update policy drift. >0.04 sustained
+  indicates the learning rate is too high.
+
+Use the smoothing slider in the UI (top right) to reduce eval noise.
 
 Key metrics to watch:
 - `rollout/ep_rew_mean` -- average episode reward (should trend toward +1.0)
@@ -142,10 +163,11 @@ Train an agent that handles an entire run: combat, map navigation, card rewards,
 ```bash
 python scripts/train_full_run.py \
     --total-timesteps 1000000 \
-    --act-count 1 \
-    --n-envs 4 \
+    --max-acts 1 \
+    --reward-shaping \
+    --n-envs 16 \
     --lr 3e-4 \
-    --batch-size 256 \
+    --batch-size 512 \
     --gamma 0.995 \
     --ent-coef 0.02 \
     --output-dir output/run_ppo
@@ -155,27 +177,47 @@ python scripts/train_full_run.py \
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--act-count` | 1 | Acts per run (1 = Act 1 only, 3 = full game) |
-| `--reward-shaping` | True | Enable floor/act completion bonuses |
-| `--no-reward-shaping` | - | Sparse reward only (+1 win / -1 death) |
+| `--max-acts` | 3 | Curriculum cap: 1 = Act 1 only (boss = win), 2 = Act 1+2, 3 = full game |
+| `--reward-shaping` | off | Adds dense bonuses: per-floor, per-combat-win, per-enemy-damage |
+| `--boss-practice-mode` | off | Stage-0 drill mode: skip map, repeat Act 1 boss combats only |
+| `--init-from <path>` | none | Load weights from a previous-stage `.zip` checkpoint (curriculum transfer) |
 | `--gamma` | 0.995 | Higher discount for long episodes |
 | `--ent-coef` | 0.02 | More exploration for complex decision space |
+| `--eval-episodes` | 50 | Episodes per evaluation pass (deterministic) |
 | `--baseline-only` | - | Only run random baseline (no training) |
 
-The training script uses a larger network architecture (256x256 for both policy and value) compared to combat training (default MLP).
+The script uses a `MultiInputPolicy` with the custom `STS2FeaturesExtractor`
+(card-ID embedding + Dict obs); see `sts2_env/gym_env/policy.py`.
 
 ### Curriculum Learning
 
-Start with Act 1 only, then expand:
+Three-stage curriculum that pre-trains the harder combat skill before adding
+the meta-game:
 
 ```bash
-# Phase 1: Act 1 only (shorter episodes, denser signal)
-python scripts/train_full_run.py --act-count 1 --total-timesteps 2000000
+# Stage 0: Boss practice (drill the bottleneck encounter only)
+python scripts/train_full_run.py \
+    --boss-practice-mode --reward-shaping \
+    --total-timesteps 1500000 \
+    --output-dir output/curric_stage0
 
-# Phase 2: Full game (load Phase 1 model, fine-tune)
-# TODO: model loading for curriculum not yet implemented
-python scripts/train_full_run.py --act-count 3 --total-timesteps 5000000
+# Stage 1: Act 1 full, transfer weights from Stage 0
+python scripts/train_full_run.py \
+    --max-acts 1 --reward-shaping \
+    --init-from output/curric_stage0/best_model/best_model.zip \
+    --total-timesteps 1500000 \
+    --output-dir output/curric_stage1
+
+# Stage 2: Full run, transfer weights from Stage 1
+python scripts/train_full_run.py \
+    --max-acts 3 --reward-shaping \
+    --init-from output/curric_stage1/best_model/best_model.zip \
+    --total-timesteps 3000000 \
+    --output-dir output/curric_stage2
 ```
+
+Tip: run `python scripts/compare_runs.py` after each stage to print a
+side-by-side summary of win rate / avg floors across `output/` runs.
 
 ### Expected Results
 
