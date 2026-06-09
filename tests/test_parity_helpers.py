@@ -1211,6 +1211,10 @@ class TestDeathPowerRetention:
 
     def test_melancholy_cost_drops_after_enemy_death(self):
         combat = _make_combat(create_necrobinder_starter_deck(), "Necrobinder")
+        # Add a second enemy so combat doesn't end on first kill — Melancholy's
+        # "AddThisCombat(-1)" cost reduction is reverted at combat end per spec.
+        extra, extra_ai = create_shrinker_beetle(Rng(43))
+        combat.add_enemy(extra, extra_ai)
         enemy = combat.enemies[0]
         melancholy = make_melancholy()
         combat.start_combat()

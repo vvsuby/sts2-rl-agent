@@ -1347,8 +1347,8 @@ def make_rampage(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.UNCOMMON,
-        base_damage=9,
-        effect_vars={"increase": 9 if upgraded else 5},
+        base_damage=8,
+        effect_vars={"increase": 8 if upgraded else 5},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )

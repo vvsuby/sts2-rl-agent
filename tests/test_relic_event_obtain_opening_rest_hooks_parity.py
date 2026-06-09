@@ -221,6 +221,10 @@ class TestRelicEventObtainOpeningRestHooksParity:
             character_id="Ironclad",
             relics=["JeweledMask"],
         )
+        # Add an enemy so combat doesn't end immediately — set_temporary_free's
+        # cost override is restored at combat end per spec.
+        enemy, ai = create_shrinker_beetle(Rng(890))
+        combat.add_enemy(enemy, ai)
         power = make_inflame()
         combat.draw_pile = [make_strike_ironclad() for _ in range(6)] + [power]
         combat.hand = []

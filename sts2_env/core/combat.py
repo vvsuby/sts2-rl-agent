@@ -3923,6 +3923,63 @@ class CombatState:
 
         self.is_over = True
         self.player_won = player_won
+
+        # STS2 spec: most cards with "this combat" self-mutating effects
+        # (Rampage, Claw, Thrash, KinglyPunch, Maul, SovereignBlade) reset
+        # their accumulated damage/block at the end of combat. A small
+        # set of cards (GeneticAlgorithm, TheScythe) instead persist their
+        # mutation across combats by design and must be excluded from this
+        # reset. Without the reset, sim agents racked up arbitrarily large
+        # damage on Rampage etc. over a run, which V13/V14/V15 trajectories
+        # were exploiting.
+        from sts2_env.core.enums import CardId
+        _PERMANENT_SELF_MUTATING = {
+            CardId.GENETIC_ALGORITHM,  # block persists across combats (per STS2)
+            CardId.THE_SCYTHE,         # damage persists across combats (per STS2)
+        }
+        from sts2_env.cards.base import _reference_card_base_values
+        from sts2_env.cards.registry import (
+            card_preserves_self_mutating_damage,
+            card_preserves_self_mutating_block,
+        )
+        for state in self.combat_player_states:
+            seen: set[int] = set()
+            for pile in (state.hand, state.draw, state.discard,
+                         state.exhaust, state.play):
+                for card in pile:
+                    if id(card) in seen:
+                        continue
+                    seen.add(id(card))
+                    # Self-mutating damage/block reset (unless preserved by spec)
+                    if card.card_id not in _PERMANENT_SELF_MUTATING:
+                        preserves_dmg = card_preserves_self_mutating_damage(card.card_id)
+                        preserves_blk = card_preserves_self_mutating_block(card.card_id)
+                        if preserves_dmg or preserves_blk:
+                            ref_damage, ref_block = _reference_card_base_values(
+                                card.card_id, card.upgraded
+                            )
+                            if preserves_dmg and ref_damage is not None:
+                                card.base_damage = ref_damage
+                                if "damage" in card.effect_vars:
+                                    card.effect_vars["damage"] = ref_damage
+                            if preserves_blk and ref_block is not None:
+                                card.base_block = ref_block
+                                if "block" in card.effect_vars:
+                                    card.effect_vars["block"] = ref_block
+                    # All combat_vars entries are combat- or turn-scoped by
+                    # design (e.g. _enchant_momentum_bonus accumulates per
+                    # play, _used_Swift gates a once-per-combat trigger,
+                    # _combat_star_cost_override, cost_increase, _affliction).
+                    # Without this clear they leak into the next combat.
+                    # Per-combat enchantment state lives in combat_vars; the
+                    # persistent enchantment value (e.g. Goopy stacks) lives
+                    # in card.enchantments and is intentionally NOT cleared.
+                    card.combat_vars.clear()
+                    card.bound = False
+                    card.single_turn_retain = False
+                    if card.original_cost is not None and card.cost != card.original_cost:
+                        card.cost = card.original_cost
+
         fire_after_combat_end(self)
         if player_won:
             fire_after_combat_victory(self)

@@ -620,9 +620,9 @@
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 9, Increase: 5}
-- **Effect:** Deal Damage to target enemy
-- **Upgrade:** Increase+4
+- **Vars:** {Damage: 8, Increase: 5}
+- **Effect:** Deal Damage to target enemy. Increase this card's damage by N this combat.
+- **Upgrade:** Increase+3
 - **Special:** Self-mutating: damage increases each time this card is played
 ### Rupture
 - **ID:** RUPTURE
