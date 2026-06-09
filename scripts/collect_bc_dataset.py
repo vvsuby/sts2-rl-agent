@@ -65,6 +65,7 @@ def _run_one_episode(args_tuple):
     sys.path.insert(0, str(Path.cwd()))
     from sts2_env.gym_env.run_env import STS2RunEnv
     from sts2_env.heuristic_bot import HeuristicBot
+    import gc as _gc
 
     env = STS2RunEnv(**env_kw)
     bot = HeuristicBot(use_lookahead=use_lookahead)
@@ -75,6 +76,12 @@ def _run_one_episode(args_tuple):
     ep_actions: list[int] = []
     done = False
     steps = 0
+    # Periodic GC inside the episode: lookahead deepcopies RunManager up to
+    # ~5 times per env.step (top-K=4 + END_TURN simulation). Each deepcopy
+    # creates cyclic refs (combat <-> player <-> deck graph). For a 300-step
+    # episode that's ~1500 cycle batches piling up; episode-end GC alone
+    # can't keep RSS bounded. Force gc.collect() every N steps.
+    _STEPS_PER_GC = 25
     while not done and steps < 5000:
         mask = env.action_masks()
         a = bot.select(env)
@@ -84,25 +91,31 @@ def _run_one_episode(args_tuple):
         ep_actions.append(int(a))
         obs, _r, term, trunc, _info = env.step(a)
         steps += 1
+        if steps % _STEPS_PER_GC == 0 and use_lookahead:
+            _gc.collect()
         done = term or trunc
     mgr = env._mgr
     won = bool(mgr and mgr.player_won)
     floor = mgr.run_state.total_floor if mgr is not None else 0
     keep = won or (not only_wins and floor >= min_floor)
-    if not keep:
-        return (won, floor, None)
-
-    path = Path(tmp_dir) / f"ep_{seed:07d}.npz"
-    save = {}
-    for k in obs_keys:
-        save[f"obs__{k}"] = _downsize_obs_dtype(np.stack(ep_obs[k]))
-    save["mask"] = np.stack(ep_masks)
-    save["action"] = np.asarray(ep_actions, dtype=np.int32)
-    np.savez_compressed(path, **save)
-    # Drop in-memory arrays before returning so the worker process releases
-    # the memory between episodes.
-    del ep_obs, ep_masks, ep_actions, save
-    return (won, floor, str(path))
+    result_path = None
+    if keep:
+        path = Path(tmp_dir) / f"ep_{seed:07d}.npz"
+        save = {}
+        for k in obs_keys:
+            save[f"obs__{k}"] = _downsize_obs_dtype(np.stack(ep_obs[k]))
+        save["mask"] = np.stack(ep_masks)
+        save["action"] = np.asarray(ep_actions, dtype=np.int32)
+        np.savez_compressed(path, **save)
+        del save
+        result_path = str(path)
+    # CRITICAL: always drop refs + force GC, even on non-kept episodes.
+    # The previous code only ran cleanup inside the `keep` branch, so
+    # 67% of episodes (the non-kept ones) leaked their deepcopy cycles
+    # straight through to the next episode, defeating maxtasksperchild.
+    del ep_obs, ep_masks, ep_actions, env, bot, mgr, obs
+    _gc.collect()
+    return (won, floor, result_path)
 
 
 def _merge_episodes(kept_paths: list[str], out_path: Path) -> tuple[int, list[str]]:
@@ -154,7 +167,14 @@ def _merge_episodes(kept_paths: list[str], out_path: Path) -> tuple[int, list[st
     save_dict["action_mask"] = out_mask
     save_dict["action"] = out_action
     save_dict["episode_length"] = out_lengths
-    np.savez_compressed(out_path, **save_dict)
+    # Default to uncompressed save: np.savez_compressed allocates per-array
+    # zlib buffers (~2x memory spike per array) which has historically OOM'd
+    # right at the end of a long collection run when the main process was
+    # already holding multiprocessing.Pool artefacts (gc-rooted result
+    # buffers). Uncompressed save is constant-memory: the array is already
+    # in the pre-allocated buffer, we just write it. Disk cost ~10x larger
+    # but the file is gitignored anyway.
+    np.savez(out_path, **save_dict)
     return total_steps, obs_keys
 
 
@@ -169,12 +189,24 @@ def main(argv: list[str]) -> int:
     p.add_argument("--end-on-act-clear", action="store_true")
     p.add_argument("--lookahead", action="store_true")
     p.add_argument("--workers", type=int, default=6)
-    p.add_argument("--maxtasksperchild", type=int, default=50,
-                   help="Restart each worker after N episodes (combat against "
-                        "memory accumulation from deepcopy/RunManager refs). "
-                        "Lower this (e.g. 20) when --lookahead is on.")
+    p.add_argument("--maxtasksperchild", type=int, default=1,
+                   help="Restart each worker after N episodes. Default 1 "
+                        "(restart every episode) is the only setting we've "
+                        "verified actually bounds memory: deepcopy cycles in "
+                        "lookahead leave fragmented allocations that Python's "
+                        "allocator never returns to the OS on Windows, so RSS "
+                        "climbs ~8 GB/episode regardless of gc.collect(). "
+                        "Killing the worker process after each ep guarantees "
+                        "page release. Costs ~1 sec spawn overhead per ep.")
     p.add_argument("--keep-tmp", action="store_true",
                    help="Keep per-episode .npz scratch files (debug).")
+    p.add_argument("--skip-merge", action="store_true",
+                   help="Stop after episode collection; do not run the final "
+                        "merge. The per-episode .npz files survive in --keep-tmp "
+                        "(implicitly enabled by this flag) and can be merged "
+                        "separately via scripts/merge_bc_episodes.py. Use this "
+                        "when the merge step risks OOM on a memory-constrained "
+                        "machine.")
     args = p.parse_args(argv)
 
     env_kw = dict(
@@ -242,6 +274,27 @@ def main(argv: list[str]) -> int:
             print("ERROR: no episodes met filters; nothing to save.", file=sys.stderr)
             return 1
 
+        # Force GC right after Pool exit so any worker-side artefacts that
+        # got rooted in the parent (numpy result buffers, etc.) get freed
+        # before we allocate the large concatenated output arrays. This is
+        # what historically caused mid-1500-episode runs to OOM exactly at
+        # the merge step despite low logical memory usage.
+        import gc as _gc
+        _gc.collect()
+
+        if args.skip_merge:
+            print()
+            print(f"Episodes collected, skip-merge enabled.")
+            print(f"  episodes scanned: {total_seen}")
+            print(f"  bot wins:         {wins} ({wins / max(1, total_seen):.1%})")
+            print(f"  episodes kept:    {len(kept_paths)}")
+            print(f"  tmp dir:          {tmp_dir}")
+            print()
+            print(f"To merge separately, run:")
+            print(f"  python scripts/merge_bc_episodes.py "
+                  f"--tmp-dir {tmp_dir} --out {args.out} --uncompressed")
+            return 0
+
         print(
             f"\nMerging {len(kept_paths)} episodes into {args.out}...",
             file=sys.stderr,
@@ -257,10 +310,12 @@ def main(argv: list[str]) -> int:
         print(f"  total steps:      {total_steps}")
         print(f"  obs slices:       {obs_keys}")
     finally:
-        if not args.keep_tmp:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-        else:
+        # When --skip-merge is set we leave the tmp dir alone so the user
+        # can run merge_bc_episodes.py against it later.
+        if args.keep_tmp or args.skip_merge:
             print(f"  (kept tmp dir: {tmp_dir})", file=sys.stderr)
+        else:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
     return 0
 
