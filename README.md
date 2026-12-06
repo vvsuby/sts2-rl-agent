@@ -53,27 +53,27 @@ Key empirical findings:
 ### 1. Install
 
 ```bash
-git clone https://github.com/<your-username>/sts2-rl-agent
+git clone https://github.com/vvsuby/sts2-rl-agent
 cd sts2-rl-agent
 python -m venv .venv && source .venv/bin/activate   # or .venv\Scripts\activate on Windows
-pip install -e .
+pip install -e ".[train,dev]"
 ```
 
-Dependencies: `stable-baselines3`, `sb3-contrib`, `gymnasium`, `numpy`, `torch`. See `pyproject.toml`.
+Core dependencies are `gymnasium` and `numpy`. The `train` extra adds `stable-baselines3`, `sb3-contrib` and `torch`; the `dev` extra adds `pytest`. See `pyproject.toml`.
 
-### 2. Decompile the game (optional, for reference cross-checks)
+### 2. Decompile the game (needed for faithful rules)
 
-Some metadata validation tests cross-reference the decompiled v0.106.1 game source. To run those tests locally:
+The simulator reads card metadata (card tags, end-of-turn-in-hand effects, multiplayer-only flags) from `decompiled/MegaCrit.Sts2.Core.Models.Cards/` when it is imported, and the parity tests compare against the same files. Create the folder from your own copy of the game (v0.106.1):
 
 ```bash
 # Install ILSpy CLI
 dotnet tool install -g ilspycmd
 
-# Point at your STS2 install and decompile
-ilspycmd "C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\sts2.dll" -o decompiled/
+# Point at your STS2 install and decompile as a project (-p: one folder per namespace)
+ilspycmd -p -o decompiled/ "C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64\sts2.dll"
 ```
 
-The `decompiled/` folder is **gitignored** (MegaCrit Games IP). Tests gracefully skip / return empty metadata when the folder is absent, so the core training pipeline runs without it.
+The `decompiled/` folder is **gitignored** (MegaCrit Games IP). Without it the code still runs, but the simulator prints a warning and plays by slightly different rules (some cards lose tags or end-of-turn effects, multiplayer-only cards enter the card pools), and 66 of the 4,472 tests fail (checked 2026-12-07). Decompile first if you want to train, evaluate or compare numbers.
 
 ### 3. Train
 
@@ -157,13 +157,15 @@ sts2-rl-agent/
 
 | Metric | Value |
 |---|---|
-| Simulation speed (one combat step) | ~28,000 steps/sec |
-| Full run sim (Act 1, no agent) | ~1,200 runs/sec |
+| Combat-only benchmark (`scripts/benchmark.py`, random policy, 1 process) | ~5,700 steps/sec, ~260 combats/sec ¹ |
+| Full Act 1 run (random policy, 1 process) | ~25–50 runs/sec ¹ |
 | Memory (single env) | ~150 MB |
 | Memory (16 parallel envs) | ~2.4 GB |
 | BC dataset collection (1,500 eps, lookahead, 2 workers) | ~90 min |
 | BC pretrain (10 epochs, 256 batch, CPU) | ~5 min |
 | PPO fine-tune (1M steps, 16 envs, GPU) | ~18 min |
+
+¹ Re-measured 2026-12-07. This table used to list ~28,000 steps/sec and ~1,200 runs/sec; those were the upstream combat-only benchmark figures (`docs/TRAINING_GUIDE.md`), not full-run speeds.
 
 ---
 
@@ -198,6 +200,6 @@ This fork stands on the shoulders of all of the above.
 
 ## License & disclaimer
 
-Slay the Spire 2 © Mega Crit Games. This project is for **research and educational purposes only** and is not affiliated with or endorsed by Mega Crit. The decompiled game source is **not redistributed** in this repository (see [Decompile the game](#2-decompile-the-game-optional-for-reference-cross-checks)); only mechanic descriptions and validation tests are included.
+Slay the Spire 2 © Mega Crit Games. This project is for **research and educational purposes only** and is not affiliated with or endorsed by Mega Crit. The decompiled game source is **not redistributed** in this repository (see [Decompile the game](#2-decompile-the-game-needed-for-faithful-rules)); only mechanic descriptions and validation tests are included.
 
 The upstream `zhiyue/sts2-rl-agent` does not specify an open-source license. This fork inherits the same "research / educational use" stance pending clarification from the upstream author.
