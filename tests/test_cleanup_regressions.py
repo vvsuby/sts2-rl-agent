@@ -3,6 +3,7 @@
 import ast
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -134,3 +135,17 @@ def test_bot_does_not_play_offering_at_low_hp():
 def test_lookahead_does_not_reward_an_action_that_kills_the_player():
     # Breakthrough costs 1 HP; at 1 HP it ends the run.
     assert _bot_hand_choice([CardId.BREAKTHROUGH, CardId.STRIKE_IRONCLAD], hp=1) != 0
+
+
+def test_bot_takes_an_offered_potion_even_with_a_big_deck():
+    # The "skip when the deck is big" rule is about card rewards, not potions.
+    player = SimpleNamespace(deck=[None] * 20, potions=[None, None, None])
+    mgr = SimpleNamespace(
+        get_available_actions=lambda: [{"action": "skip_potion"}, {"action": "pick_potion"}],
+        run_state=SimpleNamespace(player=player),
+    )
+    env = SimpleNamespace(_mgr=mgr)
+    bot = heuristic_bot.HeuristicBot()
+    pick = bot._score_card_reward(env, _CARD_RWD_START)
+    skip = bot._score_card_reward(env, _CARD_RWD_START + 3)
+    assert pick > skip

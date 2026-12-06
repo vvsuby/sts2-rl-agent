@@ -525,13 +525,6 @@ class HeuristicBot:
 
         # Pick or skip slots
         local = action - layout.card_reward_start
-        if local == 3:  # SKIP
-            # Skip when deck is big OR no offered card is decent.
-            if deck_size > 16:
-                return 6.0
-            # Otherwise we still slightly prefer picking *something*
-            return -1.0
-
         pick_acts = [a for a in actions if a.get("action") == "pick_card"]
         relic_acts = [a for a in actions if a.get("action") == "pick_relic_reward"]
         potion_acts = [a for a in actions if a.get("action") == "pick_potion"]
@@ -548,6 +541,13 @@ class HeuristicBot:
                 return 5.0 if held < max_potions else -1.0
             if local == 3:
                 return 1.0 if held >= max_potions else -1.0
+
+        if local == 3:  # SKIP
+            # Skip when deck is big OR no offered card is decent.
+            if deck_size > 16:
+                return 6.0
+            # Otherwise we still slightly prefer picking *something*
+            return -1.0
 
         # Main pick paths
         if 0 <= local <= 2 and local < len(pick_acts):
