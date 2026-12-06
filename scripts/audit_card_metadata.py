@@ -29,6 +29,9 @@ from typing import Any
 
 
 DECOMPILED_DIR = Path("decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Cards")
+if not DECOMPILED_DIR.exists():
+    # Layout produced by ``ilspycmd -p -o decompiled/`` (see README).
+    DECOMPILED_DIR = Path("decompiled/MegaCrit.Sts2.Core.Models.Cards")
 
 
 # ----- Decompiled-side parser ------------------------------------------------

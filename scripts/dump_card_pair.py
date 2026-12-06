@@ -18,6 +18,9 @@ from pathlib import Path
 
 SIM_PATH = Path("sts2_env/cards/ironclad.py")
 DECOMPILE_DIR = Path("decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Cards")
+if not DECOMPILE_DIR.exists():
+    # Layout produced by ``ilspycmd -p -o decompiled/`` (see README).
+    DECOMPILE_DIR = Path("decompiled/MegaCrit.Sts2.Core.Models.Cards")
 
 
 # Map: our sim CardId-snake -> decompile CamelCase filename (no .cs).

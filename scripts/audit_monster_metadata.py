@@ -18,6 +18,9 @@ import sys
 from pathlib import Path
 
 DECOMPILED_DIR = Path("decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Monsters")
+if not DECOMPILED_DIR.exists():
+    # Layout produced by ``ilspycmd -p -o decompiled/`` (see README).
+    DECOMPILED_DIR = Path("decompiled/MegaCrit.Sts2.Core.Models.Monsters")
 SIM_MONSTER_DIR = Path("sts2_env/monsters")
 
 
