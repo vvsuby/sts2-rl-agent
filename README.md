@@ -16,6 +16,8 @@ Slay the Spire 2 is a single-agent **roguelike deck-builder** that combines thre
 
 As of 2025, no published RL agent has reliably cleared even Act 1 of STS1 or STS2 from raw observations; the only "winning" agents are pure heuristic search systems. This project explores whether a **heuristic-bootstrapped deep RL pipeline** can close that gap.
 
+> **Update (2026-12):** the sentence above is out of date. Since November 2026 there are RL agents (arXiv preprints), trained on the real game's own rules, that win complete runs: AlphaDefect ([arXiv:2611.31076](https://arxiv.org/abs/2611.31076), 62–80% at Ascension 10 across six characters) and a search-free transformer policy ([arXiv:2611.12088](https://arxiv.org/abs/2611.12088), about 80% at Ascension 0). This project has not been compared with them.
+
 ---
 
 ## Approach
@@ -41,10 +43,16 @@ Key empirical findings:
 | Heuristic bot, no lookahead | 6.2% | baseline |
 | Heuristic bot, with lookahead | ~10% | dataset ceiling |
 | BC only | 2.2% | imitation acc 98% but stochastic sampling breaks the deterministic policy |
-| **BC + PPO fine-tune (V13)** | **9.6%** | 1M timesteps, beats heuristic source |
+| **BC + PPO fine-tune (V13)** | **9.6%** | 1M timesteps; above the no-lookahead bot, level with the lookahead bot |
 | PPO from scratch, same env | 5.9% | 10× more timesteps to reach lower number |
 
-→ **BC alone underperforms the heuristic it imitates** (sampling noise on a near-determined policy), but **BC + RL fine-tune outperforms the heuristic** by giving PPO a non-random starting point in a sparse-reward environment.
+→ **BC alone underperforms the heuristic it imitates** (sampling noise on a near-determined policy), but **BC + RL fine-tune gets back to the level of the lookahead bot it imitates** (and above the no-lookahead bot) by giving PPO a non-random starting point in a sparse-reward environment.
+
+> **Status of these numbers (2026-12-07 review):**
+> - They date from 2026-05-27 (commit `a910f13`) and have not been re-measured since. Simulator and bot fixes made after that (2026-06-09 and 2026-12-07) change both the environment and the heuristic bot, so the current code will not reproduce them exactly.
+> - The model rows are 500-episode evaluations with stochastic action sampling and no fixed torch seed (`scripts/evaluate_model.py`). For a 9.6% rate at n = 500 the 95% interval is roughly ±2.6 points, so 9.6% and ~10% are not distinguishable.
+> - In the pipeline below the BC dataset is collected with the lookahead bot (`--lookahead`), which is why the fine-tuned policy is compared with that bot rather than with the weaker no-lookahead one.
+> - Scope: Ironclad, Act 1 only. All numbers are simulator results from this repository's Python re-implementation of game v0.106.1; no real-game evaluation is included.
 
 ---
 
