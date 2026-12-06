@@ -179,6 +179,8 @@ class HeuristicBot:
                             if fs > follow_best:
                                 follow_best = fs
                         total = base_s + 0.4 * follow_best
+                    elif sim_mgr.is_over and not sim_mgr.player_won:
+                        total = -1e9  # the action kills the player
                     else:
                         total = base_s + 30.0
                 finally:

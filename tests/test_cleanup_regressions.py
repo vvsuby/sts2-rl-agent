@@ -129,3 +129,8 @@ def _bot_hand_choice(hand_ids: list[CardId], hp: int) -> int | None:
 def test_bot_does_not_play_offering_at_low_hp():
     # Offering costs 6 HP; at 5 HP it ends the run.
     assert _bot_hand_choice([CardId.OFFERING, CardId.STRIKE_IRONCLAD], hp=5) != 0
+
+
+def test_lookahead_does_not_reward_an_action_that_kills_the_player():
+    # Breakthrough costs 1 HP; at 1 HP it ends the run.
+    assert _bot_hand_choice([CardId.BREAKTHROUGH, CardId.STRIKE_IRONCLAD], hp=1) != 0
