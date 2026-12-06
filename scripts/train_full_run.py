@@ -2,7 +2,7 @@
 
 Usage:
     pip install "sts2-rl-agent[train]"
-    python scripts/train_full_run.py --ascension-level 0 --no-reward-shaping
+    python scripts/train_full_run.py --ascension-level 0
 
 Requires: stable-baselines3, sb3-contrib, torch
 """
@@ -530,7 +530,8 @@ def main():
     parser.add_argument(
         "--eval-episodes", type=int, default=10,
         help="Episodes per evaluation pass during training (default: 10). "
-             "Deterministic eval cuts variance enough that 10 is usually OK; "
+             "Eval is stochastic unless --eval-deterministic is set, so 10 "
+             "episodes is a noisy estimate; "
              "raise to 20-50 for cleaner best_model selection at the cost of "
              "slower wall-clock training.",
     )
