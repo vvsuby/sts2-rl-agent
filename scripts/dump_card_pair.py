@@ -12,7 +12,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -93,7 +92,6 @@ def find_decompile_card(card_camel: str) -> str | None:
                        "CanonicalVars", "OnDealtDamage", "OnExhausted")
     in_method = False
     brace_depth = 0
-    method_name = ""
     for line in text.splitlines():
         stripped = line.strip()
         # Detect base() constructor argument line (cost/type/rarity/target)
@@ -103,7 +101,6 @@ def find_decompile_card(card_camel: str) -> str | None:
         if any(m in line for m in capture_methods) and ("override" in line or "=>" in line):
             in_method = True
             brace_depth = 0
-            method_name = next((m for m in capture_methods if m in line), "")
             out_lines.append(line)
             continue
         if in_method:
@@ -139,9 +136,9 @@ def main(argv: list[str]) -> int:
             used_camel = camel
         sim_pair = find_sim_effect(snake)
 
-        print(f"========================================")
+        print("========================================")
         print(f" CARD: {snake}  (decompile: {used_camel}.cs)")
-        print(f"========================================")
+        print("========================================")
         print()
         print(f"--- SIM ({SIM_PATH}) ---")
         if sim_pair is None:

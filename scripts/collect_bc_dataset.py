@@ -30,7 +30,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
 import sys
 import tempfile
@@ -284,13 +283,13 @@ def main(argv: list[str]) -> int:
 
         if args.skip_merge:
             print()
-            print(f"Episodes collected, skip-merge enabled.")
+            print("Episodes collected, skip-merge enabled.")
             print(f"  episodes scanned: {total_seen}")
             print(f"  bot wins:         {wins} ({wins / max(1, total_seen):.1%})")
             print(f"  episodes kept:    {len(kept_paths)}")
             print(f"  tmp dir:          {tmp_dir}")
             print()
-            print(f"To merge separately, run:")
+            print("To merge separately, run:")
             print(f"  python scripts/merge_bc_episodes.py "
                   f"--tmp-dir {tmp_dir} --out {args.out} --uncompressed")
             return 0

@@ -35,7 +35,7 @@ def _relic_description(relic_id_str: str) -> str:
     not found. Used to inline relic effects in narration.
     """
     try:
-        from sts2_env.relics.base import RelicId, RelicInstance
+        from sts2_env.relics.base import RelicInstance
         # Walk registered relics — each subclass has a class-level relic_id
         for cls in RelicInstance.__subclasses__():
             rid = getattr(cls, "relic_id", None)
@@ -111,9 +111,7 @@ def _fmt_creature(creature) -> str:
     skip = {"MINION"}
     parts = []
     for pid, p in powers_obj.items():
-        name = getattr(getattr(pid, "name", None), "title", lambda: str(pid))() if hasattr(pid, "name") else str(pid)
-        if hasattr(pid, "name"):
-            name = pid.name
+        name = pid.name if hasattr(pid, "name") else str(pid)
         if name in skip:
             continue
         amount = getattr(p, "amount", None)
@@ -313,7 +311,6 @@ def main(argv: list[str]) -> int:
     last_pending_choice_id = None  # tracks combat.pending_choice across steps
     turn_no = 0
     in_choose_flow = False
-    combat_label = None
 
     def _snapshot_combat(combat):
         if combat is None:
@@ -391,7 +388,6 @@ def main(argv: list[str]) -> int:
                     label = " + ".join(
                         e.monster_id for e in combat.enemies if e.is_alive
                     )
-                    combat_label = label
                     print(f"   ENCOUNTER: {label}")
                     for e in combat.enemies:
                         if e.is_alive:
@@ -683,7 +679,7 @@ def main(argv: list[str]) -> int:
         elif phase == RunManager.PHASE_SHOP:
             local = action - _LAYOUT.shop_start
             if local == 0:
-                print(f"  -> leave shop")
+                print("  -> leave shop")
             else:
                 # Resolve which item was bought by inspecting the manager's
                 # ordered buyable list at the time of the action.
@@ -755,7 +751,7 @@ def main(argv: list[str]) -> int:
             else:
                 print(f"  -> event {event_name} option #{local}")
         elif phase == RunManager.PHASE_TREASURE:
-            print(f"  -> collect treasure")
+            print("  -> collect treasure")
         else:
             print(f"  -> action {action} (phase={phase})")
 
@@ -917,7 +913,7 @@ def main(argv: list[str]) -> int:
     from sts2_env.gym_env.run_env import (
         REWARD_WIN, REWARD_DEATH, REWARD_TIMEOUT,
         SHAPING_FLOOR_BONUS, SHAPING_COMBAT_WIN_BONUS,
-        SHAPING_ACT_CLEAR_BONUS, SHAPING_ENEMY_DAMAGE_WEIGHT,
+        SHAPING_ENEMY_DAMAGE_WEIGHT,
     )
     is_truncated = bool(info.get("truncated_by_max_steps", False))
     if won:
@@ -944,7 +940,7 @@ def main(argv: list[str]) -> int:
           f"total_reward {total_reward:+.3f}  |  steps {step}  |  final_floor {final_floor}")
     print(f"{'='*72}")
     if args.reward_shaping:
-        print(f"Reward breakdown (approximate):")
+        print("Reward breakdown (approximate):")
         print(f"  {terminal_label:18s}  {terminal_val:+.3f}")
         print(f"  floor_bonus ({final_floor:2d}f x{SHAPING_FLOOR_BONUS})  {floor_bonus:+.3f}")
         print(f"  combat_win (<={final_floor}x{SHAPING_COMBAT_WIN_BONUS})    "
@@ -973,7 +969,7 @@ def main(argv: list[str]) -> int:
         print(f"\nFinal deck ({len(rs.player.deck)} cards):")
         for name, count in sorted(deck_counts.items(), key=lambda x: (-x[1], x[0])):
             print(f"  {count:2d}x {name}")
-        print(f"\nCard plays during run (sorted by frequency):")
+        print("\nCard plays during run (sorted by frequency):")
         for name, count in sorted(card_play_counts.items(), key=lambda x: -x[1]):
             print(f"  {count:3d}  {name}")
         print(f"{'='*72}")

@@ -22,16 +22,8 @@ enough to bootstrap RL, not a perfect player.
 
 from __future__ import annotations
 
-from typing import Any
-
-import numpy as np
-
-from sts2_env.core.constants import (
-    ACTION_END_TURN,
-    MAX_ENEMIES,
-    MAX_HAND_SIZE,
-)
-from sts2_env.core.enums import CardId, CardType, IntentType, PowerId
+from sts2_env.core.constants import ACTION_END_TURN
+from sts2_env.core.enums import CardType, IntentType, PowerId
 from sts2_env.gym_env.action_space import (
     action_to_card_and_target,
     action_to_potion_and_target,

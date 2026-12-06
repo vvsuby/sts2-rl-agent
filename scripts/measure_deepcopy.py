@@ -67,7 +67,7 @@ def main() -> int:
 
     t0 = time.perf_counter()
     for _ in range(N):
-        sim_combat = copy.deepcopy(combat)
+        copy.deepcopy(combat)
         # We can't easily "take_action" on a copied combat without the mgr;
         # just measure the copy cost.
     dt_sim = (time.perf_counter() - t0) * 1000 / N
