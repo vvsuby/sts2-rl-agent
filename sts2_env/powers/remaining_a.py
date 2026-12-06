@@ -116,13 +116,6 @@ class AdaptablePower(PowerInstance):
     ) -> bool:
         return False
 
-    def should_creature_be_removed_from_combat_after_death(
-        self,
-        owner: Creature,
-        combat: CombatState,
-    ) -> bool:
-        return False
-
 
 # =====================================================================
 #  3. AnticipatePower  (TemporaryDexterity variant)

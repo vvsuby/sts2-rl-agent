@@ -191,10 +191,6 @@ class PlayerState:
         self.gold -= actual
         return actual
 
-    def gain_potion_slots(self, amount: int) -> None:
-        if amount > 0:
-            self.max_potion_slots += amount
-
     def _ensure_relic_objects(self) -> list[Any]:
         from sts2_env.relics.registry import create_relic_by_name
 
