@@ -1015,9 +1015,12 @@ class STS2RunEnv(gymnasium.Env):
             if is_potion_action(local):
                 slot_idx, target_idx = action_to_potion_and_target(local)
                 if slot_idx is not None:
-                    combat_now = mgr.get_combat_state()
-                    if combat_now is not None and not combat_now.is_over:
-                        combat_now.use_potion(slot_idx, target_index=target_idx)
+                    # Through RunManager so a lethal potion resolves the combat.
+                    mgr.take_action({
+                        "action": "use_potion",
+                        "slot_index": slot_idx,
+                        "target_index": target_idx,
+                    })
             else:
                 hand_idx, target_idx = action_to_card_and_target(local)
 

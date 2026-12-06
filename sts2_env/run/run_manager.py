@@ -382,6 +382,8 @@ class RunManager:
             return self._do_combat_choose(action)
         if self._phase == self.PHASE_COMBAT and action_type == "confirm_choice":
             return self._do_combat_confirm_choice()
+        if self._phase == self.PHASE_COMBAT and action_type == "use_potion":
+            return self._do_combat_use_potion(action)
         if self._phase == self.PHASE_COMBAT and action_type == "end_turn":
             return self._do_combat_end_turn()
         if self._phase == self.PHASE_CARD_REWARD and action_type == "pick_card":
@@ -1265,6 +1267,31 @@ class RunManager:
         result: dict[str, Any] = {
             "phase": self.phase,
             "description": "Confirmed combat choice." if success else "Failed to confirm combat choice.",
+            "success": success,
+        }
+        if combat.is_over:
+            result.update(self._resolve_combat_end())
+        return result
+
+    def _do_combat_use_potion(self, action: dict) -> dict:
+        combat = self._combat
+        if combat is None or combat.is_over:
+            return {"phase": self.phase, "description": "No active combat.", "success": False}
+
+        slot_index = action.get("slot_index", -1)
+        target_index = action.get("target_index")
+        player_id = action.get("player_id", self._selected_combat_player_id)
+        owner = combat.primary_player
+        if player_id is not None:
+            for state in combat.combat_player_states:
+                if state.player_state.player_id == player_id:
+                    owner = state.creature
+                    self._selected_combat_player_id = player_id
+                    break
+        success = combat.use_potion(slot_index, target_index=target_index, owner=owner)
+        result: dict[str, Any] = {
+            "phase": self.phase,
+            "description": "Used potion." if success else "Failed to use potion.",
             "success": success,
         }
         if combat.is_over:
