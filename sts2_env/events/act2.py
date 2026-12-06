@@ -19,6 +19,7 @@ from sts2_env.events.shared import (
     _roll_event_potion_id,
     _remove_n_cards,
     _remove_selected_cards,
+    _roll_random_relic_rewards,
     _should_defer_event_rewards,
     _transform_n_cards,
     _transform_selected_cards,

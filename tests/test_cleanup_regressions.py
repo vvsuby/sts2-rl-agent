@@ -149,3 +149,20 @@ def test_bot_takes_an_offered_potion_even_with_a_big_deck():
     pick = bot._score_card_reward(env, _CARD_RWD_START)
     skip = bot._score_card_reward(env, _CARD_RWD_START + 3)
     assert pick > skip
+
+
+# ---------------------------------------------------------------------------
+# Events
+# ---------------------------------------------------------------------------
+
+def test_ranwid_the_elder_can_grant_deferred_relic_rewards():
+    from sts2_env.events.act2 import RanwidTheElder
+
+    run_state = RunManager(seed=1, character_id="Ironclad").run_state
+    run_state.defer_followup_rewards = True
+    run_state.player.gold = 200
+
+    result = RanwidTheElder().choose(run_state, "gold")
+
+    assert result.finished
+    assert len(result.rewards["reward_objects"]) == 1
