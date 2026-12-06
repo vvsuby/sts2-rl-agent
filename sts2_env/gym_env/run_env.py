@@ -903,6 +903,14 @@ class STS2RunEnv(gymnasium.Env):
                 # SKIP was also unmasked, which let early policies miss the
                 # free Neow relic and pollute their starting inventory.
                 mask[layout.card_reward_start] = 1
+            elif any(a.get("action") == "pick_card_bundle" for a in actions):
+                # Card bundles (Scroll Boxes): pick one bundle. RunManager
+                # lists "skip" only when the reward is skippable.
+                n_bundles = sum(1 for a in actions if a.get("action") == "pick_card_bundle")
+                for i in range(min(n_bundles, 3)):
+                    mask[layout.card_reward_start + i] = 1
+                if any(a.get("action") == "skip" for a in actions):
+                    mask[layout.card_reward_start + 3] = 1
             else:
                 mask[layout.card_reward_start + 3] = 1
                 pick_actions = [a for a in actions if a.get("action") == "pick_card"]
@@ -1080,6 +1088,15 @@ class STS2RunEnv(gymnasium.Env):
                 mgr.take_action({"action": "pick_relic_reward"})
             else:
                 mgr.take_action({"action": "skip_relic"})
+            return
+        n_bundles = sum(1 for a in actions if a.get("action") == "pick_card_bundle")
+        if n_bundles:
+            local = action - layout.card_reward_start
+            if local == 3 and any(a.get("action") == "skip" for a in actions):
+                mgr.take_action({"action": "skip"})
+            else:
+                index = max(0, min(local, n_bundles - 1))
+                mgr.take_action({"action": "pick_card_bundle", "index": index})
             return
 
         if action == layout.card_reward_reroll and any(a.get("action") == "reroll_card_reward" for a in actions):
