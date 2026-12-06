@@ -1,9 +1,18 @@
 """Regression tests for full-run environment bugs fixed in the 2026-12 cleanup."""
 
+import ast
+import re
+from pathlib import Path
+
 import numpy as np
 import pytest
 
+import sts2_env.heuristic_bot as heuristic_bot
+from sts2_env.cards.factory import create_card
+from sts2_env.core import enums
 from sts2_env.core.constants import POTION_ACTION_START, POTION_TARGET_OPTIONS
+from sts2_env.core.enums import CardId
+from sts2_env.gym_env.action_space import action_to_card_and_target
 from sts2_env.gym_env.run_env import (
     STS2RunEnv,
     _CARD_RWD_START,
@@ -82,3 +91,41 @@ def test_card_bundle_reward_can_be_picked():
 
     assert len(env._mgr.run_state.player.deck) == deck_before + len(bundles[1]["card_ids"])
     assert not _actions(env, "pick_card_bundle")
+
+
+# ---------------------------------------------------------------------------
+# Heuristic bot
+# ---------------------------------------------------------------------------
+
+def test_bot_id_strings_exist_in_the_simulator():
+    """A misspelled id never matches, so the rule behind it is silently dead."""
+    known = {"HEAL", "SMITH"}  # rest-site option ids are plain strings
+    for obj in vars(enums).values():
+        known.update(getattr(obj, "__members__", ()))
+    source = Path(heuristic_bot.__file__).read_text(encoding="utf-8")
+    literals = {
+        node.value
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and re.fullmatch(r"[A-Z][A-Z0-9_]{2,}", node.value)
+    }
+    assert sorted(literals - known) == []
+
+
+def _bot_hand_choice(hand_ids: list[CardId], hp: int) -> int | None:
+    """Hand index the lookahead bot plays (None = end turn) from a fixed hand."""
+    env, _ = _env_in_first_combat()
+    combat = env._mgr.get_combat_state()
+    combat.hand[:] = [create_card(card_id) for card_id in hand_ids]
+    for slot in range(len(combat.potions)):
+        combat.potions[slot] = None
+    combat.player.current_hp = hp
+    env._mgr.run_state.player.current_hp = hp
+    action = heuristic_bot.HeuristicBot(use_lookahead=True).select(env)
+    return action_to_card_and_target(action - _COMBAT_START)[0]
+
+
+def test_bot_does_not_play_offering_at_low_hp():
+    # Offering costs 6 HP; at 5 HP it ends the run.
+    assert _bot_hand_choice([CardId.OFFERING, CardId.STRIKE_IRONCLAD], hp=5) != 0

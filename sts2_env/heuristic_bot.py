@@ -50,23 +50,21 @@ _TRASH_CARDS = {"STRIKE_IRONCLAD", "DEFEND_IRONCLAD"}
 _SELF_DAMAGE_CARDS = {
     "BLOODLETTING",   # -3 HP, +2 energy (+3 if upg)
     "HEMOKINESIS",    # -2 HP, deal 14 dmg (+5 if upg)
-    "BLOOD_FOR_BLOOD", # cost reduced by HP lost; net OK if hurt
-    "OFFERING_CARD",  # -6 HP, +2 energy, draw 3
-    "REAPER",         # AOE attack that heals owner by unblocked dmg dealt -> OK on full enemies, risky on small
+    "OFFERING",       # -6 HP, +2 energy, draw 3
 }
 
 # Strong combat picks (high RL value when offered).
 _STRONG_CARDS = {
     # Damage
     "BASH", "POMMEL_STRIKE", "PERFECTED_STRIKE", "HEMOKINESIS",
-    "ANGER", "BLOOD_FOR_BLOOD", "SWORD_BOOMERANG",
+    "ANGER", "SWORD_BOOMERANG",
     # Defense
-    "SHRUG_IT_OFF_CARD", "GHOSTLY_ARMOR_CARD", "IMPERVIOUS",
+    "SHRUG_IT_OFF", "IMPERVIOUS",
     # Powers (multi-turn payoff)
-    "INFLAME_CARD", "JUGGERNAUT_CARD", "DEMON_FORM_CARD", "BARRICADE_CARD",
-    "METALLICIZE_CARD", "FEEL_NO_PAIN_CARD", "DARK_EMBRACE_CARD",
+    "INFLAME", "JUGGERNAUT_CARD", "DEMON_FORM_CARD", "BARRICADE_CARD",
+    "FEEL_NO_PAIN_CARD", "DARK_EMBRACE_CARD",
     # Removal / utility
-    "EXHUME", "DUAL_WIELD_CARD", "ARMAMENTS", "BODY_SLAM_CARD",
+    "DUAL_WIELD", "ARMAMENTS", "BODY_SLAM",
 }
 
 
@@ -355,7 +353,7 @@ class HeuristicBot:
             vuln_apply_turns = 0
             if nm == "BASH":
                 vuln_apply_turns = 3 if card.upgraded else 2
-            elif nm in ("UPPERCUT", "THUNDERCLAP_CARD"):
+            elif nm in ("UPPERCUT", "THUNDERCLAP"):
                 vuln_apply_turns = 1
             if vuln_apply_turns > 0:
                 # Cap by remaining_turns so we don't over-credit late VULN.
@@ -385,12 +383,9 @@ class HeuristicBot:
         if ctype == CardType.POWER:
             per_turn_value = 0.0
             # Strength: +N damage per attack
-            if nm in ("INFLAME_CARD", "DEMON_FORM_CARD", "LIMIT_BREAK_CARD"):
+            if nm in ("INFLAME", "DEMON_FORM_CARD"):
                 str_gain = 2  # Inflame baseline; DemonForm is +1/turn so undervalued here
                 per_turn_value += str_gain * avg_attacks_per_turn
-            # Per-turn block
-            if nm in ("METALLICIZE_CARD", "PLATING_POWER"):
-                per_turn_value += 3
             if nm == "JUGGERNAUT_CARD":
                 # Auto-damage on block gain -- avg 1-2 block events per turn -> ~5 dmg
                 per_turn_value += 5
@@ -427,7 +422,7 @@ class HeuristicBot:
                 score -= 12.0
             if hp_ratio < 0.2:
                 return -1e9
-        if nm == "OFFERING_CARD":
+        if nm == "OFFERING":
             # -6 HP, +2 energy, draw 3. Very strong on full HP, deadly on low.
             score += 12 + 6  # energy + draw value approx
             score -= 6.0
@@ -435,12 +430,6 @@ class HeuristicBot:
                 score -= 20.0
             if hp_ratio < 0.3:
                 return -1e9
-        if nm == "BLOOD_FOR_BLOOD":
-            # Cost reduces with HP lost. Approximate by (max_hp - hp)/5.
-            score += (combat.player.max_hp - combat.player.current_hp) / 5.0
-        if nm == "REAPER":
-            # AOE attack, heals on unblocked dmg dealt. Good on small enemies.
-            score += 5.0  # generic boost
         if nm == "NOT_YET":
             # Cost 2 Skill Rare: Heal 10 (13 upg), Exhaust. HP is precious.
             heal_amt = card.effect_vars.get("heal", 10)
@@ -623,7 +612,7 @@ class HeuristicBot:
             if hp_ratio > 0.55:
                 return 3.0
             return 0.5  # avoid
-        if node_type == "REST":
+        if node_type == "REST_SITE":
             # Pre-boss rest is critical -- weight extremely high
             if pre_boss:
                 return 12.0
@@ -656,7 +645,7 @@ class HeuristicBot:
         opt_id = actions[local].get("option_id", "")
         hp_ratio = rs.player.current_hp / max(1, rs.player.max_hp)
         # If we're badly hurt, REST. Otherwise SMITH to upgrade something.
-        if opt_id == "MEND" or opt_id == "REST":
+        if opt_id == "HEAL":
             return 10.0 if hp_ratio < 0.6 else 5.0
         if opt_id == "SMITH":
             return 8.0 if hp_ratio >= 0.6 else 3.0
