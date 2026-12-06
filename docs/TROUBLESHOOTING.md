@@ -297,7 +297,7 @@ TaskHelper.RunSafely(async () => {
 **Solution:** Use conservative hyperparameters to start:
 
 ```bash
-python scripts/train_combat.py \
+python scripts/train_full_run.py \
     --lr 3e-4 \
     --batch-size 256 \
     --n-steps 2048 \

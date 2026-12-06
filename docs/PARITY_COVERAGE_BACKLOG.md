@@ -2,6 +2,8 @@
 
 This document inventories the gameplay surfaces that still lack direct parity proof against the decompiled Slay the Spire 2 logic.
 
+> **Note for this fork (2026-12):** `scripts/parity_reference_audit.py` and `scripts/audit_card_effect_vars.py`, cited below, were removed from this fork (commit `a910f13`), so the counts they produced cannot be regenerated here. Both scripts still exist in the upstream repository.
+
 It complements [PARITY_GAPS.md](./PARITY_GAPS.md):
 
 - `PARITY_GAPS.md` answers "why can we not yet claim exact parity?"

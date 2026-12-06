@@ -16,7 +16,7 @@ Guide for contributing to the STS2 RL Agent project.
 ### Install
 
 ```bash
-git clone <repo-url>
+git clone https://github.com/vvsuby/sts2-rl-agent
 cd sts2-rl-agent
 
 # Install in editable mode with dev + training dependencies
@@ -42,10 +42,10 @@ sts2_env/           Python package (headless simulator + gym envs + bridge)
   bridge/           Real-game connection
 bridge_mod/         C# bridge mod (Godot project)
 scripts/            Training and benchmark scripts
-tests/              Test suite (16 test files, 408 test functions)
+tests/              Test suite (~110 test files, ~4,470 tests)
 docs/               Documentation
-decompiled/         Decompiled C# source from sts2.dll (reference only)
-extracted_pck/      Extracted Godot resources (reference only)
+decompiled/         Decompiled C# source from sts2.dll (gitignored; read by the simulator, see README)
+extracted_pck/      Extracted Godot resources (gitignored; reference only)
 ```
 
 ---

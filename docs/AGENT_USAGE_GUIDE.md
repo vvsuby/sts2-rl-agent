@@ -2,6 +2,8 @@
 
 This guide covers training RL agents and running them against the real Slay the Spire 2 game.
 
+> **Note for this fork (2026-12):** `scripts/train_combat.py` is not in this repository. The bridge runner (`sts2_env/bridge/agent_runner.py`) gives the model the flat combat observation (131 floats) and a 115-action mask, so a model trained with `scripts/train_full_run.py` (Dict observation, `Discrete(157)`) cannot be driven through the bridge as it stands, whatever the "full-run model" paragraph in section 4 says.
+
 ---
 
 ## 1. Training a Combat Agent

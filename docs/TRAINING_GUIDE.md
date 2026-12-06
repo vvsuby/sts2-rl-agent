@@ -2,6 +2,8 @@
 
 How to train RL agents on the STS2 headless simulator.
 
+> **Note for this fork (2026-12):** parts of this guide predate the fork. `scripts/train_combat.py` and `scripts/compare_runs.py` are not in this repository, so the "Combat-Only Training" commands and the `compare_runs.py` tip cannot be run as written. In `scripts/train_full_run.py` the `--eval-episodes` default is 10 and evaluation is stochastic unless `--eval-deterministic` is given, and the action space is `Discrete(157)`. The benchmark output and the "Expected Results" blocks are older numbers that were not re-measured. For the current BC + PPO pipeline see the README "Quick start".
+
 ---
 
 ## Hardware Requirements
@@ -24,7 +26,7 @@ GPU is recommended for faster training but not strictly required. The simulator 
 
 ```bash
 # Clone the repository
-git clone <repo-url>
+git clone https://github.com/vvsuby/sts2-rl-agent
 cd sts2-rl-agent
 
 # Install with training dependencies (PyTorch, SB3, sb3-contrib)
