@@ -50,10 +50,11 @@ python scripts/evaluate_model.py output/run/final_model.zip --backend game
 STS2_CLI_DIR=... python -m pytest tests/test_game_backend.py
 ```
 
-`--backend sim` is the default everywhere. `train_full_run.py` still runs its
-50-episode random baseline before and 100-episode evaluation after training.
-`collect_bc_dataset.py --backend game` is refused: the heuristic bot reads
-simulator internals. `bc_pretrain.py` needs no flag (same spaces).
+`--backend sim` is the default everywhere. `train_full_run.py` runs a random
+baseline before training and an evaluation after it (50 and 100 episodes by
+default; `--baseline-episodes 0` / `--final-eval-episodes 0` skip them).
+`collect_bc_dataset.py --backend game` collects with the JSON bot (see
+[Heuristic bot](#heuristic-bot)). `bc_pretrain.py` needs no flag (same spaces).
 
 Constructor arguments are `STS2RunEnv`'s plus `cli_dir` (default
 `$STS2_CLI_DIR`) and `response_timeout` (seconds per engine reply, default 30).
@@ -158,6 +159,114 @@ curse picks.
   first, so it reports `is_over=True`, `truncated_by_max_steps=False`).
   Extra keys: `decision`, `fallback`, `engine_error`, `seed`.
 
+## Heuristic bot
+
+`GameHeuristicBot` (`sts2_env/game/bot.py`) computes the scoring rules of
+`sts2_env/heuristic_bot.py` from the decision JSON. `select(env)` reads only
+the env's current decision JSON and `action_masks()` (through
+`env.unwrapped`) and always returns a masked index; ties go to the lowest
+index, as in the simulator bot. `choose_action(state, mask)` is the same as a
+pure function.
+
+```python
+from sts2_env.game.bot import GameHeuristicBot
+
+bot = GameHeuristicBot()
+obs, info = env.reset(seed=0)
+done = False
+while not done:
+    obs, reward, terminated, truncated, info = env.step(bot.select(env))
+    done = terminated or truncated
+```
+
+```bash
+python scripts/bot_eval.py --backend game --episodes 50 --max-acts 1 --end-on-act-clear
+python scripts/bot_eval.py --backend game --episodes 50 --max-acts 1 --end-on-act-clear --random
+```
+
+Ported as in the simulator bot: the combat card score in HP-equivalent points
+(damage, kill bonus, applying Vulnerable, block against incoming damage,
+powers by remaining turns, Anger / Bloodletting / Hemokinesis / Offering /
+Not Yet, energy cost), end turn at 0.5, potions kept for hard fights (an enemy
+with 60+ HP or 3+ enemies) and scored by type, card reward pick values and the
+skip rule, map node scores by HP / gold / floor, rest heal vs smith, shop
+priorities, and event option order with the Sapphire Seed case.
+
+Read differently, because the JSON carries resolved numbers:
+
+- Attack damage is the card's `damage_by_target` row for the target
+  (Strength, Weak and the target's Vulnerable already applied; `repeat` and
+  X-cost hits from the engine), not base damage + Strength x 1.5. An
+  untargeted attack is scored against the most threatening enemy, as before.
+- Applying Vulnerable is valued from the card's `vulnerablepower` stat on any
+  attack; the simulator bot lists Bash, Uppercut and Thunderclap with fixed
+  turn counts.
+- Incoming damage is the displayed intent damage, which already includes the
+  enemy's Strength and the player's Vulnerable (`AttackIntent.GetSingleDamage`
+  runs `Hook.ModifyDamage` against the player); the simulator bot adds enemy
+  Strength and the x1.5 itself.
+- Block is the engine's preview (Dexterity and Frail applied).
+- The map's pre-boss rule (`floor >= 14`) uses the floor within the act; the
+  simulator bot uses the total floor (the same in act 1).
+- Shop cards arrive by display name and are mapped to card ids through the
+  localization tables for the strong-card check.
+- Sapphire Seed is recognised by the option `text_key` prefix
+  `SAPPHIRE_SEED` (not yet seen in a run).
+
+Not ported:
+
+- 1-step lookahead (`use_lookahead`): the simulator bot deep-copies its
+  RunManager; nothing as cheap exists here (engine save/load was not tried).
+  `--lookahead` is refused with `--backend game`.
+- Potion and relic picks inside a card reward (`pick_potion`,
+  `pick_relic_reward`): the game's `card_reward` holds cards only; the engine
+  collects other rewards itself.
+- Boss relic choice and treasure: no such decisions on this backend.
+
+Added, where the simulator bot has no rule (it takes the lowest valid slot):
+
+- `card_select` at a rest site (smith): upgrade the non-upgraded card with
+  the best pick value; in a shop (removal): a curse or status first, then the
+  lowest pick value. Elsewhere the lowest valid slot, as in the simulator
+  (confirm / skip when allowed, else the first card). Multi-selects toggle
+  cards, never un-toggle, until `min_select` is met, then confirm.
+- `bundle_select`: the first bundle (both bots score bundles 0).
+
+Pick values stay Ironclad-centric as in the simulator bot (Ironclad's
+Strike / Defend are -50; other characters' basics get the default 12).
+
+## BC data
+
+```bash
+python scripts/collect_bc_dataset.py --backend game --episodes 1500 --max-acts 1 \
+    --end-on-act-clear --min-floor 12 --workers 6 --out output/bc_game_act1.npz
+python scripts/bc_pretrain.py --dataset output/bc_game_act1.npz --epochs 5 --out output/bc_game.zip
+```
+
+Same file as the simulator collection (every observation slice,
+`action_mask`, `action`, `episode_length`; per-episode files merged at the
+end), and `--episodes`, `--min-floor`, `--only-wins`, `--end-on-act-clear`,
+`--workers`, `--maxtasksperchild` mean the same. Every episode runs its own
+engine process; `--workers` runs episodes in `multiprocessing` processes
+(spawn on Windows). An episode whose engine does not start (two attempts) is
+skipped and logged instead of aborting the collection.
+
+## Parallel training
+
+```bash
+python scripts/train_full_run.py --backend game --n-envs 8 --max-acts 1 --end-on-act-clear \
+    --reward-shaping --baseline-episodes 0 --final-eval-episodes 0
+```
+
+`--n-envs N` > 1 uses SB3's `SubprocVecEnv` (spawn on Windows) with one
+engine process per env; closing it closes every engine. `SubprocVecEnv` steps
+the envs in lockstep, so each reset (about 1 s, of which `start_run` is
+0.8-0.9 s and the process start 0.09 s) holds up the whole batch. With short
+(~70-step) episodes the rollout stayed between 41 and 56 steps/s for N = 1 to 8
+(see below), while four bare envs in separate processes step at 169 steps/s.
+Longer episodes raise that ceiling; overlapping resets would need each env to
+prepare its next run ahead of time.
+
 ## Names our enums do not have
 
 Checked by resolving every title in the `localization_eng` tables of the
@@ -195,11 +304,36 @@ game's test content. These are simulator gaps, not mapping bugs.
 | `tests/test_game_backend.py` | 28 passed in 18 s with `STS2_CLI_DIR` (5 characters x 2 random runs to game over, observation in space and non-empty mask at every step, same seed -> same run); 21 passed, 7 skipped without it |
 | Full suite with `STS2_CLI_DIR` | 4,986 passed (4,958 before this backend) |
 
-With random play episodes are short, so the ~1 s process start dominates; run
-several envs (`--n-envs`) to overlap it.
+With random play episodes are short, so the ~1 s reset dominates (mostly
+`start_run`, see [Parallel training](#parallel-training) for why more envs
+help little).
 
 Engine-side rejections seen in 15 longer exploratory runs (all five
 characters), each handled by the fallback: `choose_option` NullReference (2),
 Particle Wall "still in hand after action" (1), `buy_relic` NullReference (1).
 No `unknown` or other unlisted decision appeared in those runs; no
 `bundle_select` appeared either, so its mapping is covered by unit tests only.
+
+The `buy_relic` NullReference is systematic: every relic the bot tried to buy
+in 20 runs failed this way (7 of 7), yet the purchase happens: gold is paid
+and the relic is added (checked in 3 runs by leaving the shop and reading the
+next state). The env still takes the reply as a rejection and its fallback
+leaves the shop, so the rest of that visit is lost.
+
+### Bot, BC and parallel training (2026-12-07)
+
+Ironclad, A0, act 1 only (`--max-acts 1 --end-on-act-clear`), every
+observation flag on. The bot / random rows ran side by side while the full
+test suite was also running, so their times are under load.
+
+| What | Result |
+|---|---|
+| Bot, 50 runs (`bot_eval.py`, seeds 10000-10049) | 16.0% wins (8/50), average floor 13.38 (max 17), 106 s (2.1 s/run) |
+| Random, same seeds | 0% wins, average floor 5.28 (max 13), 73 s (1.5 s/run) |
+| Bot, 20 runs (seeds 0-19) | 6 wins; 0 engine errors, 0 truncations; 7 fallbacks, all `buy_relic` (above) |
+| `collect_bc_dataset.py --backend game`, 20 episodes, 2 workers | 28.8 s, 20 episodes kept, 2,583 steps, 6 wins; same keys, dtypes and shapes as a simulator collection; every recorded action is inside its mask |
+| `bc_pretrain.py` 1 epoch on that file | loss 1.344, accuracy 0.527, about 10 s |
+| `train_full_run.py --backend game`, 2,048 steps (`--n-steps` 2048 / 512 / 256) | N=1: 41 steps/s; N=4: 51-53 steps/s (rollout 38-41 s, 50 s wall with start-up); N=8: 56 steps/s; no `dotnet` process left (repeat N=4 run checked at 0, 2, 5 and 10 s) |
+| Bare envs, random actions | 1 process: 47 steps/s with resets (186 while stepping); 4 processes: 169 steps/s |
+| `tests/test_game_backend.py` | 49 passed in 41 s with `STS2_CLI_DIR`; 35 passed, 14 skipped without |
+| Full suite with `STS2_CLI_DIR` | 5,007 passed in 9 min 32 s (4,986 before this stage) |
