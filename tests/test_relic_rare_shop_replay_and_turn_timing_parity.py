@@ -6,7 +6,6 @@ from sts2_env.cards.ironclad import create_ironclad_starter_deck, make_inflame
 from sts2_env.cards.ironclad_basic import make_strike_ironclad
 from sts2_env.cards.necrobinder import create_necrobinder_starter_deck
 from sts2_env.cards.regent import create_regent_starter_deck, make_i_am_invincible
-from sts2_env.cards.silent import make_deflect
 from sts2_env.cards.status import make_sweeping_gaze
 from sts2_env.core.combat import CombatState
 from sts2_env.core.enums import CardId, CombatSide, PowerId
@@ -178,23 +177,27 @@ class TestRelicRareShopReplayAndTurnTimingParity:
 
         combat.end_player_turn()
 
-        assert enemy.current_hp == starting_hp - 6
-        assert combat.player.block >= top_draw_skill.base_block
+        # v0.111.1: Attacks only. The Skill auto-played at turn end is skipped and
+        # the earlier Strike is replayed (the second hit is reduced by Shrink).
+        assert enemy.current_hp < starting_hp - 6
 
     def test_history_course_can_replay_non_dupe_clones(self):
+        # v0.111.1: History Course replays Attacks only, so the clone is an Attack.
         combat = _make_ironclad_combat(["HistoryCourse"])
         player = combat.player
-        clone = make_deflect().clone(123)
+        enemy = combat.enemies[0]
+        starting_hp = enemy.current_hp
+        clone = make_strike_ironclad().clone(123)
         clone.owner = player
         combat.hand = [clone]
-        combat.energy = 0
+        combat.energy = 1
 
-        assert combat.play_card(0)
+        assert combat.play_card(0, 0)
 
         combat.end_player_turn()
 
         assert combat.count_cards_played_this_combat(player) == 2
-        assert player.block == clone.base_block
+        assert enemy.current_hp < starting_hp - clone.base_damage
 
     def test_history_course_replay_dupe_does_not_enter_discard(self):
         combat = _make_ironclad_combat(["HistoryCourse"])

@@ -384,9 +384,12 @@ def test_tezcatara_and_vakuu_relic_selection_tracks_pool_rolls():
     assert vakuu._choices["relic_2"] == RelicId.DISTINGUISHED_CAPE.name
     assert vakuu._choices["relic_3"] == RelicId.JEWELED_MASK.name
     cape_hp_before = vakuu_state.player.current_hp
+    cape_max_hp_before = vakuu_state.player.max_hp
     cape_relics_before = len(vakuu_state.player.relics)
     vakuu.choose(vakuu_state, "relic_2")
-    assert vakuu_state.player.current_hp == cape_hp_before - 9
+    # v0.111.1: Distinguished Cape no longer costs HP (its downside is now 2 Curses).
+    assert vakuu_state.player.current_hp == cape_hp_before
+    assert vakuu_state.player.max_hp == cape_max_hp_before
     assert len(vakuu_state.player.relics) == cape_relics_before + 1
 
     vakuu_state = _make_run_state(6171)

@@ -812,18 +812,6 @@ class TestDamageModifierInteractions:
         assert player.has_power(PowerId.GUARDED)
         assert calculate_damage(20, ally, player, ValueProp.MOVE, simple_combat) == 10
 
-    def test_diamond_diadem_is_removed_at_enemy_turn_end(self, simple_combat):
-        player = simple_combat.player
-        enemy = simple_combat.enemies[0]
-        simple_combat.apply_power_to(player, PowerId.DIAMOND_DIADEM, 1)
-
-        assert calculate_damage(10, enemy, player, ValueProp.MOVE, simple_combat) == 5
-
-        fire_after_turn_end(CombatSide.ENEMY, simple_combat)
-
-        assert PowerId.DIAMOND_DIADEM not in player.powers
-        assert calculate_damage(10, enemy, player, ValueProp.MOVE, simple_combat) == 10
-
     def test_leadership_power_adds_damage_to_allied_powered_attacks_only(self, simple_combat):
         base_damage = 10
         leadership_amount = 3

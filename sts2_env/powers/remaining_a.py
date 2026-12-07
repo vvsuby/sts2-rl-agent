@@ -1123,37 +1123,6 @@ class DevourLifePower(PowerInstance):
 
 
 # =====================================================================
-#  28. DiamondDiademPower
-# =====================================================================
-class DiamondDiademPower(PowerInstance):
-    """Buff/single. Owner takes 50% damage from powered attacks.
-    Removed at end of enemy turn.
-
-    C# ref: DiamondDiademPower.cs
-    - ModifyDamageMultiplicative: 0.5 for powered attacks targeting owner.
-    - AfterTurnEnd (Enemy side): remove self.
-    StackType.Single.
-    """
-
-    power_type = PowerType.BUFF
-    stack_type = PowerStackType.SINGLE
-
-    def __init__(self, amount: int = 1):
-        super().__init__(PowerId.DIAMOND_DIADEM, amount)
-
-    def modify_damage_multiplicative(
-        self, owner: Creature, dealer: Creature | None, target: Creature, props: ValueProp
-    ) -> float:
-        if self.amount > 0 and target is owner and props.is_powered_attack():
-            return 0.5
-        return 1.0
-
-    def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        if side == CombatSide.ENEMY:
-            combat._remove_power(owner, self.power_id)
-
-
-# =====================================================================
 #  29. DieForYouPower
 # =====================================================================
 class DieForYouPower(PowerInstance):
@@ -1903,7 +1872,6 @@ _ALL_POWERS: dict[PowerId, type[PowerInstance]] = {
     PowerId.DEMESNE: DemesnePower,
     PowerId.DEMISE: DemisePower,
     PowerId.DEVOUR_LIFE: DevourLifePower,
-    PowerId.DIAMOND_DIADEM: DiamondDiademPower,
     PowerId.DIE_FOR_YOU: DieForYouPower,
     PowerId.DISINTEGRATION: DisintegrationPower,
     PowerId.DYING_STAR: DyingStarPower,
