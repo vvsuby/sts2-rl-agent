@@ -47,10 +47,9 @@ class TestRegentStarCostVoidFormForgeParity:
         assert enemy_a.current_hp == 88
         assert enemy_b.current_hp == 88
 
-    def test_guiding_star_spends_star_cost_and_draws_immediately(self):
-        """Matches GuidingStar.cs: StarCost 2, damage target, then
-        CardPileCmd.Draw(Cards.BaseValue) — an immediate draw of 2 (upgraded 3),
-        not a DrawCardsNextTurn power (GuidingStar.cs:49)."""
+    def test_guiding_star_spends_star_cost_and_draws_next_turn(self):
+        """v0.111.1 (Major Update #3 patch notes): Star cost 2 -> 1, and the 2 (upgraded 3)
+        cards are drawn next turn instead of this turn."""
         combat = _make_combat()
         enemy = combat.enemies[0]
         enemy.current_hp = enemy.max_hp = 100
@@ -58,27 +57,28 @@ class TestRegentStarCostVoidFormForgeParity:
         combat.hand = [card]
         combat.energy = 1
 
-        assert card.star_cost == 2
+        assert card.star_cost == 1
         assert combat.can_play_card(card) is False
-        combat.gain_stars(combat.player, 2)
+        combat.gain_stars(combat.player, 1)
         draw_before = combat.count_cards_drawn_this_combat(combat.player)
         assert combat.play_card(0, 0)
         assert combat.stars == 0
         assert enemy.current_hp == 87
-        assert combat.count_cards_drawn_this_combat(combat.player) == draw_before + 3
-        assert combat.player.get_power_amount(PowerId.DRAW_CARDS_NEXT_TURN) == 0
+        assert combat.count_cards_drawn_this_combat(combat.player) == draw_before
+        assert combat.player.get_power_amount(PowerId.DRAW_CARDS_NEXT_TURN) == 3
 
     def test_alignment_spends_stars_and_grants_energy(self):
-        """Matches Alignment.cs (v0.107.1): CanonicalStarCost 3, EnergyVar(2),
-        OnUpgrade Energy.UpgradeValueBy(1) -> upgraded grants 3 energy."""
+        """Matches Alignment.cs (v0.107.1): EnergyVar(2), OnUpgrade
+        Energy.UpgradeValueBy(1) -> upgraded grants 3 energy.
+        v0.111.1 (Major Update #3 patch notes): Star cost 3 -> 2."""
         combat = _make_combat()
         card = create_card(CardId.ALIGNMENT, upgraded=True)
         combat.hand = [card]
         combat.energy = 0
 
-        assert card.star_cost == 3
+        assert card.star_cost == 2
         assert combat.can_play_card(card) is False
-        combat.gain_stars(combat.player, 3)
+        combat.gain_stars(combat.player, 2)
         assert combat.play_card(0)
         assert combat.stars == 0
         assert combat.energy == 3
@@ -93,7 +93,7 @@ class TestRegentStarCostVoidFormForgeParity:
         combat.energy = 1
         combat.apply_power_to(combat.player, PowerId.VOID_FORM, 1)
 
-        assert card.star_cost == 2
+        assert card.star_cost == 1  # v0.111.1 (Major Update #3 patch notes): Guiding Star 2 -> 1
         assert combat.modified_star_cost(combat.player, card) == 0
         assert combat.can_play_card(card) is True
         assert combat.play_card(0, 0)

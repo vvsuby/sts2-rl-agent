@@ -237,12 +237,12 @@ def glow(card: CardInstance, combat: CombatState, target: Creature | None) -> No
 
 @register_effect(CardId.GUIDING_STAR)
 def guiding_star(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    # GuidingStar.cs OnPlay: attack, then CardPileCmd.Draw(Cards.BaseValue) —
-    # an immediate draw of 2 (upgraded 3), not a next-turn draw power.
+    # v0.111.1 (Major Update #3 patch notes): "Now draws cards next turn instead
+    # of this turn" — 2 (upgraded 3) cards via the next-turn draw power, as Glow.
     assert target is not None
     _deal_damage_single(card, combat, target)
     cards = card.effect_vars.get("cards", 2)
-    combat._draw_cards(cards)
+    combat.apply_power_to(_owner(card, combat), PowerId.DRAW_CARDS_NEXT_TURN, cards)
 
 
 @register_effect(CardId.HIDDEN_CACHE)
@@ -289,7 +289,7 @@ def photon_cut(card: CardInstance, combat: CombatState, target: Creature | None)
 def refine_blade(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     """C# RefineBlade.OnPlay: forge first, then apply EnergyNextTurnPower
     (RefineBlade.cs:27-32)."""
-    combat.forge(_owner(card, combat), card.effect_vars.get("forge", 9), source=card)
+    combat.forge(_owner(card, combat), card.effect_vars.get("forge", 8), source=card)
     energy = card.effect_vars.get("energy", 1)
     combat.apply_power_to(_owner(card, combat), PowerId.ENERGY_NEXT_TURN, energy)
 
@@ -304,7 +304,7 @@ def solar_strike(card: CardInstance, combat: CombatState, target: Creature | Non
 @register_effect(CardId.SPOILS_OF_BATTLE)
 def spoils_of_battle(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     """C# SpoilsOfBattle.OnPlay: forge, then draw Cards (SpoilsOfBattle.cs:26-30)."""
-    combat.forge(_owner(card, combat), card.effect_vars.get("forge", 5), source=card)
+    combat.forge(_owner(card, combat), card.effect_vars.get("forge", 6), source=card)
     combat._draw_cards(card.effect_vars.get("cards", 2))  # noqa: SLF001
 
 
@@ -321,11 +321,12 @@ def wrought_in_war(card: CardInstance, combat: CombatState, target: Creature | N
 
 def make_alignment(upgraded: bool = False) -> CardInstance:
     """C# Alignment: cost 0, Skill, Uncommon, Self, CanonicalStarCost 3;
-    OnUpgrade: Energy.UpgradeValueBy(1)."""
+    OnUpgrade: Energy.UpgradeValueBy(1).
+    v0.111.1 (Major Update #3 patch notes): Star cost 3 -> 2."""
     return CardInstance(
         card_id=CardId.ALIGNMENT, cost=0, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.UNCOMMON,
-        star_cost=3, upgraded=upgraded,
+        star_cost=2, upgraded=upgraded,
         effect_vars={"energy": 3 if upgraded else 2},
         instance_id=_get_next_id(),
     )
@@ -564,7 +565,7 @@ def particle_wall(card: CardInstance, combat: CombatState, target: Creature | No
 
 @register_effect(CardId.PILLAR_OF_CREATION)
 def pillar_of_creation(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    block = card.effect_vars.get("block", 3)
+    block = card.effect_vars.get("block", 2)
     combat.apply_power_to(_owner(card, combat), PowerId.PILLAR_OF_CREATION, block)
 
 
@@ -690,7 +691,7 @@ def supermassive(card: CardInstance, combat: CombatState, target: Creature | Non
 
 @register_effect(CardId.TERRAFORMING)
 def terraforming(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    vigor = card.effect_vars.get("vigor", 6)
+    vigor = card.effect_vars.get("vigor", 7)
     combat.apply_power_to(_owner(card, combat), PowerId.VIGOR, vigor)
 
 
@@ -1134,11 +1135,12 @@ def make_cloak_of_stars(upgraded: bool = False) -> CardInstance:
 
 def make_collision_course(upgraded: bool = False) -> CardInstance:
     """C# CollisionCourse: DamageVar(11); OnUpgrade: Damage.UpgradeValueBy(4)
-    (CollisionCourse.cs:17-36)."""
+    (CollisionCourse.cs:17-36).
+    v0.111.1 (Major Update #3 patch notes): damage 11(15) -> 10(14)."""
     return CardInstance(
         card_id=CardId.COLLISION_COURSE, cost=0, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.COMMON,
-        base_damage=15 if upgraded else 11, upgraded=upgraded,
+        base_damage=14 if upgraded else 10, upgraded=upgraded,
         instance_id=_get_next_id(),
     )
 
@@ -1181,7 +1183,7 @@ def make_guiding_star(upgraded: bool = False) -> CardInstance:
         card_id=CardId.GUIDING_STAR, cost=1, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.COMMON,
         base_damage=13 if upgraded else 12, upgraded=upgraded,
-        star_cost=2,
+        star_cost=1,  # v0.111.1 (Major Update #3 patch notes): 2 -> 1
         effect_vars={"cards": 3 if upgraded else 2},
         instance_id=_get_next_id(),
     )
@@ -1220,12 +1222,13 @@ def make_photon_cut(upgraded: bool = False) -> CardInstance:
 
 def make_refine_blade(upgraded: bool = False) -> CardInstance:
     """C# RefineBlade: ForgeVar(9), EnergyVar(1);
-    OnUpgrade: Forge.UpgradeValueBy(4) (RefineBlade.cs:14-36)."""
+    OnUpgrade: Forge.UpgradeValueBy(4) (RefineBlade.cs:14-36).
+    v0.111.1 (Major Update #3 patch notes): Forge 9(13) -> 8(12)."""
     return CardInstance(
         card_id=CardId.REFINE_BLADE, cost=1, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.COMMON,
         upgraded=upgraded,
-        effect_vars={"forge": 13 if upgraded else 9, "energy": 1},
+        effect_vars={"forge": 12 if upgraded else 8, "energy": 1},
         instance_id=_get_next_id(),
     )
 
@@ -1244,12 +1247,13 @@ def make_solar_strike(upgraded: bool = False) -> CardInstance:
 
 def make_spoils_of_battle(upgraded: bool = False) -> CardInstance:
     """C# SpoilsOfBattle: ForgeVar(5), CardsVar(2);
-    OnUpgrade: Forge.UpgradeValueBy(3) (SpoilsOfBattle.cs:13-34)."""
+    OnUpgrade: Forge.UpgradeValueBy(3) (SpoilsOfBattle.cs:13-34).
+    v0.111.1 (Major Update #3 patch notes): Forge 5(8) -> 6(9)."""
     return CardInstance(
         card_id=CardId.SPOILS_OF_BATTLE, cost=1, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.COMMON,
         upgraded=upgraded,
-        effect_vars={"forge": 8 if upgraded else 5, "cards": 2},
+        effect_vars={"forge": 9 if upgraded else 6, "cards": 2},
         instance_id=_get_next_id(),
     )
 
@@ -1401,7 +1405,7 @@ def make_resonance(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.RESONANCE, cost=1, card_type=CardType.SKILL,
         target_type=TargetType.ALL_ENEMIES, rarity=CardRarity.UNCOMMON,
-        upgraded=upgraded, star_cost=3,
+        upgraded=upgraded, star_cost=2,  # v0.111.1 (Major Update #3 patch notes): 3 -> 2
         effect_vars={"strength": 2 if upgraded else 1},
         instance_id=_get_next_id(),
     )

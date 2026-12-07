@@ -47,8 +47,8 @@ class TestRegentGeneratedCardsAndXCostParity:
         combat.energy = 0
 
         assert combat.play_card(0, 0)
-        # C# CollisionCourse.cs:17: DamageVar(11).
-        assert enemy.current_hp == start_hp - 11
+        # v0.111.1 (Major Update #3 patch notes): Collision Course damage 11 -> 10.
+        assert enemy.current_hp == start_hp - 10
         assert [card.card_id for card in combat.hand] == [CardId.DEBRIS]
         assert combat.count_generated_cards_this_combat(combat.player) == start_generated + 1
 
@@ -87,8 +87,8 @@ class TestRegentGeneratedCardsAndXCostParity:
         assert combat.play_card(0, 0)
         assert combat.count_generated_cards_this_combat(combat.player) == 1
         assert combat.play_card(0, 0)
-        # C# CollisionCourse.cs:17: Damage 11; Supermassive deals 5 + 3*1 generated.
-        assert enemy.current_hp == 100 - 11 - 8
+        # v0.111.1 (Major Update #3 patch notes): Collision Course 10; Supermassive deals 5 + 3*1 generated.
+        assert enemy.current_hp == 100 - 10 - 8
 
     def test_royal_gamble_requires_star_cost_then_nets_stars_and_exhausts(self):
         """Matches RoyalGamble.cs: spend 5 Stars to play, then gain 9 Stars and Exhaust."""
@@ -121,9 +121,9 @@ class TestRegentGeneratedCardsAndXCostParity:
         combat.energy = 2
 
         assert combat.play_card(0)
-        assert combat.player.get_power_amount(PowerId.VIGOR) == 6
+        assert combat.player.get_power_amount(PowerId.VIGOR) == 7  # v0.111.1 (Major Update #3 patch notes): 6 -> 7
         assert combat.play_card(0, 0)
-        assert enemy.current_hp == start_hp - 12
+        assert enemy.current_hp == start_hp - 13
         assert combat.player.get_power_amount(PowerId.VIGOR) == 0
 
     def test_genesis_applies_power_and_grants_stars_at_next_player_turn_start(self):

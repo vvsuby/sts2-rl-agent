@@ -1166,10 +1166,11 @@ def minion_sacrifice_effect(card: CardInstance, combat: CombatState, target: Cre
 
 def make_minion_sacrifice(upgraded: bool = False) -> CardInstance:
     # C# MinionSacrifice.cs: BlockVar(8, Move); OnUpgrade: Block.UpgradeValueBy(3m) -> 11.
+    # v0.111.1 (Major Update #3 patch notes): Block 8(11) -> 7(10).
     return CardInstance(
         card_id=CardId.MINION_SACRIFICE, cost=0, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.STATUS,
-        base_block=11 if upgraded else 8, upgraded=upgraded,
+        base_block=10 if upgraded else 7, upgraded=upgraded,
         keywords=frozenset({"exhaust"}), instance_id=_get_next_id(),
     )
 

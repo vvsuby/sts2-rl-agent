@@ -139,7 +139,7 @@ Game version: see GAME_VERSIONS.md.
 ### Alignment
 - **ID:** ALIGNMENT
 - **Color:** regent
-- **Cost:** 0 | StarCost: 3
+- **Cost:** 0 | StarCost: 2
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** Self
@@ -1302,7 +1302,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 11}
+- **Vars:** {Damage: 10}
 - **Effect:** (see decompiled CollisionCourse.cs)
 - **Upgrade:** Damage+4
 
@@ -1575,7 +1575,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {StrengthLoss: 1, Damage: 7}
+- **Vars:** {StrengthLoss: 1, Damage: 8}
 - **Effect:** (see decompiled CrushUnder.cs)
 - **Upgrade:** Damage+1; StrengthLoss+1
 
@@ -2004,7 +2004,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 30}
+- **Vars:** {Damage: 35}
 - **Effect:** (see decompiled Devastate.cs)
 - **Upgrade:** Damage+10
 
@@ -3194,7 +3194,7 @@ Game version: see GAME_VERSIONS.md.
 ### GuidingStar
 - **ID:** GUIDING_STAR
 - **Color:** regent
-- **Cost:** 1 | StarCost: 2
+- **Cost:** 1 | StarCost: 1
 - **Type:** Attack
 - **Rarity:** Common
 - **Target:** AnyEnemy
@@ -4292,7 +4292,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** Exhaust
 - **Tags:** Minion
-- **Vars:** {Block: 8}
+- **Vars:** {Block: 7}
 - **Effect:** (see decompiled MinionSacrifice.cs)
 - **Upgrade:** Block+3
 
@@ -4903,7 +4903,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Block: 3}
+- **Vars:** {Block: 2}
 - **Effect:** (see decompiled PillarOfCreation.cs)
 - **Upgrade:** Block+1
 
@@ -5371,7 +5371,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Forge: 9, Energy: 1}
+- **Vars:** {Forge: 8, Energy: 1}
 - **Effect:** (see decompiled RefineBlade.cs)
 - **Upgrade:** Forge+4
 
@@ -5456,7 +5456,7 @@ Game version: see GAME_VERSIONS.md.
 ### Resonance
 - **ID:** RESONANCE
 - **Color:** regent
-- **Cost:** 1 | StarCost: 3
+- **Cost:** 1 | StarCost: 2
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** AllEnemies
@@ -6307,7 +6307,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Forge: 5, Cards: 2}
+- **Vars:** {Forge: 6, Cards: 2}
 - **Effect:** (see decompiled SpoilsOfBattle.cs)
 - **Upgrade:** Forge+3
 
@@ -6827,9 +6827,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {VigorPower: 6}
+- **Vars:** {VigorPower: 7}
 - **Effect:** (see decompiled Terraforming.cs)
-- **Upgrade:** VigorPower+2
+- **Upgrade:** VigorPower+3
 
 ### TeslaCoil
 - **ID:** TESLA_COIL
