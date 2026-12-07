@@ -41,6 +41,8 @@ from sts2_env.cards.reference_static_metadata import (
 
 CardFactory = Callable[..., CardInstance]
 GenerationContext = Literal["combat", "modifier"]
+REFERENCE_TOKEN_RARITY_TEXT = "TOKEN"
+REFERENCE_X_COST_TEXT = "X"
 
 _CARD_MODULES = (
     "sts2_env.cards.ironclad_basic",
@@ -238,7 +240,7 @@ def _reference_candidates(card_id: CardId) -> list[str]:
         candidates.append(card_id.name[:-5])
     if card_id.name.endswith("_STATUS"):
         candidates.append(card_id.name[:-7])
-    if card_id.name == "NULL_CARD":
+    if card_id == CardId.NULL_CARD:
         candidates.append("NULL")
     return candidates
 
@@ -250,6 +252,13 @@ def _reference_definition(card_id: CardId) -> ReferenceCardDefinition | None:
         if definition is not None:
             return definition
     return None
+
+
+def reference_card_entry(card_id: CardId) -> str:
+    definition = _reference_definition(card_id)
+    if definition is not None:
+        return definition.card_id_text
+    return card_id.name
 
 
 @lru_cache(maxsize=1)
@@ -265,7 +274,7 @@ def _static_metadata_override(card_id: CardId):
 
 def _coerce_reference_rarity(rarity_name: str) -> CardRarity:
     normalized = rarity_name.upper()
-    if normalized == "TOKEN":
+    if normalized == REFERENCE_TOKEN_RARITY_TEXT:
         return CardRarity.STATUS
     return CardRarity[normalized]
 
@@ -337,7 +346,7 @@ def _build_reference_card(
     if star_cost_match is not None:
         star_cost = int(star_cost_match.group(1))
 
-    has_energy_cost_x = cost_text == "X"
+    has_energy_cost_x = cost_text == REFERENCE_X_COST_TEXT
     if static_metadata is not None:
         cost = static_metadata.cost
         has_energy_cost_x = static_metadata.has_energy_cost_x
@@ -517,6 +526,18 @@ def card_preview(card_id: CardId) -> CardInstance:
     return create_reference_card(card_id, allow_generation=False)
 
 
+@lru_cache(maxsize=None)
+def is_basic_strike_or_defend_card_id(card_id: CardId) -> bool:
+    from sts2_env.cards.reference_static_metadata import reference_metadata_by_card_id
+
+    metadata = reference_metadata_by_card_id().get(card_id)
+    return (
+        metadata is not None
+        and metadata.rarity == CardRarity.BASIC
+        and (CardTag.STRIKE in metadata.tags or CardTag.DEFEND in metadata.tags)
+    )
+
+
 def _coerce_rarity(rarity: str | CardRarity | None) -> CardRarity | None:
     if rarity is None or isinstance(rarity, CardRarity):
         return rarity
@@ -630,7 +651,7 @@ def eligible_registered_cards(
             continue
         if card_id in _REGISTERED_POOL_EXCLUDED_CARD_IDS:
             continue
-        if card_id.name == "GENERIC":
+        if card_id == CardId.GENERIC:
             continue
         source_module = registry.get(card_id, (None, None, _reference_source_module(card_id)))[2]
         if source_module is None:
@@ -664,7 +685,9 @@ def create_cards_from_ids(
         return []
 
     if distinct:
-        chosen_ids = rng.sample(card_ids, min(count, len(card_ids)))
+        shuffled_ids = list(card_ids)
+        rng.shuffle(shuffled_ids)
+        chosen_ids = shuffled_ids[:count]
     else:
         chosen_ids = [rng.choice(card_ids) for _ in range(count)]
     return [create_card(card_id) for card_id in chosen_ids]
@@ -767,14 +790,11 @@ def eligible_transform_cards(
         ]
 
     candidates = [card_id for card_id in candidates if card_id != original.card_id]
-    if original.rarity == CardRarity.BASIC and ("STRIKE" in original.card_id.name or "DEFEND" in original.card_id.name):
+    if is_basic_strike_or_defend_card_id(original.card_id):
         candidates = [
             card_id
             for card_id in candidates
-            if not (
-                card_metadata(card_id).rarity == CardRarity.BASIC
-                and ("STRIKE" in card_id.name or "DEFEND" in card_id.name)
-            )
+            if not is_basic_strike_or_defend_card_id(card_id)
         ]
     if candidates:
         return candidates

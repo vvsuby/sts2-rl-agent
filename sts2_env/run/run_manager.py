@@ -28,13 +28,25 @@ from sts2_env.core.combat import CombatState
 from sts2_env.core.enums import (
     CardId,
     MapPointType,
+    PotionTargetType,
     RoomType,
+    TargetType,
 )
 from sts2_env.core.rng import INT_MAX, Rng
 from sts2_env.map.map_point import MapCoord
+from sts2_env.core.constants import PERCENT_DENOMINATOR
+from sts2_env.potions.all import (
+    BLOOD_POTION_HEAL_PERCENT,
+    BLOOD_POTION_ID,
+    ENTROPIC_BREW_ID,
+    FOUL_POTION_GOLD,
+    FOUL_POTION_ID,
+    FRUIT_JUICE_ID,
+    FRUIT_JUICE_MAX_HP,
+)
 from sts2_env.potions.base import PotionInstance, create_potion, roll_random_potion_model
 from sts2_env.encounters.events import get_event_encounter_setup
-from sts2_env.run.events import EventModel, EventOption, EventResult, pick_event
+from sts2_env.run.events import EventModel, EventOption, EventResult, get_event, pick_event
 from sts2_env.run.reward_objects import (
     AddCardsReward,
     CardBundlesReward,
@@ -53,8 +65,11 @@ from sts2_env.run.reward_objects import (
     RewardsSet,
     TransformCardsReward,
     UpgradeCardsReward,
+    calculate_gold_proportion,
+    CARD_REWARD_ALTERNATIVE_LIMIT_MESSAGE,
+    MAX_CARD_REWARD_ALTERNATIVES,
 )
-from sts2_env.run.rest_site import RestSiteOption, generate_rest_site_options
+from sts2_env.run.rest_site import MendOption, RestSiteOption, generate_rest_site_options
 from sts2_env.run.rewards import generate_combat_reward_cards
 from sts2_env.run.rooms import CombatRoom, Room, RoomVisitContext, create_room
 from sts2_env.run.run_state import RunState
@@ -68,12 +83,21 @@ from sts2_env.run.shop import (
 )
 
 
+DEFAULT_CHARACTER_ID = "Ironclad"
+NEOW_EVENT_ID = "Neow"
+
+CARD_REWARD_ACTION_PICK_CARD = "pick_card"
+CARD_REWARD_ACTION_REROLL = "reroll_card_reward"
+CARD_REWARD_ACTION_SKIP = "skip"
+CARD_REWARD_ACTION_SACRIFICE = "sacrifice_card_reward"
+
+
 # ---------------------------------------------------------------------------
 # Character configuration
 # ---------------------------------------------------------------------------
 
 _CHARACTER_CONFIG: dict[str, dict[str, Any]] = {
-    "Ironclad": {
+    DEFAULT_CHARACTER_ID: {
         "hp": 80,
         "gold": 99,
         "starter_relic": "BurningBlood",
@@ -104,6 +128,7 @@ _CHARACTER_CONFIG: dict[str, dict[str, Any]] = {
         "heal_after_combat": 0,
     },
 }
+SUPPORTED_CHARACTER_IDS = tuple(_CHARACTER_CONFIG)
 
 RUN_MANAGER_RNG_SEED_OFFSET = 9999
 
@@ -136,28 +161,9 @@ def _get_starter_deck(character_id: str) -> list[CardInstance]:
 
 def _get_encounter_pools(act_index: int) -> dict[str, list]:
     """Return {weak, normal, elite, boss} encounter setup lists for an act."""
-    if act_index == 0:
-        from sts2_env.encounters.act1 import (
-            WEAK_ENCOUNTERS, NORMAL_ENCOUNTERS, ELITE_ENCOUNTERS, BOSS_ENCOUNTERS,
-        )
-    elif act_index == 1:
-        from sts2_env.encounters.act2 import (
-            WEAK_ENCOUNTERS, NORMAL_ENCOUNTERS, ELITE_ENCOUNTERS, BOSS_ENCOUNTERS,
-        )
-    elif act_index == 2:
-        from sts2_env.encounters.act3 import (
-            WEAK_ENCOUNTERS, NORMAL_ENCOUNTERS, ELITE_ENCOUNTERS, BOSS_ENCOUNTERS,
-        )
-    else:
-        from sts2_env.encounters.act4 import (
-            WEAK_ENCOUNTERS, NORMAL_ENCOUNTERS, ELITE_ENCOUNTERS, BOSS_ENCOUNTERS,
-        )
-    return {
-        "weak": list(WEAK_ENCOUNTERS),
-        "normal": list(NORMAL_ENCOUNTERS),
-        "elite": list(ELITE_ENCOUNTERS),
-        "boss": list(BOSS_ENCOUNTERS),
-    }
+    from sts2_env.encounters import get_act_encounter_pools
+
+    return get_act_encounter_pools(act_index)
 
 
 _BOSS_RELIC_POOL = [
@@ -203,7 +209,7 @@ class RunManager:
     def __init__(
         self,
         seed: int = 0,
-        character_id: str = "Ironclad",
+        character_id: str = DEFAULT_CHARACTER_ID,
         ascension_level: int = 0,
         max_acts: int = 3,
         force_encounter_pool: str | None = None,
@@ -228,16 +234,12 @@ class RunManager:
                 f"weak/normal/elite/boss, got {force_encounter_pool!r}"
             )
         self._force_encounter_pool = force_encounter_pool
-        # Whether to present the Neow blessing choice at run start. Default
-        # True so the agent sees the same starting-power structure as a real
-        # STS2 run (positive relic from a pool of 2 + 1 cursed option).
-        self._start_with_neow = start_with_neow
 
         # Master RNG (for encounter selection, gold rolls, etc.)
         self._rng = Rng(seed + RUN_MANAGER_RNG_SEED_OFFSET)
 
         # Build RunState
-        config = _CHARACTER_CONFIG.get(character_id, _CHARACTER_CONFIG["Ironclad"])
+        config = _CHARACTER_CONFIG.get(character_id, _CHARACTER_CONFIG[DEFAULT_CHARACTER_ID])
         self._run_state = RunState(
             seed=seed,
             ascension_level=ascension_level,
@@ -286,10 +288,9 @@ class RunManager:
         self._boss_relics: list[str] = []
         self._resume_after_run_choice = None
 
-        # Kick off the run -- either with the Neow blessing event or
-        # directly with the first map choice (legacy / test mode).
-        if self._start_with_neow:
-            self._enter_neow_event()
+        # Kick off the run
+        if start_with_neow:
+            self._enter_neow()
         else:
             self._enter_map_choice()
 
@@ -386,15 +387,15 @@ class RunManager:
             return self._do_combat_use_potion(action)
         if self._phase == self.PHASE_COMBAT and action_type == "end_turn":
             return self._do_combat_end_turn()
-        if self._phase == self.PHASE_CARD_REWARD and action_type == "pick_card":
+        if self._phase == self.PHASE_CARD_REWARD and action_type == CARD_REWARD_ACTION_PICK_CARD:
             return self._do_card_reward_pick(action)
         if self._phase == self.PHASE_CARD_REWARD and action_type == "pick_card_bundle":
             return self._do_card_bundle_pick(action)
-        if self._phase == self.PHASE_CARD_REWARD and action_type == "reroll_card_reward":
+        if self._phase == self.PHASE_CARD_REWARD and action_type == CARD_REWARD_ACTION_REROLL:
             return self._do_card_reward_reroll()
-        if self._phase == self.PHASE_CARD_REWARD and action_type == "sacrifice_card_reward":
+        if self._phase == self.PHASE_CARD_REWARD and action_type == CARD_REWARD_ACTION_SACRIFICE:
             return self._do_card_reward_sacrifice()
-        if self._phase == self.PHASE_CARD_REWARD and action_type == "skip":
+        if self._phase == self.PHASE_CARD_REWARD and action_type == CARD_REWARD_ACTION_SKIP:
             return self._do_card_reward_skip()
         if self._phase == self.PHASE_CARD_REWARD and action_type == "pick_potion":
             return self._do_potion_reward_pick()
@@ -552,24 +553,29 @@ class RunManager:
             max_potion_slots=player.max_potion_slots,
             player_state=player,
             room=self._current_room,
+            ascension_level=self._run_state.ascension_level,
         )
         self._selected_combat_player_id = player.player_id
 
-        # Select encounter from appropriate pool
-        pools = _get_encounter_pools(self._run_state.current_act_index)
+        # Select encounter from the act's pre-generated room set
+        # (C# RoomSet: NextNormalEncounter / NextEliteEncounter /
+        # NextBossEncounter read list[visited % len], then MarkVisited
+        # increments the counter when the room is entered).
+        room_set = self._run_state.get_act_room_set(self._run_state.current_act_index)
         if self._force_encounter_pool is not None:
-            pool = pools[self._force_encounter_pool]
+            # Curriculum drill: draw straight from the named pool instead of
+            # the room set's pre-generated sequence.
+            pool = _get_encounter_pools(self._run_state.current_act_index)[self._force_encounter_pool]
+            setup_fn = self._rng.choice(pool) if pool else None
         elif room_type == RoomType.BOSS:
-            pool = pools["boss"]
+            setup_fn = room_set.next_boss_encounter
         elif room_type == RoomType.ELITE:
-            pool = pools["elite"]
-        elif self._run_state.act_floor <= self._run_state.current_act.num_weak_encounters:
-            pool = pools["weak"]
+            setup_fn = room_set.next_elite_encounter
         else:
-            pool = pools["normal"]
+            setup_fn = room_set.next_normal_encounter
+        room_set.mark_visited(room_type)
 
-        if pool:
-            setup_fn = self._rng.choice(pool)
+        if setup_fn is not None:
             encounter_rng = Rng(self._rng.next_int(0, INT_MAX))
             setup_fn(self._combat, encounter_rng)
 
@@ -610,12 +616,19 @@ class RunManager:
             max_potion_slots=player.max_potion_slots,
             player_state=player,
             room=self._current_room,
+            ascension_level=self._run_state.ascension_level,
         )
         self._selected_combat_player_id = player.player_id
         setup_fn = get_event_encounter_setup(encounter_id)
         if setup_fn is not None:
             encounter_rng = Rng(self._rng.next_int(0, INT_MAX))
             setup_fn(self._combat, encounter_rng)
+        # NOTE: event combats do NOT consume a slot of the act's encounter
+        # sequences. C# enters them via EnterRoomWithoutExitingCurrentRoom
+        # (room stack count becomes 2), and MarkRoomVisited only fires when
+        # CurrentRoomCount == 1 (RunManager.cs L1127); the event's own
+        # EncounterModel is used instead of PullNextEncounter (EventModel.cs
+        # L625 builds the CombatRoom from the event's encounter).
         self._fire_modifiers_after_room_entered(RoomVisitContext(self._current_room.room_type), combat=self._combat)
         self._combat.start_combat()
 
@@ -625,6 +638,8 @@ class RunManager:
         self._offered_card_bundles = []
         self._offered_potion = None
         self._offered_relic = None
+        if isinstance(reward, CardReward):
+            self._card_reward_alternatives(reward)
 
     def _prime_next_card_bundles_reward(self) -> None:
         reward = self._current_reward
@@ -797,28 +812,15 @@ class RunManager:
                 EventOption(option_id="leave", label="Leave"),
             ]
 
-    def _enter_neow_event(self) -> None:
-        """Trigger the Neow blessing event at run start.
-
-        Bypasses the random-event pool (Neow's ``is_allowed`` is False) by
-        loading it directly from the registry. After the player picks an
-        option, the event handler resumes into :meth:`_enter_map_choice`.
-        """
-        # Eagerly import all event modules so the registry is populated.
-        import sts2_env.events  # noqa: F401
-        from sts2_env.run.events import get_event
-
-        event = get_event("Neow")
-        if event is None:
-            # Registry not populated -- fall through to map choice so the
-            # run is still playable.
-            self._enter_map_choice()
-            return
+    def _enter_neow(self) -> None:
         self._phase = self.PHASE_EVENT
+        event = get_event(NEOW_EVENT_ID)
         self._event_model = event
+        self._event_started = False
+        if event is None:
+            self._event_options = [EventOption(option_id="leave", label="Leave")]
+            return
         event.reset_rng_for_run(self._run_state)
-        event.before_event_started(self._run_state)
-        self._event_started = True
         event.ensure_vars_calculated(self._run_state)
         self._event_options = event.generate_initial_options(self._run_state)
 
@@ -957,6 +959,26 @@ class RunManager:
                     "selected": state is selected_state,
                 })
 
+        for i, potion in enumerate(selected_state.potions):
+            if potion is None:
+                continue
+            potion_action: dict[str, Any] = {
+                "action": "use_potion",
+                "player_id": selected_state.player_state.player_id,
+                "slot_index": i,
+                "potion_id": potion.potion_id,
+            }
+            if potion.target_type == PotionTargetType.ANY_ENEMY:
+                for j, creature in enumerate(combat.enemies):
+                    if creature.is_alive and combat.can_use_potion(i, target_index=j, owner=selected_state.creature):
+                        targeted = dict(potion_action)
+                        targeted["target_index"] = j
+                        targeted["target_name"] = getattr(creature, "monster_id", f"Target_{j}")
+                        actions.append(targeted)
+            else:
+                if combat.can_use_potion(i, owner=selected_state.creature):
+                    actions.append(potion_action)
+
         # Playable cards in hand
         for i, card in enumerate(selected_state.hand):
             if combat.can_play_card(card):
@@ -968,17 +990,17 @@ class RunManager:
                     "cost": card.cost,
                 }
                 target_type = card.target_type_for(selected_state.creature)
-                if target_type.name in {"ANY_ENEMY", "ANY_ALLY"}:
+                if target_type in {TargetType.ANY_ENEMY, TargetType.ANY_ALLY}:
                     targets = (
                         combat.enemies
-                        if target_type.name == "ANY_ENEMY"
+                        if target_type == TargetType.ANY_ENEMY
                         else combat.get_player_allies_of(selected_state.creature)
                     )
                     for j, creature in enumerate(targets):
                         if creature.is_alive:
                             targeted = dict(card_action)
                             targeted["target_index"] = j
-                            targeted["target_name"] = getattr(creature, "name", f"Target_{j}")
+                            targeted["target_name"] = getattr(creature, "monster_id", f"Target_{j}")
                             actions.append(targeted)
                 else:
                     # Self-targeted / all-enemies / none
@@ -993,22 +1015,17 @@ class RunManager:
                 {"action": "pick_potion", "potion_id": self._offered_potion.potion_id},
             ]
         if self._offered_relic is not None:
-            return [
-                {"action": "skip_relic", "relic_id": self._offered_relic},
-                {"action": "pick_relic_reward", "relic_id": self._offered_relic},
-            ]
+            actions = []
+            if self._current_reward is None or self._current_reward.skippable:
+                actions.append({"action": "skip_relic", "relic_id": self._offered_relic})
+            actions.append({"action": "pick_relic_reward", "relic_id": self._offered_relic})
+            return actions
 
         reward = self._current_reward
-        actions: list[dict] = [{"action": "skip"}] if reward is None or reward.skippable else []
-        if isinstance(reward, CardReward) and reward.rerolls_remaining > 0:
-            actions.append({
-                "action": "reroll_card_reward",
-                "rerolls_remaining": reward.rerolls_remaining,
-            })
         if isinstance(reward, CardReward):
-            player = self._run_state.get_player(reward.player_id)
-            if any(callable(getattr(relic, "sacrifice_card_reward", None)) for relic in player.get_relic_objects()):
-                actions.append({"action": "sacrifice_card_reward"})
+            actions: list[dict] = self._card_reward_alternatives(reward)
+        else:
+            actions = [{"action": CARD_REWARD_ACTION_SKIP}] if reward is None or reward.skippable else []
         for i, bundle in enumerate(self._offered_card_bundles):
             actions.append({
                 "action": "pick_card_bundle",
@@ -1019,13 +1036,29 @@ class RunManager:
             })
         for i, card in enumerate(self._offered_cards):
             actions.append({
-                "action": "pick_card",
+                "action": CARD_REWARD_ACTION_PICK_CARD,
                 "index": i,
                 "card_id": card.card_id.name,
                 "rarity": card.rarity.name,
                 "upgraded": card.upgraded,
                 "enchantments": dict(card.enchantments),
             })
+        return actions
+
+    def _card_reward_alternatives(self, reward: CardReward) -> list[dict]:
+        actions: list[dict] = []
+        if reward.skippable:
+            actions.append({"action": CARD_REWARD_ACTION_SKIP})
+        if reward.rerolls_remaining > 0:
+            actions.append({
+                "action": CARD_REWARD_ACTION_REROLL,
+                "rerolls_remaining": reward.rerolls_remaining,
+            })
+        player = self._run_state.get_player(reward.player_id)
+        if any(callable(getattr(relic, "sacrifice_card_reward", None)) for relic in player.get_relic_objects()):
+            actions.append({"action": CARD_REWARD_ACTION_SACRIFICE})
+        if len(actions) > MAX_CARD_REWARD_ALTERNATIVES:
+            raise ValueError(CARD_REWARD_ALTERNATIVE_LIMIT_MESSAGE)
         return actions
 
     def _actions_boss_relic(self) -> list[dict]:
@@ -1076,6 +1109,7 @@ class RunManager:
                     "action": "buy_relic",
                     "index": i,
                     "price": entry.price,
+                    "relic_id": entry.relic_id,
                     "rarity": entry.relic_rarity.name,
                 })
 
@@ -1085,11 +1119,12 @@ class RunManager:
                     "action": "buy_potion",
                     "index": i,
                     "price": entry.price,
+                    "potion_id": entry.potion_id,
                     "rarity": entry.potion_rarity.name,
                 })
 
         for potion in self._run_state.player.held_potions():
-            if potion.potion_id == "FoulPotion":
+            if potion.potion_id == FOUL_POTION_ID:
                 actions.append({
                     "action": "use_potion",
                     "slot_index": potion.slot_index,
@@ -1114,7 +1149,7 @@ class RunManager:
         for opt in self._rest_options:
             if not opt.enabled:
                 continue
-            if opt.option_id == "MEND":
+            if opt.option_id == MendOption.OPTION_ID:
                 for target in self._run_state.players:
                     if target is self._run_state.player:
                         continue
@@ -1162,6 +1197,7 @@ class RunManager:
                 "action": "event_choice",
                 "option_id": opt.option_id,
                 "label": opt.label,
+                "description": opt.description,
                 "enabled": opt.enabled,
             }
             for opt in self._event_options
@@ -1384,6 +1420,11 @@ class RunManager:
                     CardReward(player.player_id, context=context),
                 )
 
+        # C# CombatRoom.OnCombatEnded: GoldProportion = Encounter.CalculateGoldProportion(CombatState)
+        # (1 - escaped / spawned); Monsters flee -> less gold (EncounterModel.cs L373-376).
+        if isinstance(self._current_room, CombatRoom):
+            self._current_room.gold_proportion = calculate_gold_proportion(combat)
+
         if isinstance(self._current_room, CombatRoom) and getattr(self._current_room, "suppress_default_rewards", False):
             self._current_rewards = RewardsSet(player.player_id).empty_for_room(self._current_room)
             for reward in self._current_room.extra_rewards.get(player.player_id, []):
@@ -1474,6 +1515,7 @@ class RunManager:
         for relic in player.get_relic_objects():
             sacrifice = getattr(relic, "sacrifice_card_reward", None)
             if callable(sacrifice):
+                reward.skip(self)
                 relic_id = sacrifice(player)
                 self._advance_post_combat_rewards()
                 return {
@@ -1523,11 +1565,16 @@ class RunManager:
         return info
 
     def _do_relic_reward_skip(self) -> dict:
+        info = {"description": "Skipped relic reward.", "success": True}
         if self._current_reward is not None:
-            self._current_reward.skip(self)
+            info = self._current_reward.skip(self)
+            if info.get("success") is False:
+                info["phase"] = self.phase
+                return info
         self._offered_relic = None
         self._advance_post_combat_rewards()
-        return {"phase": self.phase, "description": "Skipped relic reward."}
+        info["phase"] = self.phase
+        return info
 
     def _after_card_reward(self) -> None:
         """Transition after the card reward screen."""
@@ -1740,19 +1787,19 @@ class RunManager:
         if potion is None:
             return {"phase": self.phase, "description": "Cannot use potion."}
 
-        if potion.potion_id == "FoulPotion":
+        if potion.potion_id == FOUL_POTION_ID:
             if self._phase != self.PHASE_SHOP:
                 return {"phase": self.phase, "description": "Cannot use potion."}
             player.remove_potion(slot)
-            player.gain_gold(100)
-            return {"phase": self.phase, "description": "Used Foul Potion for 100 gold."}
+            player.gain_gold(FOUL_POTION_GOLD)
+            return {"phase": self.phase, "description": f"Used Foul Potion for {FOUL_POTION_GOLD} gold."}
 
-        if potion.potion_id == "EntropicBrew":
+        if potion.potion_id == ENTROPIC_BREW_ID:
             player.remove_potion(slot)
             filled = player.fill_empty_potion_slots()
             return {"phase": self.phase, "description": f"Filled {filled} potion slot(s)."}
 
-        if potion.potion_id in {"BloodPotion", "FruitJuice"}:
+        if potion.potion_id in {BLOOD_POTION_ID, FRUIT_JUICE_ID}:
             target_player_id = action.get("target_player_id")
             if target_player_id is None:
                 return {"phase": self.phase, "description": "Cannot use potion."}
@@ -1761,11 +1808,11 @@ class RunManager:
             except (KeyError, TypeError, ValueError):
                 return {"phase": self.phase, "description": "Cannot use potion."}
             player.remove_potion(slot)
-            if potion.potion_id == "BloodPotion":
-                healed = target.heal(target.max_hp * 20 // 100)
+            if potion.potion_id == BLOOD_POTION_ID:
+                healed = target.heal(target.max_hp * BLOOD_POTION_HEAL_PERCENT // PERCENT_DENOMINATOR)
                 return {"phase": self.phase, "description": f"Healed {healed} HP."}
-            target.gain_max_hp(5)
-            return {"phase": self.phase, "description": "Gained 5 Max HP."}
+            target.gain_max_hp(FRUIT_JUICE_MAX_HP)
+            return {"phase": self.phase, "description": f"Gained {FRUIT_JUICE_MAX_HP} Max HP."}
 
         return {"phase": self.phase, "description": "Cannot use potion."}
 
@@ -1780,7 +1827,10 @@ class RunManager:
         player = self._run_state.player
         player.card_shop_removals_used += 1
         inv.removal_used = True
-        inv.removal_cost = card_removal_cost(player.card_shop_removals_used)
+        inv.removal_cost = card_removal_cost(
+            player.card_shop_removals_used,
+            ascension_level=self._run_state.ascension_level,
+        )
         self._handle_post_shop_purchase("remove_card", inv, gold_spent=gold_spent)
 
     def _handle_post_shop_purchase(self, item_kind: str, entry: object, *, gold_spent: int) -> None:
@@ -1854,6 +1904,14 @@ class RunManager:
             event.on_event_finished(self._run_state)
             self._event_started = False
 
+        if self._run_state.is_over:
+            self._phase = self.PHASE_RUN_OVER
+            return {"phase": self.PHASE_RUN_OVER, "description": description}
+        if self._run_state.player.is_dead:
+            self._run_state.lose_run()
+            self._phase = self.PHASE_RUN_OVER
+            return {"phase": self.PHASE_RUN_OVER, "description": description}
+
         if not result.finished and result.next_options:
             if reward_objects:
                 def _resume_event_options_after_rewards() -> None:
@@ -1905,14 +1963,6 @@ class RunManager:
                 "description": result.description,
                 "finished": False,
             }
-
-        if self._run_state.is_over:
-            self._phase = self.PHASE_RUN_OVER
-            return {"phase": self.PHASE_RUN_OVER, "description": description}
-        if self._run_state.player.is_dead:
-            self._run_state.lose_run()
-            self._phase = self.PHASE_RUN_OVER
-            return {"phase": self.PHASE_RUN_OVER, "description": description}
 
         event_combat_setup = result.event_combat_setup or result.rewards.get("event_combat_setup")
         post_combat_phase = result.post_combat_phase or result.rewards.get("post_combat_phase")

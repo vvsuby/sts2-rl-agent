@@ -23,7 +23,6 @@ from sts2_env.cards.enchantments import (
     after_player_turn_start as apply_enchantment_after_player_turn_start,
     before_flush as apply_enchantment_before_flush,
     enchant_play_count_bonus,
-    modify_shuffle_order as apply_enchantment_shuffle_order,
     on_card_drawn as apply_enchantment_on_card_drawn,
     on_card_played as apply_enchantment_on_card_played,
     reset_combat_enchantments,
@@ -38,6 +37,7 @@ from sts2_env.cards.factory import (
     eligible_transform_cards,
 )
 from sts2_env.cards.registry import (
+    fire_card_after_auto_post_play,
     fire_card_after_card_entered_combat,
     fire_card_after_card_played,
     fire_card_after_turn_end,
@@ -62,12 +62,14 @@ from sts2_env.core.enums import (
     PileType,
     PotionTargetType,
     PowerId,
+    PowerType,
     TargetType,
     ValueProp,
 )
 from sts2_env.core.rng import INT_MAX, Rng
 from sts2_env.core.selection import CardChoiceOption, PendingCardChoice
 from sts2_env.potions.base import PotionInstance
+from sts2_env.relics.base import RelicId
 
 if TYPE_CHECKING:
     from sts2_env.monsters.state_machine import MonsterAI
@@ -78,10 +80,6 @@ if TYPE_CHECKING:
 _NO_CARD_PLAY_FILTER = object()
 _NO_CARD_FILTER = object()
 
-_TORCH_HEAD_AMALGAM_ID = "TORCH_HEAD_AMALGAM"
-_QUEEN_ID = "QUEEN"
-_QUEEN_BURN_BRIGHT_MOVE_ID = "BURN_BRIGHT_FOR_ME_MOVE"
-_QUEEN_ENRAGE_MOVE_ID = "ENRAGE_MOVE"
 _STUNNED_MOVE_ID = "STUNNED"
 
 
@@ -122,9 +120,11 @@ class CombatState:
         player_state: PlayerState | None = None,
         ally_players: Sequence[PlayerState | Creature] | None = None,
         room: object | None = None,
+        ascension_level: int = 0,
     ):
         self.rng = Rng(rng_seed)
         self.room = room
+        self.ascension_level = ascension_level
 
         resolved_character_id = character_id or self._infer_character_id(
             deck,
@@ -170,11 +170,6 @@ class CombatState:
         self.current_side: CombatSide = CombatSide.PLAYER
         self.is_over: bool = False
         self.player_won: bool = False
-        # Tracks whether combat ever had a non-minion enemy. Set during
-        # ``start_combat`` and consulted by ``_check_combat_end`` so that
-        # standalone-minion unit-test scenarios (no summoner ever existed)
-        # don't trigger the "minions-only -> combat ends" rule.
-        self._had_non_minion_enemy: bool = False
         self.turn_count: int = 0
         self._pending_retain_count: dict[int, int] = {}
         self.pending_choice: PendingCardChoice | None = None
@@ -598,16 +593,13 @@ class CombatState:
     ) -> str:
         if relics:
             starter_relic_map = {
-                "BURNING_BLOOD": "Ironclad",
-                "RING_OF_THE_SNAKE": "Silent",
-                "CRACKED_CORE": "Defect",
-                "BOUND_PHYLACTERY": "Necrobinder",
-                "DIVINE_RIGHT": "Regent",
+                config.starting_relic: config.character_id
+                for config in ALL_CHARACTERS
             }
             for relic in relics:
                 relic_id = getattr(relic, "relic_id", None)
                 if relic_id is not None:
-                    inferred = starter_relic_map.get(relic_id.name)
+                    inferred = starter_relic_map.get(relic_id)
                     if inferred is not None:
                         return inferred
 
@@ -736,10 +728,13 @@ class CombatState:
             )
         self.enemies.append(creature)
         self.enemy_ais[creature.combat_id] = ai
-        if creature.monster_id == "GAS_BOMB":
-            self.apply_power_to(creature, PowerId.MINION, 1, applier=creature)
-        if creature.monster_id == "ZAPBOT":
-            self.apply_power_to(creature, PowerId.HIGH_VOLTAGE, 2, applier=creature)
+        from sts2_env.monsters.act3 import ZAPBOT_HIGH_VOLTAGE_AMOUNT, ZAPBOT_MONSTER_ID
+        from sts2_env.monsters.act4 import GAS_BOMB_MINION_AMOUNT, GAS_BOMB_MONSTER_ID
+
+        if creature.monster_id == GAS_BOMB_MONSTER_ID:
+            self.apply_power_to(creature, PowerId.MINION, GAS_BOMB_MINION_AMOUNT, applier=creature)
+        if creature.monster_id == ZAPBOT_MONSTER_ID:
+            self.apply_power_to(creature, PowerId.HIGH_VOLTAGE, ZAPBOT_HIGH_VOLTAGE_AMOUNT, applier=creature)
         if self._combat_started:
             fire_after_creature_added_to_combat(creature, self)
 
@@ -798,9 +793,13 @@ class CombatState:
         state.exhaust.clear()
         state.play.clear()
         self.shuffle_rng.shuffle(state.draw)
-        imbued_cards = [card for card in state.draw if card.has_enchantment("Imbued")]
-        if imbued_cards:
-            state.draw[:] = [card for card in state.draw if not card.has_enchantment("Imbued")] + imbued_cards
+        # C# CardPile.cs:79: the initial combat-start shuffle runs the result
+        # through Hook.ModifyShuffleOrder(isInitialShuffle: true).  Turn-1
+        # Imbued bottom placement happens later, in
+        # _prepare_opening_draw_for_owner (CombatManager.cs:659-664).
+        from sts2_env.core.hooks import modify_shuffle_order
+
+        modify_shuffle_order(self, state.creature, state.draw, is_initial_shuffle=True)
 
     def _draw_opening_hand_for_state(self, state: CombatPlayerState, count: int = BASE_DRAW) -> None:
         innate_cards = [card for card in state.draw if card.is_innate]
@@ -833,13 +832,6 @@ class CombatState:
         from sts2_env.core.enums import PowerId
 
         self._combat_started = True
-        # Latch whether combat ever had a non-minion at start. Used by
-        # ``_check_combat_end`` to decide if "only minions alive" should
-        # terminate combat. Unit tests that create standalone minions for
-        # AI testing keep this False so they don't trigger the rule.
-        self._had_non_minion_enemy = any(
-            not e.has_power(PowerId.MINION) for e in self.enemies
-        )
         self.current_side = CombatSide.PLAYER
         self.round_number = 1
         self.energy = 0
@@ -994,12 +986,26 @@ class CombatState:
             self._current_turn_phase = "player_turn"
 
     def _prepare_opening_draw_for_owner(self, owner: Creature, draw_count: int) -> int:
-        """Round-1 innate handling from `SetupPlayerTurn()`."""
+        """Round-1 draw-pile ordering from `SetupPlayerTurn()`.
+
+        C# CombatManager.cs:659-673: on turn 1 enchantments with
+        ShouldStartAtBottomOfDrawPile (Imbued) are moved to the bottom of the
+        draw pile FIRST, then Innate cards (excluding those) are moved to the
+        top, then the hand draw count is raised to cover the Innate cards.
+        """
         state = self.combat_player_state_for(owner)
         if state is None:
             return max(0, draw_count)
         if self.round_number != 1:
             return max(0, draw_count)
+
+        from sts2_env.cards.enchantments import should_start_at_bottom_of_draw_pile
+
+        bottom_cards = [card for card in state.draw if should_start_at_bottom_of_draw_pile(card)]
+        if bottom_cards:
+            state.draw[:] = [
+                card for card in state.draw if not should_start_at_bottom_of_draw_pile(card)
+            ] + bottom_cards
 
         innate_cards = [card for card in state.draw if card.is_innate]
         non_innate_cards = [card for card in state.draw if not card.is_innate]
@@ -1024,6 +1030,20 @@ class CombatState:
         for state in self.combat_player_states:
             for card in self.unique_cards_in_piles(state.all_piles):
                 fire_card_after_turn_end(card, side, self)
+                if self.is_over:
+                    return
+
+    def _apply_card_after_auto_post_play(self) -> None:
+        """Fire CardModel.AfterAutoPostPlayPhaseEntered for each ending player.
+
+        C# CombatManager.EndPlayerTurnPhaseOneInternal invokes the hook once per
+        player whose turn is ending, before BeforeTurnEnd. Each card decides for
+        itself whether it matches (e.g. HowlFromBeyond replays itself when it is
+        in the owner's exhaust pile).
+        """
+        for state in self.combat_player_states:
+            for card in self.unique_cards_in_piles(state.all_piles):
+                fire_card_after_auto_post_play(card, state.creature, self)
                 if self.is_over:
                     return
 
@@ -1561,6 +1581,14 @@ class CombatState:
         self._phase_tagged_events = []
 
         self._current_turn_phase = "player_before_turn_end"
+        # C# CombatManager.EndPlayerTurnPhaseOneInternal enters the AutoPostPlay
+        # phase (firing CardModel.AfterAutoPostPlayPhaseEntered, e.g. the
+        # HowlFromBeyond exhaust-pile replay) before BeforeTurnEnd.
+        self._apply_card_after_auto_post_play()
+        self._check_combat_end()
+        if self.is_over:
+            return
+
         fire_before_turn_end(CombatSide.PLAYER, self)
         self._check_combat_end()
         if self.is_over:
@@ -1840,12 +1868,14 @@ class CombatState:
         """If draw pile is empty and discard has cards, shuffle discard into draw."""
         state = self.combat_player_state_for(owner or self.player) or self._primary_player_state
         if not state.draw and state.discard:
-            from sts2_env.core.hooks import fire_after_shuffle
+            from sts2_env.core.hooks import fire_after_shuffle, modify_shuffle_order
 
             state.draw[:] = list(state.discard)
             state.discard.clear()
             self.shuffle_rng.shuffle(state.draw)
-            apply_enchantment_shuffle_order(state.draw, is_initial_shuffle=False)
+            # C# CardPileCmd.cs:877: standard shuffles run through
+            # Hook.ModifyShuffleOrder(isInitialShuffle: false) (PerfectFit).
+            modify_shuffle_order(self, state.creature, state.draw, is_initial_shuffle=False)
             fire_after_shuffle(self, state.creature)
 
     def add_card_to_discard(
@@ -2088,6 +2118,11 @@ class CombatState:
             applier = getattr(source, "owner", None)
             if applier is None and self.current_side == CombatSide.PLAYER:
                 applier = self.primary_player
+        # C# PowerCmd.Apply (PowerCmd.cs:78-88): stacking onto an existing
+        # instance routes through ModifyAmount and returns before the
+        # SkipNextDurationTick assignment, so only a newly created instance
+        # gets its first duration tick skipped.
+        had_existing_instance = power_id in target.powers
         target.apply_power(
             power_id,
             amount,
@@ -2096,9 +2131,9 @@ class CombatState:
             ignore_next_instance=ignore_next_instance,
         )
 
-        if target.side == CombatSide.PLAYER:
+        if target.side == CombatSide.PLAYER and not had_existing_instance:
             power = target.powers.get(power_id)
-            if power is not None and power.power_type.name == "DEBUFF":
+            if power is not None and power.power_type == PowerType.DEBUFF:
                 power.skip_next_tick = True
 
     def after_power_amount_changed(
@@ -2189,14 +2224,37 @@ class CombatState:
         if not candidates:
             return
         card = self.combat_card_selection_rng.choice(candidates)
-        card.cost -= 1
+        # C# Bookmark.cs:30 EnergyCost.AddUntilPlayed(-1): the -1 is a local
+        # cost modifier that expires when the card is played, restoring its
+        # printed cost. Multiple triggers stack until then. Tracked with
+        # combat_vars markers (RocketPunch pattern) so end_of_turn_cleanup
+        # does not clear them.
+        base_cost = card.combat_vars.setdefault("_until_played_base_cost", card.cost)
+        delta = card.combat_vars.get("_until_played_cost_delta", 0) - 1
+        card.combat_vars["_until_played_cost_delta"] = delta
+        card.cost = max(0, base_cost + delta)
+
+    def restore_until_played_cost(self, card: CardInstance) -> None:
+        """Restore a card's printed cost when its AddUntilPlayed modifier expires."""
+        base_cost = card.combat_vars.pop("_until_played_base_cost", None)
+        if base_cost is None:
+            return
+        card.combat_vars.pop("_until_played_cost_delta", None)
+        card.cost = base_cost
 
     def gain_energy(self, owner: Creature, amount: int) -> None:
         state = self.combat_player_state_for(owner)
         if not self.is_over and state is not None and amount > 0:
-            if owner.has_power(PowerId.NO_ENERGY_GAIN):
-                return
-            state.energy += amount
+            # C# PlayerCmd.GainEnergy runs Hook.ModifyEnergyGain first; powers
+            # like NoEnergyGainPower can reduce the gain to 0 (solo: only the
+            # gaining player's own powers matter here).
+            final_amount = amount
+            for power in owner.powers.values():
+                modify = getattr(power, "modify_energy_gain", None)
+                if callable(modify):
+                    final_amount = modify(owner, owner, final_amount)
+            if final_amount > 0:
+                state.energy += final_amount
 
     def lose_energy(self, owner: Creature, amount: int) -> None:
         state = self.combat_player_state_for(owner)
@@ -2868,7 +2926,8 @@ class CombatState:
         candidates = [card for card in pile if not card.upgraded]
         if not candidates or count <= 0:
             return []
-        chosen = self.combat_card_selection_rng.sample(candidates, min(count, len(candidates)))
+        self.combat_card_selection_rng.shuffle(candidates)
+        chosen = candidates[:count]
         for card in chosen:
             self.upgrade_card(card)
         return chosen
@@ -2949,10 +3008,14 @@ class CombatState:
             None,
         )
 
-    def summon_event_pet(self, owner: Creature, monster_id: str) -> Creature | None:
+    def summon_event_pet(self, owner: Creature, monster_id: str | RelicId) -> Creature | None:
         from sts2_env.core.hooks import fire_after_creature_added_to_combat
         from sts2_env.monsters.shared import create_byrdpip, create_paels_legion
 
+        if isinstance(monster_id, RelicId):
+            pet_id = monster_id.name
+        else:
+            pet_id = monster_id
         state = self.combat_player_state_for(owner)
         if state is None or owner.side != CombatSide.PLAYER or not getattr(owner, "is_player", False):
             return None
@@ -2962,7 +3025,7 @@ class CombatState:
                 for ally in self.allies
                 if getattr(ally, "is_pet", False)
                 and getattr(ally, "pet_owner", None) is owner
-                and getattr(ally, "monster_id", None) == monster_id
+                and getattr(ally, "monster_id", None) == pet_id
             ),
             None,
         )
@@ -2970,10 +3033,10 @@ class CombatState:
             return existing
 
         factories = {
-            "BYRDPIP": create_byrdpip,
-            "PAELS_LEGION": create_paels_legion,
+            RelicId.BYRDPIP.name: create_byrdpip,
+            RelicId.PAELS_LEGION.name: create_paels_legion,
         }
-        factory = factories.get(monster_id)
+        factory = factories.get(pet_id)
         if factory is None:
             return None
         pet, _ = factory(self.rng)
@@ -3140,8 +3203,24 @@ class CombatState:
                     after_death(state.creature, creature, self)
         self._fire_card_after_death(creature, was_removal_prevented)
         self._sync_monster_death_move_responses(creature)
+        self._cascade_kill_secondary_teammates(creature)
         self._check_combat_end()
         return True
+
+    def _cascade_kill_secondary_teammates(self, creature: Creature) -> None:
+        """C# CreatureCmd.cs:546-551: when a *primary* enemy dies and every
+        living teammate is a secondary enemy (Minion), the whole remaining
+        team is killed with it — a minion can never outlive its primary."""
+        was_primary = creature.side == CombatSide.ENEMY and creature.is_primary_enemy
+        if not was_primary:
+            return
+        teammates = [
+            mate for mate in self.enemies
+            if mate is not creature and mate.is_alive and mate.side == creature.side
+        ]
+        if teammates and all(mate.is_secondary_enemy for mate in teammates):
+            for mate in list(teammates):
+                self.kill_creature(mate)
 
     def _fire_card_after_death(self, creature: Creature, was_removal_prevented: bool) -> None:
         from sts2_env.cards.registry import fire_card_after_death
@@ -3151,12 +3230,15 @@ class CombatState:
                 fire_card_after_death(card, creature, was_removal_prevented, self)
 
     def _sync_monster_death_move_responses(self, creature: Creature) -> None:
-        if creature.monster_id != _TORCH_HEAD_AMALGAM_ID:
+        from sts2_env.monsters.act3 import QUEEN_BURN_BRIGHT_FOR_ME_MOVE, QUEEN_ENRAGE_MOVE, QUEEN_MONSTER_ID
+        from sts2_env.monsters.shared import TORCH_HEAD_AMALGAM_MONSTER_ID
+
+        if creature.monster_id != TORCH_HEAD_AMALGAM_MONSTER_ID:
             return
         queen = next(
             (
                 enemy for enemy in self.enemies
-                if enemy.monster_id == _QUEEN_ID
+                if enemy.monster_id == QUEEN_MONSTER_ID
                 and enemy.side == creature.side
                 and enemy.is_alive
             ),
@@ -3165,9 +3247,9 @@ class CombatState:
         if queen is None:
             return
         queen_ai = self.enemy_ais.get(queen.combat_id)
-        if queen_ai is None or queen_ai.current_move.state_id != _QUEEN_BURN_BRIGHT_MOVE_ID:
+        if queen_ai is None or queen_ai.current_move.state_id != QUEEN_BURN_BRIGHT_FOR_ME_MOVE:
             return
-        self.set_enemy_state(queen, _QUEEN_ENRAGE_MOVE_ID)
+        self.set_enemy_state(queen, QUEEN_ENRAGE_MOVE)
 
     def _remove_power(self, owner: Creature, power_id: PowerId) -> None:
         power = owner.powers.pop(power_id, None)
@@ -3463,37 +3545,52 @@ class CombatState:
         return spawned
 
     def spawn_infested_wrigglers(self, count: int = 4) -> list[Creature]:
-        from sts2_env.monsters.act2 import create_wriggler
+        from sts2_env.monsters.act2 import WRIGGLER_SLOT_NUMBER_BASE, WRIGGLER_SLOT_PREFIX, create_wriggler
 
         spawned: list[Creature] = []
         for index in range(max(0, count)):
             wriggler, wriggler_ai = create_wriggler(
                 Rng(self.rng.next_int(0, INT_MAX)),
-                slot=f"wriggler{index + 1}",
+                slot=f"{WRIGGLER_SLOT_PREFIX}{index + WRIGGLER_SLOT_NUMBER_BASE}",
                 start_stunned=True,
+                ascension_level=self.ascension_level,
             )
             self.add_enemy(wriggler, wriggler_ai)
             spawned.append(wriggler)
         return spawned
 
     def spawn_doormaker(self) -> Creature | None:
-        from sts2_env.monsters.act3 import create_doormaker
+        from sts2_env.monsters.act3 import DOORMAKER_MONSTER_ID, create_doormaker
 
         existing = next(
-            (enemy for enemy in self.enemies if enemy.monster_id == "DOORMAKER" and enemy.is_alive),
+            (enemy for enemy in self.enemies if enemy.monster_id == DOORMAKER_MONSTER_ID and enemy.is_alive),
             None,
         )
         if existing is not None:
             return existing
-        doormaker, doormaker_ai = create_doormaker(Rng(self.rng.next_int(0, INT_MAX)))
+        doormaker, doormaker_ai = create_doormaker(
+            Rng(self.rng.next_int(0, INT_MAX)),
+            ascension_level=self.ascension_level,
+        )
         self.add_enemy(doormaker, doormaker_ai)
         return doormaker
 
     def revive_door(self) -> Creature | None:
+        from sts2_env.monsters.act3 import (
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            DOOR_DRAMATIC_OPEN_MOVE,
+            DOOR_MONSTER_ID,
+            DOORMAKER_BASE_DOOR_HP_SCALE,
+            DOORMAKER_BASE_DOOR_STRENGTH_SCALE,
+            DOORMAKER_DEADLY_DOOR_STRENGTH_SCALE,
+            DOORMAKER_TOUGH_DOOR_HP_SCALE,
+            TOUGH_ENEMIES_ASCENSION_LEVEL,
+        )
+
         target = next(
             (
                 enemy for enemy in self.enemies
-                if enemy.monster_id == "DOOR"
+                if enemy.monster_id == DOOR_MONSTER_ID
                 and PowerId.DOOR_REVIVAL in enemy.powers
             ),
             None,
@@ -3513,15 +3610,25 @@ class CombatState:
         if callable(revive):
             revive(target, initial_max_hp)
         target.block = 0
-        target.max_hp = initial_max_hp + 20 * return_count
+        door_hp_scale = (
+            DOORMAKER_TOUGH_DOOR_HP_SCALE
+            if self.ascension_level >= TOUGH_ENEMIES_ASCENSION_LEVEL
+            else DOORMAKER_BASE_DOOR_HP_SCALE
+        )
+        door_strength_scale = (
+            DOORMAKER_DEADLY_DOOR_STRENGTH_SCALE
+            if self.ascension_level >= DEADLY_ENEMIES_ASCENSION_LEVEL
+            else DOORMAKER_BASE_DOOR_STRENGTH_SCALE
+        )
+        target.max_hp = initial_max_hp + door_hp_scale * return_count
         target.current_hp = target.max_hp
-        self.set_enemy_state(target, "DRAMATIC_OPEN_MOVE")
+        self.set_enemy_state(target, DOOR_DRAMATIC_OPEN_MOVE)
         strength = target.powers.get(PowerId.STRENGTH)
         if strength is None:
-            target.apply_power(PowerId.STRENGTH, 3 * return_count)
+            target.apply_power(PowerId.STRENGTH, door_strength_scale * return_count)
             strength = target.powers.get(PowerId.STRENGTH)
         if strength is not None:
-            strength.amount = 3 * return_count
+            strength.amount = door_strength_scale * return_count
         return target
 
     def auto_play_card(
@@ -3825,6 +3932,7 @@ class CombatState:
     def _make_named_card(self, card_name: str) -> CardInstance | None:
         from sts2_env.cards.status import (
             make_apotheosis,
+            make_burn,
             make_dazed,
             make_folly,
             make_frantic_escape,
@@ -3837,6 +3945,7 @@ class CombatState:
 
         factories = {
             "APOTHEOSIS": make_apotheosis,
+            "BURN": make_burn,
             "DAZED": make_dazed,
             "FOLLY": make_folly,
             "SOOT": make_soot,
@@ -3892,25 +4001,14 @@ class CombatState:
                 for power in enemy.powers.values()
             )
         ]
-        # STS2 rule: minions don't keep combat alive after their summoner
-        # is dead. If combat originally had a non-minion AND none are
-        # currently alive, end combat -- even if revivable minions are
-        # still standing. Without this, fights with FOGMOG (whose
-        # EYE_WITH_TEETH minions self-revive forever via ILLUSION) loop
-        # until max_steps: agent kills FOGMOG, then farms EYE_WITH_TEETH
-        # revivals for enemy-damage shaping until truncation.
-        #
-        # The ``_had_non_minion_enemy`` guard skips this rule for unit-test
-        # scenarios that create a standalone minion to test AI behavior --
-        # those aren't valid game states but we don't want to break them.
-        if self._had_non_minion_enemy:
-            non_minion_alive = [
-                e for e in self.alive_enemies if not e.has_power(PowerId.MINION)
-            ]
-            if not non_minion_alive and not blocking_dead_enemies:
-                self._end_combat(player_won=True)
-                return
-        if not self.alive_enemies and not blocking_dead_enemies:
+        # C# CombatManager.cs:192: victory only requires every *primary*
+        # enemy to be dead — living secondary enemies (Minion) do not keep
+        # the fight going.  They are cascade-killed by kill_creature when
+        # the last primary dies (CreatureCmd.cs:546-551).
+        primary_enemies_alive = [
+            enemy for enemy in self.enemies if enemy.is_alive and enemy.is_primary_enemy
+        ]
+        if not primary_enemies_alive and not blocking_dead_enemies:
             self._end_combat(player_won=True)
         elif self.primary_player.is_dead:
             self._end_combat(player_won=False)

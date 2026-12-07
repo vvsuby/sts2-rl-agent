@@ -18,8 +18,29 @@ from sts2_env.run.reward_objects import (
 )
 from sts2_env.run.rooms import create_room
 from sts2_env.run.shop import generate_shop_inventory
-from sts2_env.run.run_state import RunState
+from sts2_env.run.run_state import PlayerState, RunState
 from sts2_env.run.run_manager import RunManager
+from sts2_env.run.modifiers import CharacterCardsModifier
+from sts2_env.run.rewards import CARD_CREATION_SOURCE_OTHER
+
+
+IRONCLAD_CHARACTER_ID = "Ironclad"
+SILENT_CHARACTER_ID = "Silent"
+FROZEN_EGG_RELIC_NAME = "FROZEN_EGG"
+LASTING_CANDY_RELIC_NAME = "LASTING_CANDY"
+SILVER_CRUCIBLE_RELIC_NAME = "SILVER_CRUCIBLE"
+LASTING_CANDY_TRIGGERING_COMBATS_SEEN = 2
+FIRST_TREASURE_ROOM_COUNT = 1
+MANUAL_REWARD_PARITY_SEED = 218
+EMPTY_MANUAL_REWARD_CARD_COUNT = 0
+ACTIVE_REWARD_RELIC_UPDATE_SEED = 107
+DRIFTWOOD_REWARD_SET_HOOK_SEED = 206
+SILVER_CRUCIBLE_TREASURE_SKIP_SEED = 210
+SILVER_CRUCIBLE_CARD_REWARD_LIMIT_SEED = 211
+SILVER_CRUCIBLE_REROLL_SEED = 212
+FRESNEL_LENS_RELIC_NAME = "FRESNEL_LENS"
+FRESNEL_LENS_NIMBLE_AMOUNT = 2
+ALLY_PLAYER_ID = 2
 
 
 def test_prayer_wheel_adds_one_extra_card_reward_only_once():
@@ -96,9 +117,13 @@ def test_glass_eye_enqueues_five_single_rarity_card_rewards():
         CardRarity.RARE,
     )
     for reward, rarity in zip(run_state.pending_rewards, expected_rarities):
-        assert reward.forced_rarities == (rarity, rarity, rarity)
+        assert reward.forced_rarities == ()
         assert reward.generation_context is None
         assert reward.roll_upgrade is False
+        assert reward.card_creation_source == CARD_CREATION_SOURCE_OTHER
+        assert reward.allow_rarity_modifications is False
+        assert reward.card_pool_rarity_filter is rarity
+        assert reward.use_uniform_noncombat_odds is True
         reward.populate(run_state, None)
         assert len(reward.cards) == 3
         assert all(card.rarity == rarity for card in reward.cards)
@@ -118,10 +143,10 @@ def test_lava_rock_adds_two_relic_rewards_only_to_act_one_boss_once():
 
 
 def test_silver_crucible_upgrades_three_card_rewards_and_skips_first_treasure():
-    mgr = RunManager(seed=210, character_id="Ironclad")
+    mgr = RunManager(seed=SILVER_CRUCIBLE_TREASURE_SKIP_SEED, character_id=IRONCLAD_CHARACTER_ID)
     run_state = mgr.run_state
-    assert run_state.player.obtain_relic("SILVER_CRUCIBLE")
-    crucible = next(relic for relic in run_state.player.get_relic_objects() if relic.relic_id.name == "SILVER_CRUCIBLE")
+    assert run_state.player.obtain_relic(SILVER_CRUCIBLE_RELIC_NAME)
+    crucible = next(relic for relic in run_state.player.get_relic_objects() if relic.relic_id.name == SILVER_CRUCIBLE_RELIC_NAME)
 
     for _ in range(3):
         reward = CardReward(
@@ -139,6 +164,17 @@ def test_silver_crucible_upgrades_three_card_rewards_and_skips_first_treasure():
 
     assert mgr.phase == RunManager.PHASE_MAP_CHOICE
     assert crucible.enabled is False
+
+
+def test_silver_crucible_counts_treasure_room_type_without_string_name_lookup():
+    run_state = RunState(seed=SILVER_CRUCIBLE_TREASURE_SKIP_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    assert run_state.player.obtain_relic(SILVER_CRUCIBLE_RELIC_NAME)
+    crucible = next(relic for relic in run_state.player.get_relic_objects() if relic.relic_id.name == SILVER_CRUCIBLE_RELIC_NAME)
+
+    crucible.after_room_entered(run_state.player, RoomType.TREASURE)
+
+    assert crucible._treasure_rooms_entered == FIRST_TREASURE_ROOM_COUNT
+    assert crucible.should_generate_treasure(run_state.player) is False
 
 
 def test_toy_box_wax_rewards_melt_after_three_combats():
@@ -240,6 +276,49 @@ def test_fresnel_lens_and_glitter_modify_card_reward_options_late():
     assert by_id[CardId.ANGER].enchantments["Glam"] == 1
 
 
+def test_new_relic_updates_already_populated_card_rewards():
+    mgr = RunManager(seed=ACTIVE_REWARD_RELIC_UPDATE_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    card_reward = CardReward(
+        mgr.run_state.player.player_id,
+        option_count=1,
+        forced_rarities=(CardRarity.COMMON,),
+        custom_card_ids=(CardId.SHRUG_IT_OFF,),
+        has_custom_card_pool=True,
+    )
+    card_reward.populate(mgr.run_state, None)
+    mgr._pending_rewards = [card_reward]
+    mgr._current_reward = RelicReward(
+        mgr.run_state.player.player_id,
+        relic_id=FRESNEL_LENS_RELIC_NAME,
+    )
+    mgr._phase = RunManager.PHASE_CARD_REWARD
+    mgr._prime_next_relic_reward()
+
+    assert "Nimble" not in card_reward.cards[0].enchantments
+
+    mgr.take_action({"action": "pick_relic_reward", "relic_id": FRESNEL_LENS_RELIC_NAME})
+
+    assert isinstance(mgr._current_reward, CardReward)
+    assert mgr._offered_cards[0].enchantments["Nimble"] == FRESNEL_LENS_NIMBLE_AMOUNT
+
+
+def test_new_relic_only_updates_same_players_active_card_rewards():
+    run_state = RunState(seed=ACTIVE_REWARD_RELIC_UPDATE_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    ally = run_state.add_player(PlayerState(player_id=ALLY_PLAYER_ID, character_id=IRONCLAD_CHARACTER_ID))
+    card_reward = CardReward(
+        run_state.player.player_id,
+        option_count=1,
+        forced_rarities=(CardRarity.COMMON,),
+        custom_card_ids=(CardId.SHRUG_IT_OFF,),
+        has_custom_card_pool=True,
+    )
+    card_reward.populate(run_state, None)
+
+    assert ally.obtain_relic(FRESNEL_LENS_RELIC_NAME)
+
+    assert "Nimble" not in card_reward.cards[0].enchantments
+
+
 def test_driftwood_allows_rerolling_card_rewards():
     mgr = RunManager(seed=206, character_id="Ironclad")
     assert mgr.run_state.player.obtain_relic("DRIFTWOOD")
@@ -254,6 +333,25 @@ def test_driftwood_allows_rerolling_card_rewards():
     assert result["success"] is True
     assert [card.card_id for card in mgr._offered_cards] != original_ids
     assert not any(action["action"] == "reroll_card_reward" for action in mgr.get_available_actions())
+
+
+def test_driftwood_reroll_is_added_by_rewards_set_late_hook_not_direct_populate():
+    run_state = RunState(seed=DRIFTWOOD_REWARD_SET_HOOK_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    assert run_state.player.obtain_relic("DRIFTWOOD")
+    room = create_room(RoomType.MONSTER)
+    direct_reward = CardReward(run_state.player.player_id)
+
+    direct_reward.populate(run_state, room)
+
+    assert direct_reward.rerolls_remaining == 0
+
+    rewards = RewardsSet(run_state.player.player_id, room=room).with_custom_rewards([
+        CardReward(run_state.player.player_id),
+    ])
+    generated = rewards.generate_without_offering(run_state)
+    set_reward = next(reward for reward in generated if isinstance(reward, CardReward))
+
+    assert set_reward.rerolls_remaining == 1
 
 
 def test_miniature_tent_keeps_rest_site_open_after_heal_reward_resolution():
@@ -320,6 +418,8 @@ def test_merchant_card_creation_hooks_upgrade_and_enchant_cards_for_sale():
 
 
 def test_scroll_boxes_enqueues_choose_one_card_bundle_reward():
+    # C# ScrollBoxes.cs:34-46 AfterObtained only offers the bundle choice;
+    # no gold is lost.
     run_state = RunState(seed=213, character_id="Ironclad")
     starting_gold = run_state.player.gold
 
@@ -327,8 +427,7 @@ def test_scroll_boxes_enqueues_choose_one_card_bundle_reward():
 
     bundles = [reward for reward in run_state.pending_rewards if isinstance(reward, CardBundlesReward)]
     assert len(bundles) == 1
-    assert run_state.player.gold == 0
-    assert starting_gold > run_state.player.gold
+    assert run_state.player.gold == starting_gold
     assert len(bundles[0].bundles) == 2
     assert all(len(bundle) == 3 for bundle in bundles[0].bundles)
     assert all(
@@ -390,6 +489,20 @@ def test_scroll_boxes_dingy_rug_freezes_pool_before_prismatic_gem():
     )
 
 
+def test_character_cards_modifier_appends_full_extra_pool_after_rarity_filter():
+    run_state = RunState(seed=213, character_id="Ironclad")
+    run_state.modifiers = [CharacterCardsModifier("Silent")]
+
+    common_ids = run_state.player._card_bundle_candidate_ids(CardRarity.COMMON)
+    uncommon_ids = run_state.player._card_bundle_candidate_ids(CardRarity.UNCOMMON)
+    silent_pool = set(get_character("Silent").card_pool)
+
+    assert any(card_id in silent_pool for card_id in common_ids)
+    assert any(create_card(card_id).rarity is not CardRarity.COMMON for card_id in common_ids if card_id in silent_pool)
+    assert any(card_id in silent_pool for card_id in uncommon_ids)
+    assert any(create_card(card_id).rarity is not CardRarity.UNCOMMON for card_id in uncommon_ids if card_id in silent_pool)
+
+
 def test_scroll_boxes_card_bundle_pick_adds_entire_selected_bundle():
     mgr = RunManager(seed=213, character_id="Ironclad")
     starting_deck = len(mgr.run_state.player.deck)
@@ -423,16 +536,17 @@ def test_sea_glass_enqueues_fifteen_cards_from_assigned_character_pool():
     assert reward.character_ids == (sea_glass._character_id,)
     assert reward.generation_context is None
     assert reward.roll_upgrade is False
-    assert reward.forced_rarities == (
-        (CardRarity.COMMON,) * 5
-        + (CardRarity.UNCOMMON,) * 5
-        + (CardRarity.RARE,) * 5
-    )
+    assert reward.forced_rarities == ()
+    assert reward.card_creation_source == CARD_CREATION_SOURCE_OTHER
+    assert reward.allow_card_pool_modifications is False
 
     reward.populate(run_state, None)
     assigned_pool = set(get_character(sea_glass._character_id).card_pool)
     assert len(reward.cards) == 15
     assert all(card.card_id in assigned_pool for card in reward.cards)
+    assert [card.rarity for card in reward.cards].count(CardRarity.COMMON) == 5
+    assert [card.rarity for card in reward.cards].count(CardRarity.UNCOMMON) == 5
+    assert [card.rarity for card in reward.cards].count(CardRarity.RARE) == 5
 
 
 def test_sea_glass_card_reward_can_pick_multiple_cards_before_skip():
@@ -658,6 +772,8 @@ def test_lead_paperweight_uses_colorless_only_regenerable_reward_and_supports_re
 
 
 def test_amethyst_aubergine_adds_bonus_gold_reward_object():
+    # C# AmethystAubergine.cs:18 GoldVar(15); :25-46 TryModifyRewards adds a
+    # GoldReward for non-final-boss combat rooms.
     run_state = RunState(seed=217, character_id="Ironclad")
     assert run_state.player.obtain_relic("AMETHYST_AUBERGINE")
 
@@ -666,13 +782,13 @@ def test_amethyst_aubergine_adds_bonus_gold_reward_object():
 
     gold_rewards = [reward for reward in generated if isinstance(reward, GoldReward)]
     assert len(gold_rewards) == 2
-    assert any(reward.min_gold == 10 and reward.max_gold == 10 for reward in gold_rewards)
+    assert any(reward.min_gold == 15 and reward.max_gold == 15 for reward in gold_rewards)
 
     run_state.current_act_index = 0
     boss_rewards = RewardsSet(run_state.player.player_id).with_rewards_from_room(create_room(RoomType.BOSS), run_state)
     boss_generated = boss_rewards.generate_without_offering(run_state)
     assert any(
-        isinstance(reward, GoldReward) and reward.min_gold == 10 and reward.max_gold == 10
+        isinstance(reward, GoldReward) and reward.min_gold == 15 and reward.max_gold == 15
         for reward in boss_generated
     )
 
@@ -683,7 +799,7 @@ def test_amethyst_aubergine_adds_bonus_gold_reward_object():
     )
     final_boss_generated = final_boss_rewards.generate_without_offering(run_state)
     assert not any(
-        isinstance(reward, GoldReward) and reward.min_gold == 10 and reward.max_gold == 10
+        isinstance(reward, GoldReward) and reward.min_gold == 15 and reward.max_gold == 15
         for reward in final_boss_generated
     )
 
@@ -756,6 +872,40 @@ def test_lasting_candy_does_not_duplicate_existing_power_reward_options():
 
     assert len(reward.cards) == len(existing_powers)
     assert len({card.card_id for card in reward.cards}) == len(existing_powers)
+
+
+def test_manual_card_reward_skips_card_pool_creation_modifiers_but_keeps_reward_hooks():
+    run_state = RunState(seed=MANUAL_REWARD_PARITY_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    run_state.modifiers = [CharacterCardsModifier(SILENT_CHARACTER_ID)]
+    assert run_state.player.obtain_relic(FROZEN_EGG_RELIC_NAME)
+    assert run_state.player.obtain_relic(LASTING_CANDY_RELIC_NAME)
+    relic = next(
+        relic
+        for relic in run_state.player.get_relic_objects()
+        if relic.relic_id.name == LASTING_CANDY_RELIC_NAME
+    )
+    relic._combats_seen = LASTING_CANDY_TRIGGERING_COMBATS_SEEN
+
+    reward = CardReward(
+        run_state.player.player_id,
+        cards=[create_card(CardId.INFLAME)],
+    )
+    reward.populate(run_state, create_room(RoomType.MONSTER))
+
+    assert [card.card_id for card in reward.cards] == [CardId.INFLAME]
+    assert reward.cards[0].upgraded
+    assert reward.allow_card_pool_modifications is False
+    assert reward.custom_card_ids == ()
+
+
+def test_empty_manual_card_reward_stays_empty_after_populate():
+    run_state = RunState(seed=MANUAL_REWARD_PARITY_SEED, character_id=IRONCLAD_CHARACTER_ID)
+
+    reward = CardReward(run_state.player.player_id, cards=[])
+    reward.populate(run_state, create_room(RoomType.MONSTER))
+
+    assert reward.cards == []
+    assert reward.option_count == EMPTY_MANUAL_REWARD_CARD_COUNT
 
 
 def test_lasting_candy_stays_inside_custom_card_reward_pool():
@@ -928,9 +1078,9 @@ def test_lava_lamp_ignores_unblockable_damage_for_reward_upgrade():
 
 
 def test_silver_crucible_upgrades_first_three_card_rewards_only():
-    run_state = RunState(seed=211, character_id="Ironclad")
-    assert run_state.player.obtain_relic("SILVER_CRUCIBLE")
-    silver = next(relic for relic in run_state.player.get_relic_objects() if relic.relic_id.name == "SILVER_CRUCIBLE")
+    run_state = RunState(seed=SILVER_CRUCIBLE_CARD_REWARD_LIMIT_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    assert run_state.player.obtain_relic(SILVER_CRUCIBLE_RELIC_NAME)
+    silver = next(relic for relic in run_state.player.get_relic_objects() if relic.relic_id.name == SILVER_CRUCIBLE_RELIC_NAME)
 
     upgraded_flags: list[bool] = []
     for _ in range(4):
@@ -945,11 +1095,11 @@ def test_silver_crucible_upgrades_first_three_card_rewards_only():
     assert silver._times_used == 3
 
 
-def test_silver_crucible_reroll_keeps_same_reward_screen_upgraded_without_double_counting():
-    mgr = RunManager(seed=212, character_id="Ironclad")
-    assert mgr.run_state.player.obtain_relic("SILVER_CRUCIBLE")
+def test_silver_crucible_reroll_consumes_next_card_reward_upgrade():
+    mgr = RunManager(seed=SILVER_CRUCIBLE_REROLL_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    assert mgr.run_state.player.obtain_relic(SILVER_CRUCIBLE_RELIC_NAME)
     assert mgr.run_state.player.obtain_relic("DRIFTWOOD")
-    silver = next(relic for relic in mgr.run_state.player.get_relic_objects() if relic.relic_id.name == "SILVER_CRUCIBLE")
+    silver = next(relic for relic in mgr.run_state.player.get_relic_objects() if relic.relic_id.name == SILVER_CRUCIBLE_RELIC_NAME)
 
     mgr._enter_card_reward(context="regular")
     assert all(card.upgraded for card in mgr._offered_cards)
@@ -958,7 +1108,7 @@ def test_silver_crucible_reroll_keeps_same_reward_screen_upgraded_without_double
     mgr.take_action({"action": "reroll_card_reward"})
 
     assert all(card.upgraded for card in mgr._offered_cards)
-    assert silver._times_used == 1
+    assert silver._times_used == 2
 
 
 def test_calling_bell_enqueues_common_uncommon_rare_relic_rewards():

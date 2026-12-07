@@ -20,84 +20,117 @@ class ActConfig:
     weak_encounter_ids: list[str] = field(default_factory=list)
     strong_encounter_ids: list[str] = field(default_factory=list)
     event_ids: list[str] = field(default_factory=list)
+    events_visited: int = 0
+
+    def to_mutable(self) -> "ActConfig":
+        return ActConfig(
+            act_index=self.act_index,
+            num_rooms=self.num_rooms,
+            num_weak_encounters=self.num_weak_encounters,
+            boss_ids=list(self.boss_ids),
+            elite_ids=list(self.elite_ids),
+            weak_encounter_ids=list(self.weak_encounter_ids),
+            strong_encounter_ids=list(self.strong_encounter_ids),
+            event_ids=list(self.event_ids),
+            events_visited=self.events_visited,
+        )
 
 
 # ── Act definitions ───────────────────────────────────────────────────
-
-# NOTE on indexing: the sim uses ``current_act_index = 0`` for the FIRST act
-# the player encounters (game's "Act 1" / Overgrowth), 1 for game Act 2 (Hive),
-# 2 for game Act 3 (Glory). So ``acts[0]`` *is* game Act 1.
 #
-# The C# game has no "Act 0" -- our variable names ACT_0/1/2 refer to the
-# list-index position, not to any in-game label. STS2 also has Underdocks as
-# an alternate Act 1 (unlocked progression), not modelled here yet.
+# Event pools mirror each C# act's `AllEvents` plus ModelDb.AllSharedEvents
+# (v0.107.1). The C# shared pool (18 events) is appended to every act:
+#   BrainLeech, CrystalSphere, DollRoom, FakeMerchant, PotionCourier,
+#   RanwidTheElder, RelicTrader, RoomFullOfCheese, SelfHelpBook,
+#   SlipperyBridge, StoneOfAllTime, Symbiote, TeaMaster, TheFutureOfPotions,
+#   TheLegendsWereTrue, ThisOrThat, WarHistorianRepy, WelcomeToWongos
+#
+# Ancients are NOT part of the event rotation in C#: they are
+# AncientEventModels rolled per act (Overgrowth/Underdocks: Neow;
+# Hive: Orobas (epoch-gated) / Pael / Tezcatara; Glory: Nonupeipe / Tanx /
+# Vakuu; shared ancient: Darv) and only appear at the act's Ancient map node.
+# This simulator does not implement the per-act Ancient node yet (acts 2/3
+# start directly on the map), so ancients are excluded from these pools.
 
+_SHARED_EVENT_IDS = [
+    "BrainLeech", "CrystalSphere", "DollRoom", "FakeMerchant",
+    "PotionCourier", "RanwidTheElder", "RelicTrader", "RoomFullOfCheese",
+    "SelfHelpBook", "SlipperyBridge", "StoneOfAllTime", "Symbiote",
+    "TeaMaster", "TheFutureOfPotions", "TheLegendsWereTrue", "ThisOrThat",
+    "WarHistorianRepy", "WelcomeToWongos",
+]
 
 ACT_0 = ActConfig(
-    # Game Act 1: Overgrowth.
-    # Source: decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Acts/Overgrowth.cs
     act_index=0,
-    num_rooms=15,  # Overgrowth.BaseNumberOfRooms = 15
-    num_weak_encounters=3,  # Overgrowth.NumberOfWeakEncounters = 3
-    # boss/elite/encounter id lists are *documentation only* -- the actual
-    # encounter pools come from sts2_env/encounters/act1.py via
-    # _get_encounter_pools(). Only event_ids is consumed.
-    boss_ids=["Vantom", "CeremonialBeast", "TheKin"],
-    elite_ids=["BygoneEffigy", "Byrdonis", "PhrogParasite"],
+    num_rooms=15,
+    boss_ids=["VantomBoss", "CeremonialBeastBoss", "TheKinBoss"],
+    elite_ids=["BygoneEffigyElite", "ByrdonisElite", "PhrogParasiteElite"],
     weak_encounter_ids=[
-        "NibbitsWeak", "SlimesWeak", "ShrinkerBeetleWeak", "FuzzyWurmCrawlerWeak",
+        "ShrinkerBeetleWeak", "FuzzyWurmCrawlerWeak", "NibbitsWeak", "SlimesWeak",
     ],
     strong_encounter_ids=[
         "CubexConstructNormal", "FlyconidNormal", "FogmogNormal",
-        "InkletsNormal", "MawlerNormal", "NibbitsNormal",
-        "OvergrowthCrawlers", "RubyRaidersNormal", "SlimesNormal",
-        "SlitheringStranglerNormal", "SnappingJaxfruitNormal", "VineShamblerNormal",
+        "InkletsNormal", "MawlerNormal", "NibbitsNormal", "OvergrowthCrawlers",
+        "RubyRaidersNormal", "SlimesNormal", "SlitheringStranglerNormal",
+        "SnappingJaxfruitNormal", "VineShamblerNormal",
     ],
-    # Authoritative: Overgrowth.AllEvents (13 events). Neow is an AncientEvent
-    # handled at run start, not in this pool.
     event_ids=[
+        # Overgrowth.AllEvents (C# MegaCrit.Sts2.Core.Models.Acts/Overgrowth.cs)
         "AromaOfChaos", "ByrdonisNest", "DenseVegetation",
         "JungleMazeAdventure", "LuminousChoir", "MorphicGrove",
-        "SapphireSeed", "SunkenStatue", "TabletOfTruth",
-        "UnrestSite", "Wellspring", "WhisperingHollow",
-        "WoodCarvings",
+        "SapphireSeed", "SunkenStatue", "TabletOfTruth", "UnrestSite",
+        "Wellspring", "WhisperingHollow", "WoodCarvings",
+        # ModelDb.AllSharedEvents
+        *_SHARED_EVENT_IDS,
     ],
 )
 
 ACT_1 = ActConfig(
-    # Game Act 2: Hive.
-    # Source: decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Acts/Hive.cs
     act_index=1,
-    num_rooms=14,  # Hive.BaseNumberOfRooms = 14
-    num_weak_encounters=2,  # Hive.NumberOfWeakEncounters = 2
-    boss_ids=["TheInsatiable", "KnowledgeDemon", "KaiserCrab"],
-    elite_ids=[],  # TODO: populate from Hive.GenerateAllEncounters
-    weak_encounter_ids=[],
-    strong_encounter_ids=[],
-    # Hive.AllEvents (10 events). Ancient events Orobas/Pael/Tezcatara are
-    # handled separately as one-shot encounters during the act.
+    num_rooms=14,  # C# Hive.BaseNumberOfRooms = 14
+    num_weak_encounters=2,  # C# Hive.NumberOfWeakEncounters = 2
+    boss_ids=["KaiserCrabBoss", "KnowledgeDemonBoss", "TheInsatiableBoss"],
+    elite_ids=["DecimillipedeElite", "EntomancerElite", "InfestedPrismsElite"],
+    weak_encounter_ids=[
+        "BowlbugsWeak", "ExoskeletonsWeak", "ThievingHopperWeak", "TunnelerWeak",
+    ],
+    strong_encounter_ids=[
+        "BowlbugsNormal", "ChompersNormal", "ExoskeletonsNormal",
+        "HunterKillerNormal", "LouseProgenitorNormal", "MytesNormal",
+        "OvicopterNormal", "SlumberingBeetleNormal", "SpinyToadNormal",
+        "TheObscuraNormal",
+    ],
     event_ids=[
-        "Amalgamator", "Bugslayer", "ColorfulPhilosophers",
-        "ColossalFlower", "FieldOfManSizedHoles", "InfestedAutomaton",
-        "LostWisp", "SpiritGrafter", "TheLanternKey", "ZenWeaver",
+        # Hive.AllEvents (C# MegaCrit.Sts2.Core.Models.Acts/Hive.cs)
+        "Amalgamator", "Bugslayer", "ColorfulPhilosophers", "ColossalFlower",
+        "FieldOfManSizedHoles", "InfestedAutomaton", "LostWisp",
+        "SpiritGrafter", "TheLanternKey", "ZenWeaver",
+        # ModelDb.AllSharedEvents
+        *_SHARED_EVENT_IDS,
     ],
 )
 
 ACT_2 = ActConfig(
-    # Game Act 3: Glory.
-    # Source: decompiled_v0_106_1/MegaCrit/sts2/Core/Models/Acts/Glory.cs
-    # NOTE: Doormaker was replaced by Aeonglass in v0.106.1.
     act_index=2,
-    num_rooms=15,  # Glory.BaseNumberOfRooms
-    num_weak_encounters=3,
-    boss_ids=["Aeonglass", "Champ", "TheCollector"],
-    elite_ids=[],  # TODO
-    weak_encounter_ids=[],
-    strong_encounter_ids=[],
-    # Glory.AllEvents (7 events) + Tanx is an *AncientEvent* (one-shot).
+    num_rooms=13,  # C# Glory.BaseNumberOfRooms = 13
+    num_weak_encounters=2,  # C# Glory.NumberOfWeakEncounters = 2
+    boss_ids=["AeonglassBoss", "QueenBoss", "TestSubjectBoss"],
+    elite_ids=["KnightsElite", "MechaKnightElite", "SoulNexusElite"],
+    weak_encounter_ids=[
+        "DevotedSculptorWeak", "ScrollsOfBitingWeak", "TurretOperatorWeak",
+    ],
+    strong_encounter_ids=[
+        "AxebotsNormal", "ConstructMenagerieNormal", "FabricatorNormal",
+        "FrogKnightNormal", "GlobeHeadNormal", "OwlMagistrateNormal",
+        "ScrollsOfBitingNormal", "SlimedBerserkerNormal",
+        "TheLostAndForgottenNormal",
+    ],
     event_ids=[
+        # Glory.AllEvents (C# MegaCrit.Sts2.Core.Models.Acts/Glory.cs)
         "BattlewornDummy", "GraveOfTheForgotten", "HungryForMushrooms",
-        "Reflections", "RoundTeaParty", "Trial", "TinkerTime",
+        "Reflections", "RoundTeaParty", "TinkerTime", "Trial",
+        # ModelDb.AllSharedEvents
+        *_SHARED_EVENT_IDS,
     ],
 )
 

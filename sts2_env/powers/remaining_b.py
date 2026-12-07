@@ -26,6 +26,7 @@ from sts2_env.core.enums import (
     CardKeyword,
     CardType,
     CombatSide,
+    OrbType,
     PileType,
     PowerId,
     PowerType,
@@ -185,7 +186,6 @@ class HailstormPower(PowerInstance):
     def before_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side != owner.side:
             return
-        # Count Frost orbs via the combat/orb system
         frost_count = 0
         orb_queue = getattr(owner, "orb_queue", None) or getattr(
             getattr(owner, "player_combat_state", None), "orb_queue", None
@@ -194,13 +194,12 @@ class HailstormPower(PowerInstance):
             orbs = getattr(orb_queue, "orbs", orb_queue)
             if hasattr(orbs, "__iter__"):
                 frost_count = sum(
-                    1 for o in orbs if getattr(o, "orb_type", None) == "FROST"
+                    1 for o in orbs if getattr(o, "orb_type", None) == OrbType.FROST
                 )
-        # Simplified: if no orb system, check combat helper
         if frost_count == 0:
             count_fn = getattr(combat, "count_orbs", None)
             if count_fn is not None:
-                frost_count = count_fn(owner, "FROST")
+                frost_count = count_fn(owner, OrbType.FROST)
         if frost_count >= self.FROST_ORB_THRESHOLD:
             for enemy in combat.hittable_enemies:
                 combat.deal_damage(
@@ -653,7 +652,13 @@ class IterationPower(PowerInstance):
     def __init__(self, amount: int):
         super().__init__(PowerId.ITERATION, amount)
 
-    def on_card_drawn(self, owner: Creature, card: object, combat: CombatState) -> None:
+    def on_card_drawn(
+        self,
+        owner: Creature,
+        card: object,
+        from_hand_draw: bool,
+        combat: CombatState,
+    ) -> None:
         if getattr(card, "owner", None) is not owner:
             return
         if getattr(card, "card_type", None) == CardType.STATUS:
@@ -835,7 +840,7 @@ class LightningRodPower(PowerInstance):
     def after_energy_reset(self, owner: Creature, combat: CombatState) -> None:
         if owner.is_player:
             if hasattr(combat, "channel_orb"):
-                combat.channel_orb(owner, "LIGHTNING")
+                combat.channel_orb(owner, OrbType.LIGHTNING)
             self.amount -= 1
 
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
@@ -1208,28 +1213,6 @@ class NoDrawPower(PowerInstance):
         self.amount = 0
 
 
-class NoEnergyGainPower(PowerInstance):
-    """Blocks all energy gain for the owner this turn.
-
-    C# ref: NoEnergyGainPower.cs
-    - ModifyEnergyGain: returns 0 for the owner.
-    - AfterSideTurnEnd: remove self when owner's side ends turn.
-    StackType.Single.
-
-    Simplified: combat.gain_energy() checks owner.has_power(NO_ENERGY_GAIN)
-    and short-circuits to 0 if present.
-    """
-
-    power_type = PowerType.DEBUFF
-    stack_type = PowerStackType.SINGLE
-
-    def __init__(self, amount: int = 1):
-        super().__init__(PowerId.NO_ENERGY_GAIN, amount)
-
-    def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        self.amount = 0
-
-
 # ---------------------------------------------------------------------------
 # NostalgiaPower
 # ---------------------------------------------------------------------------
@@ -1456,7 +1439,13 @@ class PagestormPower(PowerInstance):
     def __init__(self, amount: int):
         super().__init__(PowerId.PAGESTORM, amount)
 
-    def on_card_drawn(self, owner: Creature, card: object, combat: CombatState) -> None:
+    def on_card_drawn(
+        self,
+        owner: Creature,
+        card: object,
+        from_hand_draw: bool,
+        combat: CombatState,
+    ) -> None:
         """Called by the draw system when a card is drawn."""
         if getattr(card, "owner", None) is not owner:
             return
@@ -1847,8 +1836,10 @@ class RampartPower(PowerInstance):
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side != CombatSide.PLAYER:
             return
+        from sts2_env.monsters.act3 import TURRET_OPERATOR_MONSTER_ID
+
         for enemy in getattr(combat, "enemies", []):
-            if enemy.is_alive and getattr(enemy, "monster_id", None) == "TURRET_OPERATOR":
+            if enemy.is_alive and getattr(enemy, "monster_id", None) == TURRET_OPERATOR_MONSTER_ID:
                 _gain_unpowered_block(enemy, self.amount, combat)
 
 
@@ -1924,7 +1915,6 @@ _ALL_POWERS: dict[PowerId, type[PowerInstance]] = {
     PowerId.NEUROSURGE: NeurosurgePower,
     PowerId.NIGHTMARE: NightmarePower,
     PowerId.NO_DRAW: NoDrawPower,
-    PowerId.NO_ENERGY_GAIN: NoEnergyGainPower,
     PowerId.NOSTALGIA: NostalgiaPower,
     PowerId.OBLIVION: OblivionPower,
     PowerId.ORBIT: OrbitPower,

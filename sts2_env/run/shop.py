@@ -15,7 +15,7 @@ from sts2_env.core.card_pools import CardPoolId
 from sts2_env.core.enums import CardRarity, CardType, PotionRarity, RelicRarity
 from sts2_env.core.rng import Rng
 from sts2_env.potions.base import normal_pool_models
-from sts2_env.relics.base import RelicPool
+from sts2_env.relics.base import RelicId, RelicPool
 from sts2_env.relics.registry import RELIC_REGISTRY, load_all_relics
 
 if TYPE_CHECKING:
@@ -41,8 +41,14 @@ POTION_BASE_COSTS = {
 }
 POTION_DEFAULT_BASE_COST = 50
 
+# C# MerchantCardRemovalEntry: BaseCost => AscensionHelper.GetValueIfAscension(
+#   AscensionLevel.Inflation, 100, 75); PriceIncrease => ... 50 : 25.
+# C# AscensionLevel.Inflation == 6.
 CARD_REMOVAL_BASE_COST = 75
 CARD_REMOVAL_COST_INCREASE = 25
+CARD_REMOVAL_INFLATION_BASE_COST = 100
+CARD_REMOVAL_INFLATION_COST_INCREASE = 50
+INFLATION_ASCENSION_LEVEL = 6
 
 
 def card_base_cost(rarity: CardRarity) -> int:
@@ -71,9 +77,21 @@ def relic_price(merchant_cost: int, rng: Rng) -> int:
     return round(merchant_cost * rng.next_float_range(*MERCHANT_RELIC_PRICE_VARIANCE))
 
 
-def card_removal_cost(removals_used: int) -> int:
-    """75 + 25 * number of removals already used."""
-    return CARD_REMOVAL_BASE_COST + CARD_REMOVAL_COST_INCREASE * removals_used
+def card_removal_cost(removals_used: int, ascension_level: int = 0) -> int:
+    """Cost of the card removal option.
+
+    Matches C# MerchantCardRemovalEntry.CalcCost:
+      cost = BaseCost + PriceIncrease * CardShopRemovalsUsed
+    where BaseCost/PriceIncrease are 75/25 normally and 100/50 at
+    AscensionLevel.Inflation (6+).
+    """
+    if ascension_level >= INFLATION_ASCENSION_LEVEL:
+        base = CARD_REMOVAL_INFLATION_BASE_COST
+        increase = CARD_REMOVAL_INFLATION_COST_INCREASE
+    else:
+        base = CARD_REMOVAL_BASE_COST
+        increase = CARD_REMOVAL_COST_INCREASE
+    return base + increase * removals_used
 
 
 # ── Relic Rarity Roll ─────────────────────────────────────────────────
@@ -103,16 +121,18 @@ def roll_potion_rarity(rng: Rng) -> PotionRarity:
 # ── Shop Inventory ────────────────────────────────────────────────────
 
 SHOP_ENTRY_SOLD_OUT_PRICE = 999999
-SHOP_BLACKLISTED_RELICS = {"TheCourier", "THE_COURIER", "OldCoin", "OLD_COIN"}
+SHOP_BLACKLISTED_RELICS = frozenset({RelicId.THE_COURIER, RelicId.OLD_COIN})
 MERCHANT_CHARACTER_CARD_TYPES = ("Attack", "Attack", "Skill", "Skill", "Power")
 MERCHANT_COLORLESS_CARD_RARITIES = (CardRarity.UNCOMMON, CardRarity.RARE)
 MERCHANT_ROLLED_RELIC_COUNT = 2
 MERCHANT_POTION_COUNT = 3
+# C# RelicModel.MerchantCost (RelicModel.cs L304-312): base price by rarity,
+# rolled in the shop with x[0.85, 1.15] variance (MerchantRelicEntry.CalcCost).
 RELIC_BASE_COSTS = {
-    RelicRarity.COMMON: 150,
-    RelicRarity.UNCOMMON: 250,
-    RelicRarity.RARE: 300,
-    RelicRarity.SHOP: 150,
+    RelicRarity.COMMON: 175,
+    RelicRarity.UNCOMMON: 225,
+    RelicRarity.RARE: 275,
+    RelicRarity.SHOP: 200,
 }
 RELIC_DEFAULT_BASE_COST = 200
 
@@ -301,7 +321,8 @@ def _create_relic_shop_entry(
     desired_pool = getattr(RelicPool, run_state.player.character_id.upper(), None)
     candidates: list[str] = []
     for relic_id, relic_cls in RELIC_REGISTRY.items():
-        if relic_id.name in owned or relic_id.name in SHOP_BLACKLISTED_RELICS:
+        relic_name = relic_id.name
+        if relic_name in owned or relic_id in SHOP_BLACKLISTED_RELICS:
             continue
         if relic_cls.pool in {RelicPool.EVENT, RelicPool.FALLBACK, RelicPool.DEPRECATED}:
             continue
@@ -312,7 +333,7 @@ def _create_relic_shop_entry(
             continue
         if desired_pool is not None and relic_cls.pool not in {RelicPool.SHARED, desired_pool} and relic_cls.rarity is not RelicRarity.SHOP:
             continue
-        candidates.append(relic_id.name)
+        candidates.append(relic_name)
     chosen = rng.choice(candidates) if candidates else ""
     if chosen:
         owned.add(chosen)
@@ -444,7 +465,10 @@ def generate_shop_inventory(run_state: RunState) -> ShopInventory:
     # ── Card removal ──────────────────────────────────────────────────
     inv.removal_cost = apply_merchant_price_modifiers(
         run_state,
-        card_removal_cost(run_state.player.card_shop_removals_used),
+        card_removal_cost(
+            run_state.player.card_shop_removals_used,
+            ascension_level=run_state.ascension_level,
+        ),
         item_kind="remove_card",
         item=inv,
     )

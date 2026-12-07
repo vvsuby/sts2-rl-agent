@@ -36,6 +36,7 @@ from sts2_env.powers.base import PowerInstance
 from sts2_env.powers.monster import BurrowedPower, CrabRagePower, SkittishPower, SmoggyPower
 from sts2_env.powers.remaining_b import RampartPower
 from sts2_env.powers.remaining_c import SandpitPower, ToricToughnessPower
+from sts2_env.relics.registry import create_relic_by_name
 from sts2_env.run.reward_objects import GoldReward, RemoveCardReward
 from sts2_env.run.rooms import CombatRoom
 from sts2_env.run.run_state import PlayerState, RunState
@@ -49,6 +50,7 @@ MULTIPLAYER_ALLY_CHARACTER_ID = "Ironclad"
 MULTIPLAYER_TEST_ENEMY_HP = 20
 MULTIPLAYER_ALLY_HP = 70
 ACT_THREE_INDEX = 2
+CARD_DRAW_HOOK_PROBE_DRAW_COUNT = 1
 
 
 def _noop_move(combat: CombatState) -> None:
@@ -100,6 +102,21 @@ class _BlockHookCounterPower(PowerInstance):
     def after_block_gained(self, owner, creature, amount, combat):
         if creature is (self.observed or owner):
             self.calls.append(amount)
+
+
+class _CardDrawHookProbePower(PowerInstance):
+    def __init__(self):
+        super().__init__(PowerId.SPEEDSTER, 1)
+        self.events: list[tuple[Creature, object, bool, CombatState]] = []
+
+    def on_card_drawn(
+        self,
+        owner: Creature,
+        card: object,
+        from_hand_draw: bool,
+        combat: CombatState,
+    ) -> None:
+        self.events.append((owner, card, from_hand_draw, combat))
 
 
 class _TurnEndHpProbePower(PowerInstance):
@@ -483,6 +500,22 @@ class TestPowerApplication:
 
         assert simple_combat.hand == [first_status, second_status, next_turn_status, first_bonus, second_bonus, next_card]
 
+    def test_card_draw_power_hook_receives_from_hand_draw(self, simple_combat):
+        probe = _CardDrawHookProbePower()
+        first_card = make_strike_ironclad()
+        second_card = make_defend_ironclad()
+        simple_combat.player.powers[probe.power_id] = probe
+        simple_combat.hand.clear()
+        simple_combat.draw_pile = [first_card, second_card]
+
+        simple_combat.draw_cards(simple_combat.player, CARD_DRAW_HOOK_PROBE_DRAW_COUNT)
+        simple_combat._draw_cards(CARD_DRAW_HOOK_PROBE_DRAW_COUNT, from_hand_draw=True)  # noqa: SLF001
+
+        assert probe.events == [
+            (simple_combat.player, first_card, False, simple_combat),
+            (simple_combat.player, second_card, True, simple_combat),
+        ]
+
 
 class TestDebuffTicking:
     """Vulnerable/Weak/Frail tick down at enemy turn end only; Strength does not tick."""
@@ -642,6 +675,36 @@ class TestDamageModifierInteractions:
         player.apply_power(PowerId.DEBILITATE, 1)
         player.apply_power(PowerId.WEAK, 1)
         assert calculate_damage(10, player, enemy, ValueProp.MOVE, simple_combat) == 5
+
+    def test_vulnerable_debilitate_paper_phrog_folds_phrog_in_before_doubling(self, simple_combat):
+        """C# VulnerablePower.cs:35-46 calls PaperPhrog.ModifyVulnerableMultiplier
+        from inside the power's own multiplicative hook, so Phrog's +0.25 patches
+        the base 1.5 BEFORE Debilitate doubles the excess: (1.5 + 0.25) widened
+        = 2.5x.  The previous Python ratio-compensation listener applied Phrog
+        after Debilitate and produced 2.25x."""
+        player = simple_combat.player
+        enemy = simple_combat.enemies[0]
+        simple_combat.current_player_state.relics.append(create_relic_by_name("PaperPhrog"))
+
+        enemy.apply_power(PowerId.DEBILITATE, 1)
+        enemy.apply_power(PowerId.VULNERABLE, 1)
+
+        assert calculate_damage(10, player, enemy, ValueProp.MOVE, simple_combat) == 25
+
+    def test_weak_debilitate_paper_krane_folds_krane_in_before_widening(self, simple_combat):
+        """C# WeakPower.cs:33-40 calls PaperKrane.ModifyWeakMultiplier from
+        inside the power's own multiplicative hook, so Krane's -0.15 patches the
+        base 0.75 BEFORE Debilitate widens the shortfall: (0.75 - 0.15) widened
+        = 0.20x.  The previous Python ratio-compensation listener applied Krane
+        after Debilitate and produced 0.35x."""
+        player = simple_combat.player
+        enemy = simple_combat.enemies[0]
+        simple_combat.current_player_state.relics.append(create_relic_by_name("PaperKrane"))
+
+        enemy.apply_power(PowerId.DEBILITATE, 1)
+        enemy.apply_power(PowerId.WEAK, 1)
+
+        assert calculate_damage(10, enemy, player, ValueProp.MOVE, simple_combat) == 2
 
     def test_debilitate_decrements_on_owner_turn_end_without_skip(self, simple_combat):
         player = simple_combat.player
@@ -809,7 +872,10 @@ class TestDamageModifierInteractions:
         simple_combat.deal_damage(enemy, player, 3, ValueProp.MOVE)
         assert enemy_ai.current_move.state_id == stunned_move_id
 
-    def test_slippery_decrements_when_damage_is_blocked(self, simple_combat):
+    def test_slippery_does_not_decrement_on_fully_blocked_hit(self, simple_combat):
+        """SlipperyPower.cs AfterDamageReceived: decrements only when
+        result.UnblockedDamage >= 1. A fully blocked hit (3 dmg vs 5 block)
+        has UnblockedDamage == 0 -> no decrement."""
         player = simple_combat.player
         enemy = simple_combat.enemies[0]
         enemy.apply_power(PowerId.SLIPPERY, 2)
@@ -817,57 +883,28 @@ class TestDamageModifierInteractions:
 
         simple_combat.deal_damage(player, enemy, 3, ValueProp.MOVE)
 
+        assert enemy.get_power_amount(PowerId.SLIPPERY) == 2
+        assert enemy.current_hp == enemy.max_hp
+
+    def test_slippery_decrements_and_caps_hp_loss_on_unblocked_damage(self, simple_combat):
+        """SlipperyPower.cs: ModifyHpLostAfterOsty clamps HP loss (>=1) to 1;
+        AfterDamageReceived decrements once when UnblockedDamage >= 1."""
+        player = simple_combat.player
+        enemy = simple_combat.enemies[0]
+        enemy.apply_power(PowerId.SLIPPERY, 2)
+        enemy.block = 2
+
+        simple_combat.deal_damage(player, enemy, 9, ValueProp.MOVE)
+
+        # 9 damage vs 2 block -> 7 unblocked, HP loss clamped to 1.
+        assert enemy.current_hp == enemy.max_hp - 1
         assert enemy.get_power_amount(PowerId.SLIPPERY) == 1
 
-    def test_vital_spark_triggers_on_non_fully_blocked_zero_damage(self, simple_combat):
-        player = simple_combat.player
-        enemy = simple_combat.enemies[0]
-        enemy.apply_power(PowerId.VITAL_SPARK, 1)
-        simple_combat.energy = 0
-
-        simple_combat.deal_damage(player, enemy, 0, ValueProp.MOVE)
-
-        assert simple_combat.energy == 1
-
-    def test_vital_spark_does_not_trigger_on_fully_blocked_damage(self, simple_combat):
-        player = simple_combat.player
-        enemy = simple_combat.enemies[0]
-        enemy.apply_power(PowerId.VITAL_SPARK, 1)
-        enemy.block = 5
-        simple_combat.energy = 0
-
-        simple_combat.deal_damage(player, enemy, 3, ValueProp.MOVE)
-
-        assert simple_combat.energy == 0
-
-    def test_vital_spark_triggers_once_per_player_each_turn(self, simple_combat):
-        player = simple_combat.player
-        ally = simple_combat.add_ally_player(PlayerState(player_id=2, character_id="Ironclad", max_hp=70, current_hp=70))
-        ally_state = simple_combat.combat_player_state_for(ally)
-        assert ally_state is not None
-        enemy = simple_combat.enemies[0]
-        enemy.apply_power(PowerId.VITAL_SPARK, 1)
-        simple_combat.energy = 0
-        ally_state.energy = 0
-
-        simple_combat.deal_damage(player, enemy, 0, ValueProp.MOVE)
-        simple_combat.deal_damage(player, enemy, 0, ValueProp.MOVE)
-        simple_combat.deal_damage(ally, enemy, 0, ValueProp.MOVE)
-
-        assert simple_combat.energy == 1
-        assert ally_state.energy == 1
-
-    def test_vital_spark_grants_energy_to_osty_owner(self, simple_combat):
-        player = simple_combat.player
-        enemy = simple_combat.enemies[0]
-        enemy.apply_power(PowerId.VITAL_SPARK, 1)
-        osty = simple_combat.summon_osty(player, 5)
-        assert osty is not None
-        simple_combat.energy = 0
-
-        simple_combat.deal_damage(osty, enemy, 0, ValueProp.MOVE)
-
-        assert simple_combat.energy == 1
+    # VitalSpark's March-era energy-on-damage tests were removed:
+    # v0.107.1 VitalSparkPower is the Tainted-affliction buff
+    # (decompiled/MegaCrit.Sts2.Core.Models.Powers/VitalSparkPower.cs).
+    # Parity coverage now lives in tests/test_v0_107_1_new_powers_parity.py
+    # (TestVitalSparkPowerParity).
 
     def test_personal_hive_adds_dazed_to_osty_owner_draw_pile(self, simple_combat):
         player = simple_combat.player
@@ -902,6 +939,62 @@ class TestDamageModifierInteractions:
         )
         assert owner_dazed_count == 0
         assert pet_generated_count == personal_hive_amount
+
+
+class TestMinionVictoryAndCascade:
+    """C# CombatManager.cs:192: the fight is won once no *primary* enemy is
+    alive — living secondary (Minion) enemies do not keep it going.
+    CreatureCmd.cs:546-551: when a primary enemy dies and every living
+    teammate is secondary, the whole team is cascade-killed with it."""
+
+    def _add_minion(self, combat: CombatState) -> Creature:
+        minion = Creature(max_hp=10, current_hp=10, side=CombatSide.ENEMY, monster_id="TEST_MINION")
+        minion.apply_power(PowerId.MINION, 1)
+        combat.add_enemy(minion, _noop_monster_ai())
+        return minion
+
+    def test_killing_last_primary_enemy_wins_and_cascades_minion(self, simple_combat):
+        primary = simple_combat.enemies[0]
+        primary.max_hp = 50
+        primary.current_hp = 50
+        minion = self._add_minion(simple_combat)
+
+        assert primary.is_primary_enemy
+        assert minion.is_secondary_enemy
+        assert not simple_combat.is_over
+
+        simple_combat.kill_creature(primary)
+
+        assert simple_combat.is_over
+        assert simple_combat.player_won
+        # The minion cannot outlive its primary: it was cascade-killed.
+        assert not minion.is_alive
+
+    def test_living_minion_alone_does_not_block_victory(self, simple_combat):
+        """Direct check of the victory predicate (CombatManager.cs:192): a
+        living Minion secondary does not count towards the enemy-alive check."""
+        primary = simple_combat.enemies[0]
+        minion = self._add_minion(simple_combat)
+        primary.current_hp = 0
+
+        assert not primary.is_alive
+        assert minion.is_alive
+
+        simple_combat._check_combat_end()  # noqa: SLF001
+
+        assert simple_combat.is_over
+        assert simple_combat.player_won
+
+    def test_living_primary_enemy_still_blocks_victory(self, simple_combat):
+        """Control: a living primary enemy keeps the fight going even when a
+        minion teammate is also alive."""
+        primary = simple_combat.enemies[0]
+        minion = self._add_minion(simple_combat)
+        minion.current_hp = 1
+
+        simple_combat._check_combat_end()  # noqa: SLF001
+
+        assert not simple_combat.is_over
 
 
 class TestSandpitPower:
@@ -2697,9 +2790,13 @@ class TestCreatureBlock:
         player.clear_block()
         assert player.block == 0
 
-    def test_block_capped_at_999(self, player):
+    def test_block_capped_at_999999999(self, player):
+        """C# Creature.cs:465 GainBlockInternal caps block at 999999999."""
         player.gain_block(1000)
-        assert player.block == 999
+        assert player.block == 1000
+
+        player.gain_block(999999999)
+        assert player.block == 999999999
 
     def test_heal_capped_at_max(self, player):
         player.current_hp = 50

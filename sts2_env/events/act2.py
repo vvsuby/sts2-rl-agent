@@ -17,7 +17,6 @@ from sts2_env.events.shared import (
     _event_potion_options,
     _obtain_random_relics,
     _roll_event_potion_id,
-    _remove_n_cards,
     _remove_selected_cards,
     _roll_random_relic_rewards,
     _should_defer_event_rewards,
@@ -36,6 +35,7 @@ from sts2_env.run.reward_objects import (
     RemoveCardReward,
     TransformCardsReward,
 )
+from sts2_env.run.rewards import CARD_CREATION_SOURCE_OTHER
 from sts2_env.run.events import EventModel, EventOption, EventResult, register_event
 
 if TYPE_CHECKING:
@@ -129,6 +129,10 @@ class DollRoom(EventModel):
     """
 
     event_id = "DollRoom"
+    TAKE_TIME_HP_LOSS = 5
+    TAKE_TIME_DOLL_COUNT = 2
+    EXAMINE_HP_LOSS = 15
+    EXAMINE_DOLL_COUNT = 3
 
     def __init__(self) -> None:
         self._doll_choices: dict[str, str] = {}
@@ -147,9 +151,9 @@ class DollRoom(EventModel):
         return [
             EventOption("random", "Random", "Get a random doll relic"),
             EventOption("take_time", "Take Some Time",
-                         "Take 5 damage, choose from 2 dolls"),
+                         f"Take {self.TAKE_TIME_HP_LOSS} damage, choose from {self.TAKE_TIME_DOLL_COUNT} dolls"),
             EventOption("examine", "Examine",
-                         "Take 15 damage, choose from 3 dolls"),
+                         f"Take {self.EXAMINE_HP_LOSS} damage, choose from {self.EXAMINE_DOLL_COUNT} dolls"),
         ]
 
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
@@ -164,10 +168,10 @@ class DollRoom(EventModel):
             return EventResult(finished=True,
                                description="Got a random doll relic.")
         if option_id == "take_time":
-            run_state.player.lose_hp(5)
-            dolls = list(self._DOLLS)
+            run_state.player.lose_hp(self.TAKE_TIME_HP_LOSS)
+            dolls = sorted(self._DOLLS)
             self.get_rng(run_state).shuffle(dolls)
-            shown = dolls[:2]
+            shown = dolls[: self.TAKE_TIME_DOLL_COUNT]
             self._doll_choices = {f"doll_{i + 1}": relic_id for i, (relic_id, _) in enumerate(shown)}
             return EventResult(
                 finished=False,
@@ -178,8 +182,8 @@ class DollRoom(EventModel):
                 ],
             )
         if option_id == "examine":
-            run_state.player.lose_hp(15)
-            dolls = list(self._DOLLS)
+            run_state.player.lose_hp(self.EXAMINE_HP_LOSS)
+            dolls = sorted(self._DOLLS)
             self.get_rng(run_state).shuffle(dolls)
             self._doll_choices = {f"doll_{i + 1}": relic_id for i, (relic_id, _) in enumerate(dolls)}
             return EventResult(
@@ -217,6 +221,39 @@ class EndlessConveyor(EventModel):
     """
 
     event_id = "EndlessConveyor"
+    OPTION_GRAB = "grab"
+    OPTION_OBSERVE = "observe"
+    OPTION_LEAVE = "leave"
+    DISH_CAVIAR = "caviar"
+    DISH_CLAM_ROLL = "clam_roll"
+    DISH_SPICY_SNAPPY = "spicy_snappy"
+    DISH_JELLY_LIVER = "jelly_liver"
+    DISH_FRIED_EEL = "fried_eel"
+    DISH_GOLDEN_FYSH = "golden_fysh"
+    DISH_SEAPUNK_SALAD = "seapunk_salad"
+    DISH_SUSPICIOUS_CONDIMENT = "suspicious_condiment"
+    OBSERVE_CHEF_UPGRADE_COUNT = 1
+    SPICY_SNAPPY_UPGRADE_COUNT = 1
+    JELLY_LIVER_TRANSFORM_COUNT = 1
+    GRAB_GOLD = 35
+    REQUIRED_GOLD = 105
+    GOLDEN_FYSH_GOLD = 75
+    CLAM_ROLL_HEAL = 10
+    CAVIAR_MAX_HP = 4
+    FORCED_SEAPUNK_INTERVAL = 5
+    CAVIAR_WEIGHT = 6.0
+    SPICY_SNAPPY_WEIGHT = 3.0
+    JELLY_LIVER_WEIGHT = 3.0
+    FRIED_EEL_WEIGHT = 3.0
+    SUSPICIOUS_CONDIMENT_WEIGHT = 3.0
+    CLAM_ROLL_WEIGHT = 6.0
+    GOLDEN_FYSH_WEIGHT = 1.0
+    BASE_DISH_WEIGHTS = (
+        (DISH_CAVIAR, CAVIAR_WEIGHT),
+        (DISH_SPICY_SNAPPY, SPICY_SNAPPY_WEIGHT),
+        (DISH_JELLY_LIVER, JELLY_LIVER_WEIGHT),
+        (DISH_FRIED_EEL, FRIED_EEL_WEIGHT),
+    )
 
     def __init__(self) -> None:
         self._grabs = 0
@@ -224,74 +261,75 @@ class EndlessConveyor(EventModel):
         self._last_dish: str = ""
 
     def is_allowed(self, run_state: RunState) -> bool:
-        return all(player.gold >= 105 for player in run_state.players)
+        return all(player.gold >= self.REQUIRED_GOLD for player in run_state.players)
 
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
         self._grabs = 0
         self._roll_dish(run_state)
         return [
             self._grab_option(run_state, initial=True),
-            EventOption("observe", "Observe Chef",
+            EventOption(self.OPTION_OBSERVE, "Observe Chef",
                          "Upgrade 1 random card (free)"),
         ]
 
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
-        if option_id == "observe":
-            _upgrade_n_cards(run_state, 1, rng=self.get_rng(run_state))
+        if option_id == self.OPTION_OBSERVE:
+            _upgrade_n_cards(run_state, self.OBSERVE_CHEF_UPGRADE_COUNT, rng=self.get_rng(run_state))
             return EventResult(finished=True,
                                description="Observed chef, upgraded a random card.")
-        if option_id == "leave":
+        if option_id == self.OPTION_LEAVE:
             return EventResult(finished=True, description="Left the conveyor.")
 
-        # grab
-        if run_state.player.gold >= 35:
-            if self._current_dish != "golden_fysh":
-                run_state.player.lose_gold(35)
+        if run_state.player.gold >= self.GRAB_GOLD:
+            if self._current_dish != self.DISH_GOLDEN_FYSH:
+                run_state.player.lose_gold(self.GRAB_GOLD)
+            should_roll_after_dish = (
+                self._current_dish != self.DISH_JELLY_LIVER
+                or not _should_defer_event_rewards(run_state)
+            )
             self._apply_dish(run_state)
-            self._grabs += 1
-            self._roll_dish(run_state)
+            grabbed_dish_number = self._grabs
+            if should_roll_after_dish:
+                self._roll_dish(run_state)
 
             next_opts = [
                 self._grab_option(run_state, initial=False),
-                EventOption("leave", "Leave", "Done eating"),
+                EventOption(self.OPTION_LEAVE, "Leave", "Done eating"),
             ]
 
             return EventResult(
                 finished=False,
-                description=f"Grabbed dish #{self._grabs} from the conveyor.",
+                description=f"Grabbed dish #{grabbed_dish_number} from the conveyor.",
                 next_options=next_opts,
             )
         return EventResult(finished=True, description="Cannot afford more food.")
 
     def _grab_option(self, run_state: RunState, *, initial: bool) -> EventOption:
-        label = "Grab Something (35g)" if initial else "Grab Another (35g)"
-        if run_state.player.gold >= 35:
-            return EventOption("grab", label, "Random dish")
-        return EventOption("grab", "Locked", "Cannot afford another dish", enabled=False)
+        label = f"Grab Something ({self.GRAB_GOLD}g)" if initial else f"Grab Another ({self.GRAB_GOLD}g)"
+        if run_state.player.gold >= self.GRAB_GOLD:
+            return EventOption(self.OPTION_GRAB, label, "Random dish")
+        return EventOption(self.OPTION_GRAB, "Locked", "Cannot afford another dish", enabled=False)
 
     def _roll_dish(self, run_state: RunState) -> None:
-        if (self._grabs + 1) % 5 == 0:
-            self._last_dish = "seapunk_salad"
-            self._current_dish = "seapunk_salad"
+        self._grabs += 1
+        if self._grabs % self.FORCED_SEAPUNK_INTERVAL == 0:
+            self._last_dish = self.DISH_SEAPUNK_SALAD
+            self._current_dish = self.DISH_SEAPUNK_SALAD
             return
-        weighted = [
-            ("caviar", 6.0),
-            ("spicy_snappy", 3.0),
-            ("jelly_liver", 3.0),
-            ("fried_eel", 3.0),
-        ]
+        weighted = list(self.BASE_DISH_WEIGHTS)
         if len(run_state.player.held_potions()) < run_state.player.max_potion_slots:
-            weighted.append(("suspicious_condiment", 3.0))
+            weighted.append((self.DISH_SUSPICIOUS_CONDIMENT, self.SUSPICIOUS_CONDIMENT_WEIGHT))
         if run_state.player.current_hp != run_state.player.max_hp:
-            weighted.append(("clam_roll", 6.0))
-        if self._grabs >= 1:
-            weighted.append(("golden_fysh", 1.0))
+            weighted.append((self.DISH_CLAM_ROLL, self.CLAM_ROLL_WEIGHT))
+        if self._grabs > 1:
+            weighted.append((self.DISH_GOLDEN_FYSH, self.GOLDEN_FYSH_WEIGHT))
         weighted = [(dish, weight) for dish, weight in weighted if dish != self._last_dish]
         total = sum(weight for _, weight in weighted)
         roll = self.get_rng(run_state).next_float() * total
+        cumulative = 0.0
         for dish, weight in weighted:
-            roll -= weight
-            if roll <= 0:
+            cumulative += weight
+            if roll < cumulative:
                 self._last_dish = dish
                 self._current_dish = dish
                 return
@@ -300,33 +338,47 @@ class EndlessConveyor(EventModel):
 
     def _apply_dish(self, run_state: RunState) -> None:
         dish = self._current_dish
-        if dish == "caviar":
-            run_state.player.gain_max_hp(4)
-        elif dish == "clam_roll":
-            run_state.player.heal(10)
-        elif dish == "spicy_snappy":
-            _upgrade_n_cards(run_state, 1, rng=self.get_rng(run_state))
-        elif dish == "jelly_liver":
-            _transform_n_cards(run_state, 1, rng=self.get_rng(run_state))
-        elif dish == "fried_eel":
-            from sts2_env.run.rewards import generate_noncombat_reward_cards
-
-            cards = generate_noncombat_reward_cards(
-                run_state,
-                num_cards=1,
-                character_ids=(),
+        if dish == self.DISH_CAVIAR:
+            run_state.player.gain_max_hp(self.CAVIAR_MAX_HP)
+        elif dish == self.DISH_CLAM_ROLL:
+            run_state.player.heal(self.CLAM_ROLL_HEAL)
+        elif dish == self.DISH_SPICY_SNAPPY:
+            _upgrade_n_cards(run_state, self.SPICY_SNAPPY_UPGRADE_COUNT, rng=self.get_rng(run_state))
+        elif dish == self.DISH_JELLY_LIVER:
+            if _should_defer_event_rewards(run_state):
+                candidates = run_state.player.transformable_deck_cards()
+                run_state.pending_rewards.append(
+                    TransformCardsReward(
+                        run_state.player.player_id,
+                        count=min(self.JELLY_LIVER_TRANSFORM_COUNT, len(candidates)),
+                        cards=candidates,
+                        rng_override=self.get_rng(run_state),
+                        after_selected=lambda: self._roll_dish(run_state),
+                    )
+                )
+            else:
+                _transform_n_cards(run_state, self.JELLY_LIVER_TRANSFORM_COUNT, rng=self.get_rng(run_state))
+        elif dish == self.DISH_FRIED_EEL:
+            reward = CardReward(
+                run_state.player.player_id,
+                option_count=1,
+                generation_context=None,
+                roll_upgrade=False,
+                use_default_character_pool=False,
                 include_colorless=True,
+                card_creation_source=CARD_CREATION_SOURCE_OTHER,
             )
-            if cards:
-                run_state.player.add_card_instance_to_deck(cards[0])
-        elif dish == "golden_fysh":
-            run_state.player.gain_gold(75)
-        elif dish == "seapunk_salad":
+            reward.populate(run_state, None)
+            if reward.cards:
+                run_state.player.add_card_instance_to_deck(reward.cards[0], source=reward)
+        elif dish == self.DISH_GOLDEN_FYSH:
+            run_state.player.gain_gold(self.GOLDEN_FYSH_GOLD)
+        elif dish == self.DISH_SEAPUNK_SALAD:
             if _should_defer_event_rewards(run_state):
                 run_state.pending_rewards.append(AddCardsReward(run_state.player.player_id, [make_feeding_frenzy()]))
             else:
                 run_state.player.add_card_instance_to_deck(make_feeding_frenzy())
-        elif dish == "suspicious_condiment":
+        elif dish == self.DISH_SUSPICIOUS_CONDIMENT:
             potion_id = _roll_event_potion_id(run_state)
             if potion_id is not None:
                 run_state.pending_rewards.append(PotionReward(run_state.player.player_id, potion_id=potion_id))
@@ -345,6 +397,15 @@ class FakeMerchant(EventModel):
 
     event_id = "FakeMerchant"
     is_shared = True
+    FAKE_RELIC_COST = 50
+    MIN_ENTRY_GOLD = 100
+    INVENTORY_SIZE = 6
+    FOUL_POTION_ID = "FoulPotion"
+    FIGHT_REWARD_RUG_ID = RelicId.FAKE_MERCHANTS_RUG.name
+    OPTION_BUY = "buy"
+    OPTION_THROW_FOUL = "throw_foul"
+    OPTION_LEAVE = "leave"
+    BUY_OPTION_PREFIX = "buy_"
 
     _INVENTORY_RELICS = (
         RelicId.FAKE_ANCHOR.name,
@@ -367,20 +428,42 @@ class FakeMerchant(EventModel):
         if inventory is None:
             pool = list(self._INVENTORY_RELICS)
             self.get_rng(run_state).shuffle(pool)
-            inventory = pool[:6]
+            inventory = pool[: self.INVENTORY_SIZE]
             self._inventories[key] = inventory
         return inventory
+
+    def _has_foul_potion(self, run_state: RunState) -> bool:
+        return any(
+            potion.potion_id == self.FOUL_POTION_ID
+            for potion in run_state.player.held_potions()
+        )
+
+    def _fake_relic_option(self, index: int, relic_id: str) -> EventOption:
+        return EventOption(
+            f"{self.BUY_OPTION_PREFIX}{index}",
+            relic_id.replace("_", " ").title(),
+            "Buy this fake relic",
+            enabled=True,
+        )
+
+    def _post_buy_options(self, run_state: RunState, inventory: list[str]) -> list[EventOption]:
+        options: list[EventOption] = []
+        if inventory:
+            options.extend(
+                self._fake_relic_option(index, relic_id)
+                for index, relic_id in enumerate(inventory)
+            )
+        if self._has_foul_potion(run_state):
+            options.append(EventOption(self.OPTION_THROW_FOUL, "Throw Foul Potion", "Fight for real rewards"))
+        options.append(EventOption(self.OPTION_LEAVE, "Leave", "Leave the merchant"))
+        return options
 
     def is_allowed(self, run_state: RunState) -> bool:
         if run_state.current_act_index < 1:
             return False
         if len(run_state.players) > 1:
             return False
-        has_foul_potion = any(
-            p.potion_id == "FoulPotion"
-            for p in run_state.player.held_potions()
-        )
-        return run_state.player.gold >= 100 or has_foul_potion
+        return run_state.player.gold >= self.MIN_ENTRY_GOLD or self._has_foul_potion(run_state)
 
     def before_event_started(self, run_state: RunState) -> None:
         run_state.player.can_remove_potions = False
@@ -391,79 +474,60 @@ class FakeMerchant(EventModel):
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
         self._inventories[id(run_state)] = self._inventory_for(run_state)
         options = [
-            EventOption("buy", "Buy a Relic (50g)", "Purchase a fake relic"),
+            EventOption(
+                self.OPTION_BUY,
+                f"Buy a Relic ({self.FAKE_RELIC_COST}g)",
+                "Purchase a fake relic",
+            ),
         ]
-        has_foul = any(
-            p.potion_id == "FoulPotion"
-            for p in run_state.player.held_potions()
-        )
-        if has_foul:
-            options.append(EventOption("throw_foul", "Throw Foul Potion",
-                                        "Fight for real rewards"))
-        options.append(EventOption("leave", "Leave", "Leave the merchant"))
+        if self._has_foul_potion(run_state):
+            options.append(EventOption(self.OPTION_THROW_FOUL, "Throw Foul Potion",
+                                       "Fight for real rewards"))
+        options.append(EventOption(self.OPTION_LEAVE, "Leave", "Leave the merchant"))
         return options
 
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
         inventory = self._inventory_for(run_state)
-        if option_id == "buy":
+        if option_id == self.OPTION_BUY:
             if not inventory:
                 return EventResult(finished=True, description="Nothing happened.")
             return EventResult(
                 finished=False,
                 description="Choose a fake relic to buy.",
-                next_options=[
-                    EventOption(f"buy_{idx}", relic_id.replace("_", " ").title(), "Buy this fake relic")
-                    for idx, relic_id in enumerate(inventory)
-                ] + [EventOption("leave", "Leave", "Leave the merchant")],
+                next_options=self._post_buy_options(run_state, inventory),
             )
-        if option_id.startswith("buy_"):
+        if option_id.startswith(self.BUY_OPTION_PREFIX):
             try:
-                idx = int(option_id.split("_", 1)[1])
+                idx = int(option_id.removeprefix(self.BUY_OPTION_PREFIX))
             except ValueError:
                 return EventResult(finished=True, description="Nothing happened.")
-            if 0 <= idx < len(inventory) and run_state.player.gold >= 50:
-                run_state.player.lose_gold(50)
+            if 0 <= idx < len(inventory) and run_state.player.gold >= self.FAKE_RELIC_COST:
+                run_state.player.lose_gold(self.FAKE_RELIC_COST)
                 purchased = inventory.pop(idx)
                 if _should_defer_event_rewards(run_state):
-                    next_options = []
-                    if inventory and run_state.player.gold >= 50:
-                        next_options.extend(
-                            EventOption(f"buy_{i}", relic_id.replace("_", " ").title(), "Buy this fake relic")
-                            for i, relic_id in enumerate(inventory)
-                        )
-                    has_foul = any(p.potion_id == "FoulPotion" for p in run_state.player.held_potions())
-                    if has_foul:
-                        next_options.append(EventOption("throw_foul", "Throw Foul Potion", "Fight for real rewards"))
-                    next_options.append(EventOption("leave", "Leave", "Leave the merchant"))
                     return EventResult(
                         finished=False,
-                        description="Bought a fake relic for 50g.",
-                        next_options=next_options,
+                        description=f"Bought a fake relic for {self.FAKE_RELIC_COST}g.",
+                        next_options=self._post_buy_options(run_state, inventory),
                         rewards={"reward_objects": [RelicReward(run_state.player.player_id, relic_id=purchased)]},
                     )
                 run_state.player.obtain_relic(purchased)
-                next_options = []
-                if inventory and run_state.player.gold >= 50:
-                    next_options.extend(
-                        EventOption(f"buy_{i}", relic_id.replace("_", " ").title(), "Buy this fake relic")
-                        for i, relic_id in enumerate(inventory)
-                    )
-                has_foul = any(p.potion_id == "FoulPotion" for p in run_state.player.held_potions())
-                if has_foul:
-                    next_options.append(EventOption("throw_foul", "Throw Foul Potion", "Fight for real rewards"))
-                next_options.append(EventOption("leave", "Leave", "Leave the merchant"))
                 return EventResult(
                     finished=False,
-                    description="Bought a fake relic for 50g.",
-                    next_options=next_options,
+                    description=f"Bought a fake relic for {self.FAKE_RELIC_COST}g.",
+                    next_options=self._post_buy_options(run_state, inventory),
                 )
-            return EventResult(finished=True, description="Could not buy that relic.")
-        if option_id == "throw_foul":
+            return EventResult(
+                finished=False,
+                description="Could not buy that relic.",
+                next_options=self._post_buy_options(run_state, inventory),
+            )
+        if option_id == self.OPTION_THROW_FOUL:
             for idx, potion in enumerate(list(run_state.player.held_potions())):
-                if potion.potion_id == "FoulPotion":
+                if potion.potion_id == self.FOUL_POTION_ID:
                     run_state.player.remove_potion(potion.slot_index)
                     break
-            stocked_fake_relics = [RelicId.FAKE_MERCHANTS_RUG.name, *inventory]
+            stocked_fake_relics = [self.FIGHT_REWARD_RUG_ID, *inventory]
             rewards = [RelicReward(run_state.player.player_id, relic_id=relic_id) for relic_id in stocked_fake_relics]
             return EventResult(
                 finished=True,
@@ -630,15 +694,23 @@ class LuminousChoir(EventModel):
     """
 
     event_id = "LuminousChoir"
+    ENTRY_GOLD_COST = 149
+    TRIBUTE_GOLD_VARIANCE_ROLL = 50
 
     def __init__(self) -> None:
-        self._cost = 149
+        self._cost = self.ENTRY_GOLD_COST
 
     def calculate_vars(self, run_state: RunState) -> None:
-        self._cost = 149 - self.get_rng(run_state).next_int_exclusive(0, 50)
+        self._cost = self.ENTRY_GOLD_COST - self.get_rng(run_state).next_int_exclusive(
+            0,
+            self.TRIBUTE_GOLD_VARIANCE_ROLL,
+        )
 
     def is_allowed(self, run_state: RunState) -> bool:
-        return all(player.gold >= 149 and player.has_available_relics() for player in run_state.players)
+        return all(
+            player.gold >= self.ENTRY_GOLD_COST and player.has_available_relics()
+            for player in run_state.players
+        )
 
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
         self.ensure_vars_calculated(run_state)
@@ -803,6 +875,7 @@ class RanwidTheElder(EventModel):
     """
 
     event_id = "RanwidTheElder"
+    ENTRY_GOLD_COST = 100
 
     def __init__(self) -> None:
         self._potion_slot: int | None = None
@@ -810,19 +883,12 @@ class RanwidTheElder(EventModel):
 
     @staticmethod
     def _tradable_relics(player: PlayerState) -> list[str]:
-        return [
-            relic_id
-            for relic_id in player.relics
-            if relic_id not in {
-                "BURNING_BLOOD", "RING_OF_THE_SNAKE", "CRACKED_CORE", "BOUND_PHYLACTERY", "DIVINE_RIGHT",
-                "BLACK_BLOOD", "RING_OF_THE_DRAKE", "INFUSED_CORE", "PHYLACTERY_UNBOUND", "DIVINE_DESTINY",
-            }
-        ]
+        return player.tradable_relics()
 
     def is_allowed(self, run_state: RunState) -> bool:
         return (
             run_state.current_act_index > 0
-            and all(player.gold >= 100 for player in run_state.players)
+            and all(player.gold >= self.ENTRY_GOLD_COST for player in run_state.players)
             and all(len(player.held_potions()) > 0 for player in run_state.players)
             and all(bool(self._tradable_relics(player)) for player in run_state.players)
         )
@@ -843,7 +909,7 @@ class RanwidTheElder(EventModel):
         self._relic_id = chosen_relic
         return [
             EventOption("potion", "Give a Potion", "Lose a potion, gain a relic", enabled=bool(run_state.player.held_potions())),
-            EventOption("gold", "Give 100 Gold", "Lose 100g, gain a relic"),
+            EventOption("gold", f"Give {self.ENTRY_GOLD_COST} Gold", f"Lose {self.ENTRY_GOLD_COST}g, gain a relic"),
             EventOption("relic", "Give a Relic", "Lose a relic, gain 2 relics", enabled=bool(tradable_relics)),
         ]
 
@@ -860,15 +926,15 @@ class RanwidTheElder(EventModel):
             return EventResult(finished=True,
                                description="Gave a potion, gained a relic.")
         if option_id == "gold":
-            run_state.player.lose_gold(100)
+            run_state.player.lose_gold(self.ENTRY_GOLD_COST)
             if _should_defer_event_rewards(run_state):
                 return _event_result_with_rewards(
-                    "Paid 100g, gained a relic.",
+                    f"Paid {self.ENTRY_GOLD_COST}g, gained a relic.",
                     _roll_random_relic_rewards(run_state, 1),
                 )
             _obtain_random_relics(run_state, 1)
             return EventResult(finished=True,
-                               description="Paid 100g, gained a relic.")
+                               description=f"Paid {self.ENTRY_GOLD_COST}g, gained a relic.")
         tradable_relics = self._tradable_relics(run_state.player)
         if self._relic_id is not None and self._relic_id in tradable_relics:
             to_remove = self._relic_id
@@ -903,12 +969,7 @@ class RelicTrader(EventModel):
 
     @staticmethod
     def _tradable_relics(player: PlayerState) -> list[str]:
-        return [
-            relic_id for relic_id in player.relics if relic_id not in {
-                "BURNING_BLOOD", "RING_OF_THE_SNAKE", "CRACKED_CORE", "BOUND_PHYLACTERY", "DIVINE_RIGHT",
-                "BLACK_BLOOD", "RING_OF_THE_DRAKE", "INFUSED_CORE", "PHYLACTERY_UNBOUND", "DIVINE_DESTINY",
-            }
-        ]
+        return player.tradable_relics()
 
     def is_allowed(self, run_state: RunState) -> bool:
         return (
@@ -917,7 +978,7 @@ class RelicTrader(EventModel):
         )
 
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
-        owned = self._tradable_relics(run_state.player)
+        owned = sorted(self._tradable_relics(run_state.player))
         self.get_rng(run_state).shuffle(owned)
         self._owned_relic_choices = owned[:3]
         self._new_relic_choices = []
@@ -1037,6 +1098,11 @@ class SpiralingWhirlpool(EventModel):
     """Observe: Enchant a card with Spiral. Drink: Heal 33% of Max HP."""
 
     event_id = "SpiralingWhirlpool"
+    HEAL_MULTIPLIER = 0.33
+
+    @classmethod
+    def heal_amount(cls, run_state: RunState) -> int:
+        return int(run_state.player.max_hp * cls.HEAL_MULTIPLIER)
 
     def is_allowed(self, run_state: RunState) -> bool:
         return all(
@@ -1045,7 +1111,7 @@ class SpiralingWhirlpool(EventModel):
         )
 
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
-        heal = int(run_state.player.max_hp * 0.33)
+        heal = self.heal_amount(run_state)
         return [
             EventOption("observe", "Observe the Spiral",
                          "Enchant a card with Spiral"),
@@ -1080,7 +1146,7 @@ class SpiralingWhirlpool(EventModel):
                 )[-1],
                 description="Choose a card to enchant.",
             )
-        heal = int(run_state.player.max_hp * 0.33)
+        heal = self.heal_amount(run_state)
         run_state.player.heal(heal)
         return EventResult(finished=True, description=f"Healed {heal} HP.")
 
@@ -1232,6 +1298,7 @@ class Symbiote(EventModel):
                         run_state.player.player_id,
                         count=min(1, len(candidates)),
                         cards=candidates,
+                        rng_override=self.get_rng(run_state),
                     )
                 ],
             )
@@ -1256,6 +1323,11 @@ class TheFutureOfPotions(EventModel):
     """Trade a potion for upgraded card rewards matching rarity."""
 
     event_id = "TheFutureOfPotions"
+    MAX_VISIBLE_POTION_OPTIONS = 3
+    CARD_REWARD_OPTION_COUNT = 3
+    TRADE_OPTION_PREFIX = "trade_"
+    FULL_CARD_TYPE_POOL = (CardType.ATTACK, CardType.SKILL, CardType.POWER)
+    COMMON_TOKEN_CARD_TYPE_POOL = (CardType.ATTACK, CardType.SKILL)
 
     def __init__(self) -> None:
         self._trade_choices: list[tuple[int, CardRarity, CardType]] = []
@@ -1272,24 +1344,25 @@ class TheFutureOfPotions(EventModel):
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
         self._trade_choices = []
         potions = run_state.player.held_potions()
+        potion_card_types = {
+            p.slot_index: self._roll_card_type_for_potion(run_state, p)
+            for p in potions
+        }
         options = []
-        for i, p in enumerate(potions[:3]):
-            card_types = [CardType.ATTACK, CardType.SKILL, CardType.POWER]
-            if p.rarity in {PotionRarity.COMMON, PotionRarity.TOKEN}:
-                card_types = [CardType.ATTACK, CardType.SKILL]
-            chosen_type = self.get_rng(run_state).choice(card_types)
+        for i, p in enumerate(potions[: self.MAX_VISIBLE_POTION_OPTIONS]):
+            chosen_type = potion_card_types[p.slot_index]
             self._trade_choices.append((p.slot_index, self._target_card_rarity(p.rarity), chosen_type))
             options.append(
-                EventOption(f"trade_{i}", f"Trade {p.potion_id}",
+                EventOption(f"{self.TRADE_OPTION_PREFIX}{i}", f"Trade {p.potion_id}",
                              "Discard potion for upgraded card reward")
             )
         return options
 
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
-        if not option_id.startswith("trade_"):
+        if not option_id.startswith(self.TRADE_OPTION_PREFIX):
             return EventResult(finished=True, description="Nothing happened.")
         try:
-            choice_idx = int(option_id.split("_", 1)[1])
+            choice_idx = int(option_id.removeprefix(self.TRADE_OPTION_PREFIX))
         except ValueError:
             return EventResult(finished=True, description="Nothing happened.")
         if choice_idx < 0 or choice_idx >= len(self._trade_choices):
@@ -1299,13 +1372,16 @@ class TheFutureOfPotions(EventModel):
         run_state.player.remove_potion(slot_index)
         rewards = CardReward(
             run_state.player.player_id,
-            option_count=3,
+            option_count=self.CARD_REWARD_OPTION_COUNT,
             character_ids=(run_state.player.character_id,),
-            forced_rarities=(target_rarity, target_rarity, target_rarity),
             generation_context=None,
             roll_upgrade=False,
+            card_creation_source=CARD_CREATION_SOURCE_OTHER,
             use_default_character_pool=False,
             card_type=target_type,
+            allow_rarity_modifications=False,
+            card_pool_rarity_filter=target_rarity,
+            use_uniform_noncombat_odds=True,
             upgrade_after_generation=True,
         )
         return EventResult(finished=True,
@@ -1319,6 +1395,12 @@ class TheFutureOfPotions(EventModel):
         if potion_rarity == PotionRarity.UNCOMMON:
             return CardRarity.UNCOMMON
         return CardRarity.COMMON
+
+    def _roll_card_type_for_potion(self, run_state: RunState, potion) -> CardType:
+        card_types = self.FULL_CARD_TYPE_POOL
+        if potion.rarity in {PotionRarity.COMMON, PotionRarity.TOKEN}:
+            card_types = self.COMMON_TOKEN_CARD_TYPE_POOL
+        return self.get_rng(run_state).choice(card_types)
 
 register_event(TheFutureOfPotions())
 
@@ -1617,35 +1699,52 @@ class WhisperingHollow(EventModel):
     """Gold: Pay 50g, gain 2 potions. Hug: Take 9 damage, transform 1 card."""
 
     event_id = "WhisperingHollow"
+    GOLD_COST = 50
+    GOLD_POTION_REWARD_COUNT = 2
+    HUG_DAMAGE = 9
+    OPTION_GOLD = "gold"
+    OPTION_HUG = "hug"
 
     def is_allowed(self, run_state: RunState) -> bool:
-        return all(player.gold >= 50 for player in run_state.players)
+        return all(player.gold >= self.GOLD_COST for player in run_state.players)
 
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
         return [
-            EventOption("gold", "Pay Gold (50g)", "Gain 2 potions"),
-            EventOption("hug", "Hug", "Take 9 damage, transform 1 card"),
+            EventOption(
+                self.OPTION_GOLD,
+                f"Pay Gold ({self.GOLD_COST}g)",
+                f"Gain {self.GOLD_POTION_REWARD_COUNT} potions",
+            ),
+            EventOption(
+                self.OPTION_HUG,
+                "Hug",
+                f"Take {self.HUG_DAMAGE} damage, transform 1 card",
+            ),
         ]
 
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
-        if option_id == "gold":
-            run_state.player.lose_gold(50)
-            rewards = [PotionReward(run_state.player.player_id), PotionReward(run_state.player.player_id)]
+        if option_id == self.OPTION_GOLD:
+            run_state.player.lose_gold(self.GOLD_COST)
+            rewards = [
+                PotionReward(run_state.player.player_id)
+                for _ in range(self.GOLD_POTION_REWARD_COUNT)
+            ]
             return EventResult(
                 finished=True,
-                description="Paid 50g, gained 2 potions.",
+                description=f"Paid {self.GOLD_COST}g, gained {self.GOLD_POTION_REWARD_COUNT} potions.",
                 rewards={"reward_objects": rewards},
             )
         candidates = run_state.player.transformable_deck_cards()
         if _should_defer_event_rewards(run_state):
-            run_state.player.lose_hp(9)
             return _event_result_with_rewards(
-                "Took 9 damage, transformed 1 card.",
+                f"Took {self.HUG_DAMAGE} damage, transformed 1 card.",
                 [
                     TransformCardsReward(
                         run_state.player.player_id,
                         count=min(1, len(candidates)),
                         cards=candidates,
+                        rng_override=self.get_rng(run_state),
+                        after_selected=lambda: run_state.player.lose_hp(self.HUG_DAMAGE),
                     )
                 ],
             )
@@ -1655,8 +1754,8 @@ class WhisperingHollow(EventModel):
             source_pile="deck",
             resolver=lambda selected: (
                 _transform_selected_cards(selected, run_state, rng=self.get_rng(run_state)),
-                run_state.player.lose_hp(9),
-                EventResult(finished=True, description="Took 9 damage, transformed 1 card."),
+                run_state.player.lose_hp(self.HUG_DAMAGE),
+                EventResult(finished=True, description=f"Took {self.HUG_DAMAGE} damage, transformed 1 card."),
             )[-1],
             description="Choose a card to transform.",
         )

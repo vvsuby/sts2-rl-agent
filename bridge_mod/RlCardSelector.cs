@@ -23,7 +23,8 @@ namespace STS2BridgeMod;
 
 public class RlCardSelector : ICardSelector
 {
-    private static readonly TimeSpan AgentTimeout = TimeSpan.FromSeconds(30);
+    private const int AgentTimeoutSeconds = 30;
+    private static readonly TimeSpan AgentTimeout = TimeSpan.FromSeconds(AgentTimeoutSeconds);
 
     /// <summary>
     /// Called for deck upgrade, deck transform, deck enchant, hand selection,
@@ -58,7 +59,7 @@ public class RlCardSelector : ICardSelector
 
         var stateMsg = new Dictionary<string, object>
         {
-            ["type"] = "card_select",
+            ["type"] = NonCombatBridgeProtocol.CardSelectState,
             ["cards"] = cards,
             ["min_select"] = minSelect,
             ["max_select"] = maxSelect,
@@ -86,20 +87,23 @@ public class RlCardSelector : ICardSelector
             }
         }
 
-        // Fallback: select random cards
-        Logger.Log("[RlCardSelector] Falling back to random selection");
+        // Fallback: select the first legal cards.
+        Logger.Log("[RlCardSelector] Falling back to deterministic selection");
         return FallbackSelect(cardList, minSelect, maxSelect);
     }
 
     /// <summary>
     /// Called specifically for card reward screens (post-combat card picks).
+    /// v0.107.1: ICardSelector.GetSelectedCardReward returns the
+    /// CardRewardSelection struct (TestSupport/CardRewardSelection.cs) instead
+    /// of a nullable CardModel.
     /// </summary>
-    public CardModel? GetSelectedCardReward(
+    public CardRewardSelection GetSelectedCardReward(
         IReadOnlyList<CardCreationResult> options,
         IReadOnlyList<CardRewardAlternative> alternatives)
     {
         if (options.Count == 0)
-            return null;
+            return default;
 
         // Build the state message
         var cards = new List<Dictionary<string, object>>();
@@ -120,7 +124,7 @@ public class RlCardSelector : ICardSelector
 
         var stateMsg = new Dictionary<string, object>
         {
-            ["type"] = "card_reward",
+            ["type"] = NonCombatBridgeProtocol.CardRewardState,
             ["cards"] = cards,
             ["can_skip"] = true,
         };
@@ -142,26 +146,26 @@ public class RlCardSelector : ICardSelector
                     var root = doc.RootElement;
                     string action = root.GetProperty("action").GetString() ?? "";
 
-                    if (action == "skip")
+                    if (action == NonCombatBridgeProtocol.SkipAction)
                     {
                         Logger.Log("[RlCardSelector] Agent chose to skip card reward");
-                        return null;
+                        return default;
                     }
 
-                    if (action == "choose" &&
+                    if (action == NonCombatBridgeProtocol.ChooseAction &&
                         root.TryGetProperty("index", out var idxProp))
                     {
                         int idx = idxProp.GetInt32();
                         if (idx >= options.Count)
                         {
                             Logger.Log("[RlCardSelector] Agent chose to skip card reward via out-of-range choose");
-                            return null;
+                            return default;
                         }
                         if (idx >= 0 && idx < options.Count)
                         {
                             Logger.Log(
                                 $"[RlCardSelector] Agent chose card reward: {options[idx].Card.Id.Entry}");
-                            return options[idx].Card;
+                            return new CardRewardSelection { card = options[idx].Card };
                         }
                     }
                 }
@@ -174,7 +178,7 @@ public class RlCardSelector : ICardSelector
 
         // Fallback: pick the first card
         Logger.Log("[RlCardSelector] Falling back: picking first card reward");
-        return options[0].Card;
+        return new CardRewardSelection { card = options[0].Card };
     }
 
     // ----------------------------------------------------------------
@@ -190,7 +194,7 @@ public class RlCardSelector : ICardSelector
             var root = doc.RootElement;
             string action = root.GetProperty("action").GetString() ?? "";
 
-            if (action == "skip")
+            if (action == NonCombatBridgeProtocol.SkipAction)
             {
                 if (minSelect <= 0)
                 {
@@ -200,7 +204,7 @@ public class RlCardSelector : ICardSelector
                 // Can't skip if min is > 0, fall through
             }
 
-            if (action == "choose")
+            if (action == NonCombatBridgeProtocol.ChooseAction)
             {
                 // Single index
                 if (root.TryGetProperty("index", out var idxProp))
@@ -257,7 +261,7 @@ public class RlCardSelector : ICardSelector
             Logger.Log($"[RlCardSelector] Error parsing response: {ex.Message}");
         }
 
-        Logger.Log("[RlCardSelector] Invalid response, falling back to random");
+        Logger.Log("[RlCardSelector] Invalid response, falling back to deterministic selection");
         return FallbackSelect(cardList, minSelect, maxSelect);
     }
 

@@ -13,7 +13,7 @@ from sts2_env.core.damage import calculate_damage, apply_damage
 from sts2_env.core.rng import Rng
 from sts2_env.monsters.intents import (
     Intent, IntentType, attack_intent, buff_intent,
-    debuff_intent, strong_debuff_intent, status_intent,
+    debuff_intent, defend_intent, strong_debuff_intent, status_intent,
 )
 from sts2_env.monsters.state_machine import (
     ConditionalBranchState, MonsterAI, MonsterState, MoveState, RandomBranchState,
@@ -29,8 +29,19 @@ from sts2_env.cards.status import make_slimed
 if TYPE_CHECKING:
     from sts2_env.core.combat import CombatState
 
+TOUGH_ENEMIES_ASCENSION_LEVEL = 8
+DEADLY_ENEMIES_ASCENSION_LEVEL = 9
+
 
 # ---- Helpers ----
+
+def _ascension_value(ascension_level: int, threshold: int, ascension_value: int, base_value: int) -> int:
+    return ascension_value if ascension_level >= threshold else base_value
+
+
+def _combat_ascension_level(combat: CombatState) -> int:
+    return getattr(combat, "ascension_level", 0)
+
 
 def _deal_damage_to_player(combat: CombatState, creature: Creature, base_dmg: int, hits: int = 1) -> None:
     for _ in range(hits):
@@ -49,24 +60,74 @@ def _gain_block(creature: Creature, amount: int, combat: CombatState) -> None:
     gain_move_block(creature, amount, combat)
 
 
+SHRINKER_BEETLE_BASE_MIN_HP = 38
+SHRINKER_BEETLE_BASE_MAX_HP = 40
+SHRINKER_BEETLE_TOUGH_MIN_HP = 40
+SHRINKER_BEETLE_TOUGH_MAX_HP = 42
+SHRINKER_BEETLE_BASE_CHOMP_DAMAGE = 7
+SHRINKER_BEETLE_DEADLY_CHOMP_DAMAGE = 8
+SHRINKER_BEETLE_BASE_STOMP_DAMAGE = 13
+SHRINKER_BEETLE_DEADLY_STOMP_DAMAGE = 14
+SHRINKER_BEETLE_SHRINK_AMOUNT = -1
+
+
 # ---- ShrinkerBeetle (HP 38-40) ----
 # Cycle: SHRINKER_MOVE → CHOMP_MOVE → STOMP_MOVE → CHOMP_MOVE → STOMP_MOVE...
 
-def create_shrinker_beetle(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = rng.next_int(38, 40)
+def create_shrinker_beetle(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    min_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        SHRINKER_BEETLE_TOUGH_MIN_HP,
+        SHRINKER_BEETLE_BASE_MIN_HP,
+    )
+    max_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        SHRINKER_BEETLE_TOUGH_MAX_HP,
+        SHRINKER_BEETLE_BASE_MAX_HP,
+    )
+    hp = rng.next_int(min_hp, max_hp)
     creature = Creature(max_hp=hp, monster_id="SHRINKER_BEETLE")
-    shrink_amount = -1
-    chomp_dmg = 7
-    stomp_dmg = 13
 
     def shrink(combat: CombatState) -> None:
-        apply_power_to_living_player_targets(combat, PowerId.SHRINK, shrink_amount, applier=creature)
+        apply_power_to_living_player_targets(
+            combat,
+            PowerId.SHRINK,
+            SHRINKER_BEETLE_SHRINK_AMOUNT,
+            applier=creature,
+        )
 
     def chomp(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, chomp_dmg)
+        chomp_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            SHRINKER_BEETLE_DEADLY_CHOMP_DAMAGE,
+            SHRINKER_BEETLE_BASE_CHOMP_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, chomp_damage)
 
     def stomp(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, stomp_dmg)
+        stomp_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            SHRINKER_BEETLE_DEADLY_STOMP_DAMAGE,
+            SHRINKER_BEETLE_BASE_STOMP_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, stomp_damage)
+
+    chomp_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        SHRINKER_BEETLE_DEADLY_CHOMP_DAMAGE,
+        SHRINKER_BEETLE_BASE_CHOMP_DAMAGE,
+    )
+    stomp_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        SHRINKER_BEETLE_DEADLY_STOMP_DAMAGE,
+        SHRINKER_BEETLE_BASE_STOMP_DAMAGE,
+    )
 
     states: dict[str, MonsterState] = {
         "SHRINKER_MOVE": MoveState(
@@ -75,8 +136,18 @@ def create_shrinker_beetle(rng: Rng) -> tuple[Creature, MonsterAI]:
             [strong_debuff_intent()],
             follow_up_id="CHOMP_MOVE",
         ),
-        "CHOMP_MOVE": MoveState("CHOMP_MOVE", chomp, [attack_intent(chomp_dmg)], follow_up_id="STOMP_MOVE"),
-        "STOMP_MOVE": MoveState("STOMP_MOVE", stomp, [attack_intent(stomp_dmg)], follow_up_id="CHOMP_MOVE"),
+        "CHOMP_MOVE": MoveState(
+            "CHOMP_MOVE",
+            chomp,
+            [attack_intent(chomp_intent_damage)],
+            follow_up_id="STOMP_MOVE",
+        ),
+        "STOMP_MOVE": MoveState(
+            "STOMP_MOVE",
+            stomp,
+            [attack_intent(stomp_intent_damage)],
+            follow_up_id="CHOMP_MOVE",
+        ),
     }
     return creature, MonsterAI(states, "SHRINKER_MOVE")
 
@@ -84,61 +155,175 @@ def create_shrinker_beetle(rng: Rng) -> tuple[Creature, MonsterAI]:
 # ---- FuzzyWurmCrawler (HP 55-57) ----
 # Cycle: ACID_GOOP → INHALE → ACID_GOOP → ACID_GOOP → INHALE...
 
-def create_fuzzy_wurm_crawler(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = rng.next_int(55, 57)
+FUZZY_WURM_CRAWLER_BASE_MIN_HP = 55
+FUZZY_WURM_CRAWLER_BASE_MAX_HP = 57
+FUZZY_WURM_CRAWLER_TOUGH_MIN_HP = 58
+FUZZY_WURM_CRAWLER_TOUGH_MAX_HP = 59
+FUZZY_WURM_CRAWLER_BASE_ACID_GOOP_DAMAGE = 4
+FUZZY_WURM_CRAWLER_DEADLY_ACID_GOOP_DAMAGE = 6
+FUZZY_WURM_CRAWLER_INHALE_STRENGTH = 7
+FUZZY_WURM_CRAWLER_FIRST_ACID_GOOP_MOVE = "FIRST_ACID_GOOP"
+FUZZY_WURM_CRAWLER_ACID_GOOP_MOVE = "ACID_GOOP"
+FUZZY_WURM_CRAWLER_INHALE_MOVE = "INHALE"
+
+
+def create_fuzzy_wurm_crawler(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    min_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        FUZZY_WURM_CRAWLER_TOUGH_MIN_HP,
+        FUZZY_WURM_CRAWLER_BASE_MIN_HP,
+    )
+    max_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        FUZZY_WURM_CRAWLER_TOUGH_MAX_HP,
+        FUZZY_WURM_CRAWLER_BASE_MAX_HP,
+    )
+    hp = rng.next_int(min_hp, max_hp)
     creature = Creature(max_hp=hp, monster_id="FUZZY_WURM_CRAWLER")
 
     def acid_goop(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, 4)
+        acid_goop_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            FUZZY_WURM_CRAWLER_DEADLY_ACID_GOOP_DAMAGE,
+            FUZZY_WURM_CRAWLER_BASE_ACID_GOOP_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, acid_goop_damage)
 
     def inhale(combat: CombatState) -> None:
-        creature.apply_power(PowerId.STRENGTH, 7)
+        creature.apply_power(PowerId.STRENGTH, FUZZY_WURM_CRAWLER_INHALE_STRENGTH)
+
+    acid_goop_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        FUZZY_WURM_CRAWLER_DEADLY_ACID_GOOP_DAMAGE,
+        FUZZY_WURM_CRAWLER_BASE_ACID_GOOP_DAMAGE,
+    )
 
     states: dict[str, MonsterState] = {
-        "FIRST_ACID_GOOP": MoveState("FIRST_ACID_GOOP", acid_goop, [attack_intent(4)], follow_up_id="INHALE"),
-        "INHALE": MoveState("INHALE", inhale, [buff_intent()], follow_up_id="ACID_GOOP"),
-        "ACID_GOOP": MoveState("ACID_GOOP", acid_goop, [attack_intent(4)], follow_up_id="FIRST_ACID_GOOP"),
+        FUZZY_WURM_CRAWLER_FIRST_ACID_GOOP_MOVE: MoveState(
+            FUZZY_WURM_CRAWLER_FIRST_ACID_GOOP_MOVE,
+            acid_goop,
+            [attack_intent(acid_goop_intent_damage)],
+            follow_up_id=FUZZY_WURM_CRAWLER_INHALE_MOVE,
+        ),
+        FUZZY_WURM_CRAWLER_INHALE_MOVE: MoveState(
+            FUZZY_WURM_CRAWLER_INHALE_MOVE,
+            inhale,
+            [buff_intent()],
+            follow_up_id=FUZZY_WURM_CRAWLER_ACID_GOOP_MOVE,
+        ),
+        FUZZY_WURM_CRAWLER_ACID_GOOP_MOVE: MoveState(
+            FUZZY_WURM_CRAWLER_ACID_GOOP_MOVE,
+            acid_goop,
+            [attack_intent(acid_goop_intent_damage)],
+            follow_up_id=FUZZY_WURM_CRAWLER_FIRST_ACID_GOOP_MOVE,
+        ),
     }
-    return creature, MonsterAI(states, "FIRST_ACID_GOOP")
+    return creature, MonsterAI(states, FUZZY_WURM_CRAWLER_FIRST_ACID_GOOP_MOVE)
 
 
 # ---- Nibbit (HP 42-46) ----
 # Conditional start based on IsAlone/IsFront, then fixed rotation:
 # BUTT_MOVE(12) → SLICE_MOVE(6+5blk) → HISS_MOVE(Str+2) → BUTT_MOVE...
 
-def create_nibbit(rng: Rng, is_alone: bool = True, is_front: bool = False) -> tuple[Creature, MonsterAI]:
-    hp = rng.next_int(42, 46)
+NIBBIT_BASE_MIN_HP = 42
+NIBBIT_BASE_MAX_HP = 46
+NIBBIT_TOUGH_MIN_HP = 44
+NIBBIT_TOUGH_MAX_HP = 48
+NIBBIT_BASE_BUTT_DAMAGE = 12
+NIBBIT_DEADLY_BUTT_DAMAGE = 13
+NIBBIT_SLICE_DAMAGE = 6
+NIBBIT_SLICE_BLOCK = 5
+NIBBIT_HISS_STRENGTH = 2
+NIBBIT_BUTT_MOVE = "BUTT_MOVE"
+NIBBIT_SLICE_MOVE = "SLICE_MOVE"
+NIBBIT_HISS_MOVE = "HISS_MOVE"
+NIBBIT_INITIAL_MOVE = "INITIAL"
+
+
+def create_nibbit(
+    rng: Rng,
+    is_alone: bool = True,
+    is_front: bool = False,
+    ascension_level: int = 0,
+) -> tuple[Creature, MonsterAI]:
+    min_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        NIBBIT_TOUGH_MIN_HP,
+        NIBBIT_BASE_MIN_HP,
+    )
+    max_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        NIBBIT_TOUGH_MAX_HP,
+        NIBBIT_BASE_MAX_HP,
+    )
+    hp = rng.next_int(min_hp, max_hp)
     creature = Creature(max_hp=hp, monster_id="NIBBIT")
 
     def butt(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, 12)
+        butt_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            NIBBIT_DEADLY_BUTT_DAMAGE,
+            NIBBIT_BASE_BUTT_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, butt_damage)
 
     def slice_move(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, 6)
-        _gain_block(creature, 5, combat)
+        _deal_damage_to_player(combat, creature, NIBBIT_SLICE_DAMAGE)
+        _gain_block(creature, NIBBIT_SLICE_BLOCK, combat)
 
     def hiss(combat: CombatState) -> None:
-        creature.apply_power(PowerId.STRENGTH, 2)
+        creature.apply_power(PowerId.STRENGTH, NIBBIT_HISS_STRENGTH)
+
+    butt_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        NIBBIT_DEADLY_BUTT_DAMAGE,
+        NIBBIT_BASE_BUTT_DAMAGE,
+    )
 
     states: dict[str, MonsterState] = {
-        "BUTT_MOVE": MoveState("BUTT_MOVE", butt, [attack_intent(12)], follow_up_id="SLICE_MOVE"),
-        "SLICE_MOVE": MoveState("SLICE_MOVE", slice_move, [attack_intent(6)], follow_up_id="HISS_MOVE"),
-        "HISS_MOVE": MoveState("HISS_MOVE", hiss, [buff_intent()], follow_up_id="BUTT_MOVE"),
+        NIBBIT_BUTT_MOVE: MoveState(
+            NIBBIT_BUTT_MOVE,
+            butt,
+            [attack_intent(butt_intent_damage)],
+            follow_up_id=NIBBIT_SLICE_MOVE,
+        ),
+        NIBBIT_SLICE_MOVE: MoveState(
+            NIBBIT_SLICE_MOVE,
+            slice_move,
+            # C# Nibbit.cs:72: SLICE_MOVE = SingleAttackIntent + DefendIntent
+            # (effect both attacks and gains block, Nibbit.cs:107-113).
+            [attack_intent(NIBBIT_SLICE_DAMAGE), defend_intent()],
+            follow_up_id=NIBBIT_HISS_MOVE,
+        ),
+        NIBBIT_HISS_MOVE: MoveState(
+            NIBBIT_HISS_MOVE,
+            hiss,
+            [buff_intent()],
+            follow_up_id=NIBBIT_BUTT_MOVE,
+        ),
     }
 
     # Determine starting state
     if is_alone:
-        initial = "BUTT_MOVE"
+        initial = NIBBIT_BUTT_MOVE
     elif is_front:
-        initial = "SLICE_MOVE"
+        initial = NIBBIT_SLICE_MOVE
     else:
-        initial = "HISS_MOVE"
+        initial = NIBBIT_HISS_MOVE
 
-    cond = ConditionalBranchState("INITIAL")
-    cond.add_branch(lambda: is_alone, "BUTT_MOVE")
-    cond.add_branch(lambda: is_front, "SLICE_MOVE")
-    cond.add_branch(lambda: True, "HISS_MOVE")
-    states["INITIAL"] = cond
+    cond = ConditionalBranchState(NIBBIT_INITIAL_MOVE)
+    cond.add_branch(lambda: is_alone, NIBBIT_BUTT_MOVE)
+    cond.add_branch(lambda: is_front, NIBBIT_SLICE_MOVE)
+    cond.add_branch(lambda: True, NIBBIT_HISS_MOVE)
+    states[NIBBIT_INITIAL_MOVE] = cond
 
     return creature, MonsterAI(states, initial, rng)
 
@@ -146,97 +331,268 @@ def create_nibbit(rng: Rng, is_alone: bool = True, is_front: bool = False) -> tu
 # ---- LeafSlimeS (HP 11-15) ----
 # Random: BUTT_MOVE(3) or GOOP_MOVE(add Slimed), CannotRepeat
 
-def create_leaf_slime_s(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = rng.next_int(11, 15)
+LEAF_SLIME_S_BASE_MIN_HP = 11
+LEAF_SLIME_S_BASE_MAX_HP = 15
+LEAF_SLIME_S_TOUGH_MIN_HP = 12
+LEAF_SLIME_S_TOUGH_MAX_HP = 16
+LEAF_SLIME_S_BASE_TACKLE_DAMAGE = 3
+LEAF_SLIME_S_DEADLY_TACKLE_DAMAGE = 4
+LEAF_SLIME_S_GOOP_AMOUNT = 1
+LEAF_SLIME_S_RANDOM_MOVE = "RANDOM"
+LEAF_SLIME_S_BUTT_MOVE = "BUTT_MOVE"
+LEAF_SLIME_S_GOOP_MOVE = "GOOP_MOVE"
+
+
+def create_leaf_slime_s(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    min_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        LEAF_SLIME_S_TOUGH_MIN_HP,
+        LEAF_SLIME_S_BASE_MIN_HP,
+    )
+    max_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        LEAF_SLIME_S_TOUGH_MAX_HP,
+        LEAF_SLIME_S_BASE_MAX_HP,
+    )
+    hp = rng.next_int(min_hp, max_hp)
     creature = Creature(max_hp=hp, monster_id="LEAF_SLIME_S")
-    goop_amount = 1
 
     def butt(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, 3)
+        tackle_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            LEAF_SLIME_S_DEADLY_TACKLE_DAMAGE,
+            LEAF_SLIME_S_BASE_TACKLE_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, tackle_damage)
 
     def goop(combat: CombatState) -> None:
-        add_generated_cards_to_living_player_discards(combat, make_slimed, goop_amount)
+        add_generated_cards_to_living_player_discards(combat, make_slimed, LEAF_SLIME_S_GOOP_AMOUNT)
 
-    rand = RandomBranchState("RANDOM")
-    rand.add_branch("BUTT_MOVE", MoveRepeatType.CANNOT_REPEAT)
-    rand.add_branch("GOOP_MOVE", MoveRepeatType.CANNOT_REPEAT)
+    tackle_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        LEAF_SLIME_S_DEADLY_TACKLE_DAMAGE,
+        LEAF_SLIME_S_BASE_TACKLE_DAMAGE,
+    )
+
+    rand = RandomBranchState(LEAF_SLIME_S_RANDOM_MOVE)
+    rand.add_branch(LEAF_SLIME_S_BUTT_MOVE, MoveRepeatType.CANNOT_REPEAT)
+    rand.add_branch(LEAF_SLIME_S_GOOP_MOVE, MoveRepeatType.CANNOT_REPEAT)
 
     states: dict[str, MonsterState] = {
-        "RANDOM": rand,
-        "BUTT_MOVE": MoveState("BUTT_MOVE", butt, [attack_intent(3)], follow_up_id="RANDOM"),
-        "GOOP_MOVE": MoveState("GOOP_MOVE", goop, [status_intent()], follow_up_id="RANDOM"),
+        LEAF_SLIME_S_RANDOM_MOVE: rand,
+        LEAF_SLIME_S_BUTT_MOVE: MoveState(
+            LEAF_SLIME_S_BUTT_MOVE,
+            butt,
+            [attack_intent(tackle_intent_damage)],
+            follow_up_id=LEAF_SLIME_S_RANDOM_MOVE,
+        ),
+        LEAF_SLIME_S_GOOP_MOVE: MoveState(
+            LEAF_SLIME_S_GOOP_MOVE,
+            goop,
+            [status_intent()],
+            follow_up_id=LEAF_SLIME_S_RANDOM_MOVE,
+        ),
     }
-    return creature, MonsterAI(states, "RANDOM", rng)
+    return creature, MonsterAI(states, LEAF_SLIME_S_RANDOM_MOVE, rng)
 
 
 # ---- TwigSlimeS (HP 7-11) ----
 # BUTT_MOVE(4) → BUTT_MOVE(4) (self loop)
 
-def create_twig_slime_s(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = rng.next_int(7, 11)
+TWIG_SLIME_S_BASE_MIN_HP = 7
+TWIG_SLIME_S_BASE_MAX_HP = 11
+TWIG_SLIME_S_TOUGH_MIN_HP = 8
+TWIG_SLIME_S_TOUGH_MAX_HP = 12
+TWIG_SLIME_S_BASE_TACKLE_DAMAGE = 4
+TWIG_SLIME_S_DEADLY_TACKLE_DAMAGE = 5
+TWIG_SLIME_S_BUTT_MOVE = "BUTT_MOVE"
+
+
+def create_twig_slime_s(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    min_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        TWIG_SLIME_S_TOUGH_MIN_HP,
+        TWIG_SLIME_S_BASE_MIN_HP,
+    )
+    max_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        TWIG_SLIME_S_TOUGH_MAX_HP,
+        TWIG_SLIME_S_BASE_MAX_HP,
+    )
+    hp = rng.next_int(min_hp, max_hp)
     creature = Creature(max_hp=hp, monster_id="TWIG_SLIME_S")
 
     def butt(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, 4)
+        tackle_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            TWIG_SLIME_S_DEADLY_TACKLE_DAMAGE,
+            TWIG_SLIME_S_BASE_TACKLE_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, tackle_damage)
+
+    tackle_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        TWIG_SLIME_S_DEADLY_TACKLE_DAMAGE,
+        TWIG_SLIME_S_BASE_TACKLE_DAMAGE,
+    )
 
     states: dict[str, MonsterState] = {
-        "BUTT_MOVE": MoveState("BUTT_MOVE", butt, [attack_intent(4)], follow_up_id="BUTT_MOVE"),
+        TWIG_SLIME_S_BUTT_MOVE: MoveState(
+            TWIG_SLIME_S_BUTT_MOVE,
+            butt,
+            [attack_intent(tackle_intent_damage)],
+            follow_up_id=TWIG_SLIME_S_BUTT_MOVE,
+        ),
     }
-    return creature, MonsterAI(states, "BUTT_MOVE")
+    return creature, MonsterAI(states, TWIG_SLIME_S_BUTT_MOVE)
 
 
 # ---- LeafSlimeM (HP 32-35) ----
 # Strict alternation: STICKY_SHOT(add 2 Slimed) → CLUMP_SHOT(8) → STICKY_SHOT...
 
-def create_leaf_slime_m(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = rng.next_int(32, 35)
+LEAF_SLIME_M_BASE_MIN_HP = 32
+LEAF_SLIME_M_BASE_MAX_HP = 35
+LEAF_SLIME_M_TOUGH_MIN_HP = 33
+LEAF_SLIME_M_TOUGH_MAX_HP = 36
+LEAF_SLIME_M_BASE_CLUMP_DAMAGE = 8
+LEAF_SLIME_M_DEADLY_CLUMP_DAMAGE = 9
+LEAF_SLIME_M_STICKY_AMOUNT = 2
+LEAF_SLIME_M_STICKY_SHOT_MOVE = "STICKY_SHOT"
+LEAF_SLIME_M_CLUMP_SHOT_MOVE = "CLUMP_SHOT"
+
+
+def create_leaf_slime_m(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    min_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        LEAF_SLIME_M_TOUGH_MIN_HP,
+        LEAF_SLIME_M_BASE_MIN_HP,
+    )
+    max_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        LEAF_SLIME_M_TOUGH_MAX_HP,
+        LEAF_SLIME_M_BASE_MAX_HP,
+    )
+    hp = rng.next_int(min_hp, max_hp)
     creature = Creature(max_hp=hp, monster_id="LEAF_SLIME_M")
-    sticky_amount = 2
 
     def sticky_shot(combat: CombatState) -> None:
-        add_generated_cards_to_living_player_discards(combat, make_slimed, sticky_amount)
+        add_generated_cards_to_living_player_discards(combat, make_slimed, LEAF_SLIME_M_STICKY_AMOUNT)
 
     def clump_shot(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, 8)
+        clump_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            LEAF_SLIME_M_DEADLY_CLUMP_DAMAGE,
+            LEAF_SLIME_M_BASE_CLUMP_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, clump_damage)
+
+    clump_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        LEAF_SLIME_M_DEADLY_CLUMP_DAMAGE,
+        LEAF_SLIME_M_BASE_CLUMP_DAMAGE,
+    )
 
     states: dict[str, MonsterState] = {
-        "STICKY_SHOT": MoveState("STICKY_SHOT", sticky_shot, [status_intent()], follow_up_id="CLUMP_SHOT"),
-        "CLUMP_SHOT": MoveState("CLUMP_SHOT", clump_shot, [attack_intent(8)], follow_up_id="STICKY_SHOT"),
+        LEAF_SLIME_M_STICKY_SHOT_MOVE: MoveState(
+            LEAF_SLIME_M_STICKY_SHOT_MOVE,
+            sticky_shot,
+            [status_intent()],
+            follow_up_id=LEAF_SLIME_M_CLUMP_SHOT_MOVE,
+        ),
+        LEAF_SLIME_M_CLUMP_SHOT_MOVE: MoveState(
+            LEAF_SLIME_M_CLUMP_SHOT_MOVE,
+            clump_shot,
+            [attack_intent(clump_intent_damage)],
+            follow_up_id=LEAF_SLIME_M_STICKY_SHOT_MOVE,
+        ),
     }
-    return creature, MonsterAI(states, "STICKY_SHOT")
+    return creature, MonsterAI(states, LEAF_SLIME_M_STICKY_SHOT_MOVE)
 
 
 # ---- TwigSlimeM (HP 26-28) ----
 # STICKY_SHOT_MOVE → Random(CLUMP_SHOT_MOVE[max 2 consec] | STICKY_SHOT_MOVE[CannotRepeat])
 
-def create_twig_slime_m(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = rng.next_int(26, 28)
+TWIG_SLIME_M_BASE_MIN_HP = 26
+TWIG_SLIME_M_BASE_MAX_HP = 28
+TWIG_SLIME_M_TOUGH_MIN_HP = 27
+TWIG_SLIME_M_TOUGH_MAX_HP = 29
+TWIG_SLIME_M_BASE_CLUMP_DAMAGE = 11
+TWIG_SLIME_M_DEADLY_CLUMP_DAMAGE = 12
+TWIG_SLIME_M_STICKY_AMOUNT = 1
+TWIG_SLIME_M_RANDOM_MOVE = "RANDOM"
+TWIG_SLIME_M_STICKY_SHOT_MOVE = "STICKY_SHOT_MOVE"
+TWIG_SLIME_M_CLUMP_SHOT_MOVE = "CLUMP_SHOT_MOVE"
+TWIG_SLIME_M_MAX_CONSECUTIVE_CLUMP_SHOTS = 2
+
+
+def create_twig_slime_m(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    min_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        TWIG_SLIME_M_TOUGH_MIN_HP,
+        TWIG_SLIME_M_BASE_MIN_HP,
+    )
+    max_hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        TWIG_SLIME_M_TOUGH_MAX_HP,
+        TWIG_SLIME_M_BASE_MAX_HP,
+    )
+    hp = rng.next_int(min_hp, max_hp)
     creature = Creature(max_hp=hp, monster_id="TWIG_SLIME_M")
-    sticky_amount = 1
 
     def sticky_shot(combat: CombatState) -> None:
-        add_generated_cards_to_living_player_discards(combat, make_slimed, sticky_amount)
+        add_generated_cards_to_living_player_discards(combat, make_slimed, TWIG_SLIME_M_STICKY_AMOUNT)
 
     def clump_shot(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, 11)
+        clump_damage = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            TWIG_SLIME_M_DEADLY_CLUMP_DAMAGE,
+            TWIG_SLIME_M_BASE_CLUMP_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, clump_damage)
 
-    rand = RandomBranchState("RANDOM")
-    rand.add_branch("CLUMP_SHOT_MOVE", MoveRepeatType.CAN_REPEAT_X_TIMES, max_times=2)
-    rand.add_branch("STICKY_SHOT_MOVE", MoveRepeatType.CANNOT_REPEAT)
+    clump_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        TWIG_SLIME_M_DEADLY_CLUMP_DAMAGE,
+        TWIG_SLIME_M_BASE_CLUMP_DAMAGE,
+    )
+
+    rand = RandomBranchState(TWIG_SLIME_M_RANDOM_MOVE)
+    rand.add_branch(
+        TWIG_SLIME_M_CLUMP_SHOT_MOVE,
+        MoveRepeatType.CAN_REPEAT_X_TIMES,
+        max_times=TWIG_SLIME_M_MAX_CONSECUTIVE_CLUMP_SHOTS,
+    )
+    rand.add_branch(TWIG_SLIME_M_STICKY_SHOT_MOVE, MoveRepeatType.CANNOT_REPEAT)
 
     states: dict[str, MonsterState] = {
-        "RANDOM": rand,
-        "STICKY_SHOT_MOVE": MoveState(
-            "STICKY_SHOT_MOVE",
+        TWIG_SLIME_M_RANDOM_MOVE: rand,
+        TWIG_SLIME_M_STICKY_SHOT_MOVE: MoveState(
+            TWIG_SLIME_M_STICKY_SHOT_MOVE,
             sticky_shot,
             [status_intent()],
-            follow_up_id="RANDOM",
+            follow_up_id=TWIG_SLIME_M_RANDOM_MOVE,
         ),
-        "CLUMP_SHOT_MOVE": MoveState(
-            "CLUMP_SHOT_MOVE",
+        TWIG_SLIME_M_CLUMP_SHOT_MOVE: MoveState(
+            TWIG_SLIME_M_CLUMP_SHOT_MOVE,
             clump_shot,
-            [attack_intent(11)],
-            follow_up_id="RANDOM",
+            [attack_intent(clump_intent_damage)],
+            follow_up_id=TWIG_SLIME_M_RANDOM_MOVE,
         ),
     }
-    return creature, MonsterAI(states, "STICKY_SHOT_MOVE")
+    return creature, MonsterAI(states, TWIG_SLIME_M_STICKY_SHOT_MOVE)

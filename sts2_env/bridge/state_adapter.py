@@ -6,13 +6,20 @@ ensures the trained model receives inputs in the exact same encoding
 it was trained on.
 
 The observation format is defined in gym_env/observation.py:
-  - Player state: hp/max_hp, block/50, energy/10, max_energy/10 (4)
+  - Player state: hp/max_hp, block/50, energy/10, max_energy/10, stars/5 (5)
   - Player powers: str, dex, vuln, weak, frail, artifact (6)
   - Hand cards: card_id_norm, cost, damage, block, is_attack (10 * 5 = 50)
   - Pile sizes: draw, discard, exhaust, reserved, reserved, reserved (6)
-  - Enemies: alive, hp%, block, intent_onehot(5), intent_dmg,
-             intent_hits, vuln, weak, str (5 * 13 = 65)
-  Total: 131 dimensions
+  - Enemies (27 features per enemy, 5 * 27 = 135):
+      alive, hp%, block,
+      intent slot 0: onehot(5) + intent_dmg + intent_hits (7),
+      vuln, weak, str (3),
+      intent slots 1-2: onehot(5) + dmg + hits each (2 * 7)
+    The C# bridge serializer only exposes the enemy's primary intent
+    (`intent`/`intent_damage`/`intent_hits`), so this adapter fills intent
+    slot 0 and leaves overflow slots 1-2 zeroed; the offsets it writes are
+    identical to those used by gym_env/observation.py.
+  Total: 5 + 6 + 50 + 6 + 135 = 202 dimensions
 """
 
 from __future__ import annotations
@@ -30,7 +37,7 @@ from sts2_env.core.constants import (
     POTION_ACTION_START,
     POTION_TARGET_OPTIONS,
 )
-from sts2_env.core.enums import CardId
+from sts2_env.core.enums import CardId, PotionUsageType
 from sts2_env.gym_env.observation import (
     CARD_FEATURES,
     ENEMY_FEATURES,
@@ -106,7 +113,7 @@ class StateAdapter:
                    Must contain 'combat_state' with player, hand, enemies.
 
         Returns:
-            Float32 numpy array of shape (OBS_SIZE,) = (131,).
+            Float32 numpy array of shape (OBS_SIZE,) = (217,).
             Returns zeros if not in combat.
         """
         obs = np.zeros(OBS_SIZE, dtype=np.float32)
@@ -178,7 +185,7 @@ class StateAdapter:
         obs[idx + 5] = 0.0
         idx += PILE_FEATURES
 
-        # --- Enemies (5 * 13 = 65) ---
+        # --- Enemies (5 * 27 = 135) ---
         enemies = combat.get("enemies", [])
         for i in range(MAX_ENEMIES):
             if i < len(enemies):
@@ -190,7 +197,9 @@ class StateAdapter:
                 obs[idx + 1] = enemy.get("hp", 0) / enemy_max_hp
                 obs[idx + 2] = enemy.get("block", 0) / 50.0
 
-                # Intent encoding (one-hot + damage + hits)
+                # Intent encoding: primary intent fills slot 0
+                # (one-hot + damage + hits); the bridge JSON exposes only
+                # one intent per enemy, so overflow slots 1-2 stay zero.
                 if is_alive:
                     intent_str = enemy.get("intent", "UNKNOWN")
                     intent_idx = _INTENT_STR_TO_IDX.get(intent_str, -1)
@@ -263,8 +272,15 @@ class StateAdapter:
             card = hand[i]
             cost = card.get("cost", 0)
 
-            # Check if card is playable (enough energy, cost >= 0)
-            if cost < 0:
+            # The game reports per-card playability authoritative — trust it.
+            # (Unplayable curses/status share cost=-1 with X-cost cards; the
+            # old cost-only heuristic marked unplayable cards playable, which
+            # live-trace replay caught: the agent then "played" INFECTION.)
+            playable = card.get("playable")
+            if playable is not None:
+                if not playable:
+                    continue
+            elif cost < 0:
                 # X-cost cards (cost = -1) are always playable if energy > 0
                 if energy <= 0:
                     continue
@@ -287,7 +303,7 @@ class StateAdapter:
                 if not potion or not potion.get("can_use", True):
                     continue
                 usage = str(potion.get("usage", "")).upper()
-                if usage == "AUTOMATIC":
+                if usage == PotionUsageType.AUTOMATIC.name:
                     continue
                 slot = int(potion.get("slot", list_index))
                 if slot < 0 or slot >= MAX_POTION_SLOTS:

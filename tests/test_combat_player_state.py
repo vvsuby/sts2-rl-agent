@@ -6,6 +6,7 @@ from sts2_env.cards.defect import make_charge_battery
 from sts2_env.cards.silent import make_backflip
 from sts2_env.cards.regent import make_gather_light
 from sts2_env.cards.ironclad_basic import make_strike_ironclad
+from sts2_env.characters.all import SILENT
 from sts2_env.core.combat import CombatState
 from sts2_env.core.creature import Creature
 from sts2_env.core.enums import CombatSide, PowerId
@@ -13,6 +14,21 @@ from sts2_env.core.rng import Rng
 from sts2_env.monsters.act1_weak import create_shrinker_beetle
 from sts2_env.potions.base import create_potion
 from sts2_env.run.run_state import PlayerState
+
+
+SILENT_STARTER_RELIC_INFERENCE_SEED = 7
+
+
+def test_combat_infers_character_from_starter_relic_enum():
+    combat = CombatState(
+        player_hp=SILENT.starting_hp,
+        player_max_hp=SILENT.starting_hp,
+        deck=create_ironclad_starter_deck(),
+        rng_seed=SILENT_STARTER_RELIC_INFERENCE_SEED,
+        relics=[SILENT.starting_relic],
+    )
+
+    assert combat.character_id == SILENT.character_id
 
 
 def test_add_ally_player_state_creates_full_combat_player_state():
@@ -92,7 +108,8 @@ def test_ally_card_play_uses_acting_owner_for_player_and_resources():
     ally_combat_state.energy = 1
 
     assert combat.play_card_from_creature(ally, 0)
-    assert ally.block == 7
+    # C# GatherLight.cs:17: BlockVar(8).
+    assert ally.block == 8
     assert ally.stars == 1
     assert ally_combat_state.stars == 1
     assert combat.primary_player.stars == 0
@@ -176,6 +193,7 @@ def test_ally_defect_charge_battery_applies_energy_next_turn_to_ally():
     ally_combat_state.energy = 1
 
     assert combat.play_card_from_creature(ally, 0)
+    # ChargeBattery.cs CanonicalVars: BlockVar(7m, ValueProp.Move), EnergyVar(1).
     assert ally.block == 7
     assert ally.has_power(PowerId.ENERGY_NEXT_TURN)
     assert not combat.primary_player.has_power(PowerId.ENERGY_NEXT_TURN)

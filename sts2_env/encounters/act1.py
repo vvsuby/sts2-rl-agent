@@ -5,6 +5,11 @@ from __future__ import annotations
 from typing import Callable, TYPE_CHECKING
 
 from sts2_env.core.rng import Rng
+from sts2_env.encounters.room_set import (
+    ROOM_TYPE_BOSS,
+    ROOM_TYPE_ELITE,
+    EncounterSpec,
+)
 
 if TYPE_CHECKING:
     from sts2_env.core.combat import CombatState
@@ -47,17 +52,17 @@ EncounterSetup = Callable[..., None]
 # ---- Weak Encounters ----
 
 def setup_shrinker_beetle_weak(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_shrinker_beetle(rng)
+    creature, ai = create_shrinker_beetle(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_fuzzy_wurm_crawler_weak(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_fuzzy_wurm_crawler(rng)
+    creature, ai = create_fuzzy_wurm_crawler(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_nibbits_weak(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_nibbit(rng, is_alone=True)
+    creature, ai = create_nibbit(rng, is_alone=True, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
@@ -66,10 +71,10 @@ def setup_slimes_weak(combat: CombatState, rng: Rng) -> None:
     medium_creators = [create_leaf_slime_m, create_twig_slime_m]
     chosen_small = rng.sample(small_creators, 2)
     for creator in chosen_small:
-        creature, ai = creator(rng)
+        creature, ai = creator(rng, ascension_level=combat.ascension_level)
         combat.add_enemy(creature, ai)
     creator = rng.choice(medium_creators)
-    creature, ai = creator(rng)
+    creature, ai = creator(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
@@ -84,49 +89,49 @@ WEAK_ENCOUNTERS: list[EncounterSetup] = [
 # ---- Normal Encounters ----
 
 def setup_cubex_construct_normal(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_cubex_construct(rng)
+    creature, ai = create_cubex_construct(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
     apply_cubex_construct_room_setup(creature, combat)
 
 
 def setup_flyconid_normal(combat: CombatState, rng: Rng) -> None:
     slime_creator = rng.choice([create_leaf_slime_m, create_twig_slime_m])
-    slime, slime_ai = slime_creator(rng)
+    slime, slime_ai = slime_creator(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(slime, slime_ai)
-    creature, ai = create_flyconid(rng)
+    creature, ai = create_flyconid(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_fogmog_normal(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_fogmog(rng)
+    creature, ai = create_fogmog(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_inklets_normal(combat: CombatState, rng: Rng) -> None:
-    first, first_ai = create_inklet(rng)
+    first, first_ai = create_inklet(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(first, first_ai)
-    middle, middle_ai = create_inklet(rng, middle_inklet=True)
+    middle, middle_ai = create_inklet(rng, middle_inklet=True, ascension_level=combat.ascension_level)
     combat.add_enemy(middle, middle_ai)
-    last, last_ai = create_inklet(rng)
+    last, last_ai = create_inklet(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(last, last_ai)
 
 
 def setup_mawler_normal(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_mawler(rng)
+    creature, ai = create_mawler(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_nibbits_normal(combat: CombatState, rng: Rng) -> None:
-    c1, a1 = create_nibbit(rng, is_alone=False, is_front=True)
+    c1, a1 = create_nibbit(rng, is_alone=False, is_front=True, ascension_level=combat.ascension_level)
     combat.add_enemy(c1, a1)
-    c2, a2 = create_nibbit(rng, is_alone=False, is_front=False)
+    c2, a2 = create_nibbit(rng, is_alone=False, is_front=False, ascension_level=combat.ascension_level)
     combat.add_enemy(c2, a2)
 
 
 def setup_overgrowth_crawlers(combat: CombatState, rng: Rng) -> None:
-    shrinker, shrinker_ai = create_shrinker_beetle(rng)
+    shrinker, shrinker_ai = create_shrinker_beetle(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(shrinker, shrinker_ai)
-    crawler, crawler_ai = create_fuzzy_wurm_crawler(rng)
+    crawler, crawler_ai = create_fuzzy_wurm_crawler(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(crawler, crawler_ai)
 
 
@@ -140,7 +145,7 @@ def setup_ruby_raiders_normal(combat: CombatState, rng: Rng) -> None:
     ]
     chosen = rng.sample(raider_creators, 3)
     for creator in chosen:
-        creature, ai = creator(rng)
+        creature, ai = creator(rng, ascension_level=combat.ascension_level)
         combat.add_enemy(creature, ai)
 
 
@@ -157,7 +162,7 @@ def setup_slimes_normal(combat: CombatState, rng: Rng) -> None:
         second_small_creator,
     ]
     for creator in slime_creators:
-        creature, ai = creator(rng)
+        creature, ai = creator(rng, ascension_level=combat.ascension_level)
         combat.add_enemy(creature, ai)
 
 
@@ -178,22 +183,25 @@ def setup_slithering_strangler_normal(combat: CombatState, rng: Rng) -> None:
         ]
 
     for creator in secondary_creators:
-        creature, ai = creator(rng)
+        if creator is create_snapping_jaxfruit:
+            creature, ai = creator(rng, ascension_level=combat.ascension_level)
+        else:
+            creature, ai = creator(rng, ascension_level=combat.ascension_level)
         combat.add_enemy(creature, ai)
 
-    strangler, strangler_ai = create_slithering_strangler(rng)
+    strangler, strangler_ai = create_slithering_strangler(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(strangler, strangler_ai)
 
 
 def setup_snapping_jaxfruit_normal(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_snapping_jaxfruit(rng)
+    creature, ai = create_snapping_jaxfruit(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
-    flyconid, flyconid_ai = create_flyconid(rng)
+    flyconid, flyconid_ai = create_flyconid(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(flyconid, flyconid_ai)
 
 
 def setup_vine_shambler_normal(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_vine_shambler(rng)
+    creature, ai = create_vine_shambler(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
@@ -216,17 +224,17 @@ NORMAL_ENCOUNTERS: list[EncounterSetup] = [
 # ---- Elite Encounters ----
 
 def setup_bygone_effigy_elite(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_bygone_effigy(rng)
+    creature, ai = create_bygone_effigy(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_byrdonis_elite(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_byrdonis(rng)
+    creature, ai = create_byrdonis(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_phrog_parasite_elite(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_phrog_parasite(rng)
+    creature, ai = create_phrog_parasite(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
@@ -240,21 +248,25 @@ ELITE_ENCOUNTERS: list[EncounterSetup] = [
 # ---- Boss Encounters ----
 
 def setup_vantom_boss(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_vantom(rng)
+    creature, ai = create_vantom(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_ceremonial_beast_boss(combat: CombatState, rng: Rng) -> None:
-    creature, ai = create_ceremonial_beast(rng)
+    creature, ai = create_ceremonial_beast(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(creature, ai)
 
 
 def setup_the_kin_boss(combat: CombatState, rng: Rng) -> None:
-    first_follower, first_follower_ai = create_kin_follower(rng, starts_with_dance=True)
+    first_follower, first_follower_ai = create_kin_follower(
+        rng,
+        starts_with_dance=True,
+        ascension_level=combat.ascension_level,
+    )
     combat.add_enemy(first_follower, first_follower_ai)
-    second_follower, second_follower_ai = create_kin_follower(rng)
+    second_follower, second_follower_ai = create_kin_follower(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(second_follower, second_follower_ai)
-    priest, priest_ai = create_kin_priest(rng)
+    priest, priest_ai = create_kin_priest(rng, ascension_level=combat.ascension_level)
     combat.add_enemy(priest, priest_ai)
 
 
@@ -271,3 +283,32 @@ ALL_ACT1_ENCOUNTERS: list[EncounterSetup] = (
     list(ELITE_ENCOUNTERS) +
     list(BOSS_ENCOUNTERS)
 )
+
+
+# ---- C#-ordered encounter table (v0.107.1) ----
+# Overgrowth.GenerateAllEncounters array order, with each entry's
+# EncounterModel.Tags / IsWeak / RoomType (ActModel.cs anti-repeat inputs).
+ALL_ENCOUNTER_SPECS: list[EncounterSpec] = [
+    EncounterSpec(setup_bygone_effigy_elite, room_type=ROOM_TYPE_ELITE),
+    EncounterSpec(setup_byrdonis_elite, room_type=ROOM_TYPE_ELITE),
+    EncounterSpec(setup_ceremonial_beast_boss, room_type=ROOM_TYPE_BOSS),
+    EncounterSpec(setup_cubex_construct_normal),
+    EncounterSpec(setup_flyconid_normal, tags=frozenset({"Mushroom", "Slimes"})),
+    EncounterSpec(setup_fogmog_normal),
+    EncounterSpec(setup_fuzzy_wurm_crawler_weak, tags=frozenset({"Crawler"}), is_weak=True),
+    EncounterSpec(setup_inklets_normal),
+    EncounterSpec(setup_mawler_normal),
+    EncounterSpec(setup_nibbits_normal),
+    EncounterSpec(setup_nibbits_weak, tags=frozenset({"Nibbit"}), is_weak=True),
+    EncounterSpec(setup_overgrowth_crawlers, tags=frozenset({"Crawler", "Shrinker"})),
+    EncounterSpec(setup_phrog_parasite_elite, room_type=ROOM_TYPE_ELITE),
+    EncounterSpec(setup_ruby_raiders_normal),
+    EncounterSpec(setup_shrinker_beetle_weak, tags=frozenset({"Shrinker"}), is_weak=True),
+    EncounterSpec(setup_slimes_normal, tags=frozenset({"Slimes"})),
+    EncounterSpec(setup_slimes_weak, tags=frozenset({"Slimes"}), is_weak=True),
+    EncounterSpec(setup_slithering_strangler_normal),
+    EncounterSpec(setup_snapping_jaxfruit_normal, tags=frozenset({"Mushroom"})),
+    EncounterSpec(setup_the_kin_boss, room_type=ROOM_TYPE_BOSS),
+    EncounterSpec(setup_vantom_boss, room_type=ROOM_TYPE_BOSS),
+    EncounterSpec(setup_vine_shambler_normal),
+]

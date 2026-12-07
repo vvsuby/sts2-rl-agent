@@ -16,8 +16,10 @@ import math
 from typing import TYPE_CHECKING
 
 from sts2_env.core.enums import (
+    CardId,
     CardType,
     CombatSide,
+    OrbType,
     PowerId,
     PowerType,
     PowerStackType,
@@ -60,12 +62,16 @@ class MinionPower(PowerInstance):
     - ShouldOwnerDeathTriggerFatal: false
     StackType.Single. Non-stacking flag.
 
-    Minions do not count for combat victory; killing them does not end
-    the fight. The combat system checks for this power.
+    Minions do not count for combat victory (C# CombatManager.cs:192 only
+    requires every *primary* enemy to die) and are cascade-killed when the
+    last primary enemy dies (C# CreatureCmd.cs:546-551).  The combat system
+    reads this flag via ``Creature.is_secondary_enemy``.
     """
 
     power_type = PowerType.BUFF
     stack_type = PowerStackType.SINGLE
+    # C# MinionPower.OwnerIsSecondaryEnemy => true (Creature.cs:262 checks it).
+    owner_is_secondary_enemy = True
 
     def __init__(self, amount: int = 1):
         super().__init__(PowerId.MINION, amount)
@@ -89,11 +95,13 @@ class MinionPower(PowerInstance):
 # SlipperyPower
 # ---------------------------------------------------------------------------
 class SlipperyPower(PowerInstance):
-    """Each hit can only deal 1 damage (damage cap). Decrements on any hit.
+    """Each hit can only make the owner lose 1 HP. Decrements on unblocked hits.
 
     C# ref: SlipperyPower.cs
-    - ModifyDamageCap: cap at 1 if target == owner.
-    - AfterDamageReceived: if target == owner and total damage != 0, decrement.
+    - ModifyHpLostAfterOsty (SlipperyPower.cs:19-30): if target == owner and
+      amount >= 1, cap the HP loss at 1 (same hook shape as Intangible).
+    - AfterDamageReceived (SlipperyPower.cs:32-39): if target == owner and
+      result.UnblockedDamage >= 1, decrement.
     StackType.Counter.
     """
 
@@ -104,17 +112,20 @@ class SlipperyPower(PowerInstance):
     def __init__(self, amount: int):
         super().__init__(PowerId.SLIPPERY, amount)
 
-    def modify_damage_cap(
+    def modify_hp_lost(
         self,
         owner: Creature,
-        dealer: Creature | None,
         target: Creature,
-        damage: float,
+        amount: float,
+        dealer: Creature | None,
         props: ValueProp,
     ) -> float:
-        if target is owner:
-            return 1.0
-        return float("inf")
+        # C# SlipperyPower.cs:19-30 ModifyHpLostAfterOsty.
+        if target is not owner:
+            return amount
+        if amount < 1:
+            return amount
+        return 1.0
 
     def after_damage_received(
         self,
@@ -125,9 +136,10 @@ class SlipperyPower(PowerInstance):
         props: ValueProp,
         combat: CombatState,
     ) -> None:
-        result = getattr(combat, "_active_damage_result", None)
-        total_damage = getattr(result, "total_damage", damage)
-        if target is owner and total_damage != 0:
+        # ``damage`` is the DamageResult.UnblockedDamage of the hit fired by
+        # core/damage.py (fire_after_damage_received).
+        # C# SlipperyPower.cs:34: result.UnblockedDamage >= 1.
+        if target is owner and damage >= 1:
             self.amount -= 1
             if self.amount <= 0:
                 owner.powers.pop(self.power_id, None)
@@ -201,12 +213,13 @@ class TerritorialPower(PowerInstance):
 # HardenedShellPower
 # ---------------------------------------------------------------------------
 class HardenedShellPower(PowerInstance):
-    """Limits total HP loss per turn to Amount. Resets each player turn start.
+    """Limits total HP loss per turn to Amount. Resets each side's turn start.
 
     C# ref: HardenedShellPower.cs
     - ModifyHpLostBeforeOstyLate: cap HP loss at (Amount - damage_taken_so_far).
     - AfterDamageReceived: track unblocked damage taken this turn.
-    - BeforeSideTurnStart (Player side): reset tracker.
+    - BeforeSideTurnStart (HardenedShellPower.cs:71-77): reset tracker on
+      every side's turn start.
     StackType.Counter.
     """
 
@@ -246,8 +259,9 @@ class HardenedShellPower(PowerInstance):
     def before_side_turn_start(
         self, owner: Creature, side: CombatSide, combat: CombatState
     ) -> None:
-        if side == CombatSide.PLAYER:
-            self._damage_taken_this_turn = 0
+        # C# HardenedShellPower.cs:71-77 BeforeSideTurnStart resets the
+        # tracker on every side's turn start (no side filter).
+        self._damage_taken_this_turn = 0
 
 
 # ---------------------------------------------------------------------------
@@ -417,11 +431,13 @@ class SurprisePower(PowerInstance):
 # ---------------------------------------------------------------------------
 class PlowPower(PowerInstance):
     """When the owner's HP drops to or below Amount after taking unblocked
-    damage, remove all Strength, stun the owner, and remove this power.
+    damage, remove all Strength (temporary first), stun the owner, and remove
+    this power.
 
-    C# ref: PlowPower.cs
-    - AfterDamageReceived: if owner HP <= Amount and unblocked > 0, stun
-      and remove Strength.
+    C# ref: PlowPower.cs:28-52
+    - AfterDamageReceived: if owner HP <= Amount and unblocked > 0, remove
+      every TemporaryStrengthPower instance (PlowPower.cs:35-39) before
+      removing StrengthPower (PlowPower.cs:40), then stun and remove self.
     StackType.Counter.
 
     Simplified: Strength removal and stun are applied. The specific
@@ -449,6 +465,14 @@ class PlowPower(PowerInstance):
             and damage > 0
             and owner.current_hp <= self.amount
         ):
+            # Remove all TemporaryStrengthPower instances first
+            # (C# PlowPower.cs:35-39). Removing via PowerCmd does not run the
+            # turn-end reversal; direct pops match that here.
+            from sts2_env.powers.turn_effects import TemporaryStrengthPower
+
+            for pid, power in list(owner.powers.items()):
+                if isinstance(power, TemporaryStrengthPower):
+                    del owner.powers[pid]
             # Remove all Strength
             strength = owner.powers.get(PowerId.STRENGTH)
             if strength is not None:
@@ -584,12 +608,13 @@ class InfestedPower(PowerInstance):
 # ---------------------------------------------------------------------------
 class IllusionPower(PowerInstance):
     """On death, the owner revives at full HP. The owner is treated as a
-    minion (applies MinionPower). Debuffs are removed on death.
+    minion (applies MinionPower). Non-temporary debuffs are removed on death.
     The creature cannot be hit while reviving.
 
     C# ref: IllusionPower.cs
     - AfterDeath: heal to full HP, set reviving state.
-    - ShouldPowerBeRemovedOnDeath: removes debuffs only.
+    - ShouldPowerBeRemovedOnDeath (IllusionPower.cs:59-66): removes only
+      non-temporary (non ITemporaryPower) debuffs.
     - AfterApplied: applies MinionPower.
     - ShouldAllowHitting: false while reviving.
     - ShouldCreatureBeRemovedFromCombatAfterDeath: false for owner.
@@ -634,10 +659,14 @@ class IllusionPower(PowerInstance):
         from sts2_env.monsters.state_machine import MoveState
 
         self.is_reviving = True
+        # C# IllusionPower.cs:59-66 ShouldPowerBeRemovedOnDeath: debuffs are
+        # removed only when they are NOT ITemporaryPower; temporary debuffs
+        # (PowerInstance.is_temporary here) survive death so their turn-end
+        # reversal still runs. Buffs are never removed.
         debuff_ids = [
             pid
             for pid, p in owner.powers.items()
-            if p.power_type == PowerType.DEBUFF
+            if p.power_type == PowerType.DEBUFF and not p.is_temporary
         ]
         for pid in debuff_ids:
             del owner.powers[pid]
@@ -795,13 +824,19 @@ class SteamEruptionPower(PowerInstance):
         combat: CombatState,
         was_removal_prevented: bool = False,
     ) -> None:
-        if was_removal_prevented or creature is not owner or owner.monster_id != "WATERFALL_GIANT":
+        from sts2_env.monsters.act4 import (
+            WATERFALL_GIANT_ABOUT_TO_BLOW_HP,
+            WATERFALL_GIANT_ABOUT_TO_BLOW_MOVE,
+            WATERFALL_GIANT_MONSTER_ID,
+        )
+
+        if was_removal_prevented or creature is not owner or owner.monster_id != WATERFALL_GIANT_MONSTER_ID:
             return
-        owner.max_hp = 999_999_999
-        owner.current_hp = 999_999_999
+        owner.max_hp = WATERFALL_GIANT_ABOUT_TO_BLOW_HP
+        owner.current_hp = WATERFALL_GIANT_ABOUT_TO_BLOW_HP
         owner.escaped = False
         owner._death_processed = False
-        combat.set_enemy_state(owner, "ABOUT_TO_BLOW_MOVE")
+        combat.set_enemy_state(owner, WATERFALL_GIANT_ABOUT_TO_BLOW_MOVE)
 
     def should_stop_combat_ending(self) -> bool:
         return True
@@ -902,19 +937,20 @@ class SuckPower(PowerInstance):
 # CrabRagePower
 # ---------------------------------------------------------------------------
 class CrabRagePower(PowerInstance):
-    """When an allied creature dies, gain 5 Strength and 99 Block.
+    """When an allied creature dies, gain 6 Strength and 99 Block.
     Then remove this power. Single-use.
 
     C# ref: CrabRagePower.cs
     - AfterDeath: if ally (not self) on same side dies, gain Strength + Block.
+    - CanonicalVars: PowerVar<StrengthPower>(6m) (CrabRagePower.cs:27).
     StackType.Single.
     """
 
     power_type = PowerType.BUFF
     stack_type = PowerStackType.SINGLE
 
-    # Hard-coded values from C# DynamicVars
-    STRENGTH_GAIN = 5
+    # C# CrabRagePower.cs:27: new PowerVar<StrengthPower>(6m).
+    STRENGTH_GAIN = 6
     BLOCK_GAIN = 99
 
     def __init__(self, amount: int = 1):
@@ -957,7 +993,7 @@ class SpinnerPower(PowerInstance):
     def after_energy_reset(self, owner: Creature, combat: CombatState) -> None:
         if hasattr(combat, "channel_orb"):
             for _ in range(self.amount):
-                combat.channel_orb(owner, "GLASS")
+                combat.channel_orb(owner, OrbType.GLASS)
 
     def after_side_turn_start(
         self, owner: Creature, side: CombatSide, combat: CombatState
@@ -1327,8 +1363,10 @@ class DoorRevivalPower(PowerInstance):
         current_combat = combat or getattr(owner, "combat_state", None)
         if current_combat is None:
             return True
+        from sts2_env.monsters.act3 import DOORMAKER_MONSTER_ID
+
         return any(
-            enemy.monster_id == "DOORMAKER" and enemy.is_alive
+            enemy.monster_id == DOORMAKER_MONSTER_ID and enemy.is_alive
             for enemy in current_combat.enemies
         )
 
@@ -1581,6 +1619,110 @@ class BackAttackRightPower(PowerInstance):
 
 
 # ---------------------------------------------------------------------------
+# WitheringPresencePower
+# ---------------------------------------------------------------------------
+# PowerId.WITHERING_PRESENCE is not yet present in sts2_env/core/enums.py
+# (v0.107.1 gap, reported). Until the enum member lands, fall back to a stable
+# string key; the key is registered either way so apply_power can create
+# instances (import WITHERING_PRESENCE_POWER_ID, never hardcode the raw key).
+WITHERING_PRESENCE_POWER_ID = (
+    PowerId.WITHERING_PRESENCE
+    if "WITHERING_PRESENCE" in PowerId.__members__
+    else "WITHERING_PRESENCE"
+)
+
+
+class WitheringPresencePower(PowerInstance):
+    """Aeonglass's presence: every 6 cards played by an opposing player, add a
+    Wither status card to that player's hand and restart that player's count.
+
+    C# ref: WitheringPresencePower.cs (v0.107.1)
+    - PowerType.Buff, PowerStackType.Counter, PowerInstanceType.Instanced
+      (WitheringPresencePower.cs:20-26).
+    - CanonicalVars: DynamicVar "CardsLeft" = 6 (line 28); DisplayAmount =
+      CardsLeft (line 24). The applied Amount stays 6; only the CardsLeft
+      dynamic var counts down.
+    - Applied by Aeonglass.AfterAddedToRoom (Aeonglass.cs:74-84): for each
+      creature in ``GetOpponentsOf(Aeonglass)`` a fresh WitheringPresencePower
+      (Amount 6) is applied to Aeonglass itself with ``Target`` set to that
+      opponent -- one independent instance (and independent CardsLeft) per
+      opposing player.
+    - AfterCardPlayed (lines 46-61): ``if (cardPlay.Card.Owner ==
+      base.Target.Player)`` -- only the instance whose Target owns the played
+      card decrements its CardsLeft; when it reaches <= 0, add 1 Wither to the
+      played card's owner's hand (CardPileCmd.AddToCombatAndPreview<Wither>,
+      PileType.Hand), flash, and reset that CardsLeft to 6.
+
+    Sim wiring: ``Creature.powers`` is keyed by power id (core/creature.py), so
+    a single instance represents all C# instances and tracks one independent
+    CardsLeft counter per opposing player in ``_cards_left_by_player``.
+    ``amount`` keeps the applied Amount of 6 (matching C#, where Amount is
+    separate from the CardsLeft dynamic var); the C# ``Target.Player`` check
+    becomes "the played card belongs to that opposing player creature", so
+    each opponent counts down (and resets) only its own counter -- two-player
+    fights get two independent 6-card clocks, exactly like two C# instances.
+    Counters are registered for every opponent present at combat start
+    (``before_combat_start``, the sim analogue of C# AfterAddedToRoom); an
+    opponent first seen later is lazily initialized to 6 on its first played
+    card in ``after_card_played``. Aeonglass.MatchWitherToUpgradeCount upgrade
+    matching lives with the (unimplemented) monster, so this power adds plain
+    Wither cards via the standard card factory.
+    """
+
+    power_type = PowerType.BUFF
+    stack_type = PowerStackType.COUNTER
+
+    #: C# `private const int _baseCardsLeft = 6;` (line 16) and the CardsLeft
+    #: canonical var (line 28).
+    BASE_CARDS_LEFT = 6
+
+    def __init__(self, amount: int = BASE_CARDS_LEFT):
+        super().__init__(WITHERING_PRESENCE_POWER_ID, amount)
+        #: C# PowerInstanceType.Instanced: one instance (one CardsLeft) per
+        #: opposing player. The sim keeps a single instance keyed by power id
+        #: and stores one CardsLeft per opponent creature instead. Untracked
+        #: players are implicitly at BASE_CARDS_LEFT (lazy AfterAddedToRoom).
+        self._cards_left_by_player: dict[Creature, int] = {}
+
+    def cards_left_for(self, player: Creature) -> int:
+        """CardsLeft of the C# instance whose ``Target`` is *player*
+        (WitheringPresencePower.cs:24 DisplayAmount)."""
+        return self._cards_left_by_player.get(player, self.BASE_CARDS_LEFT)
+
+    def before_combat_start(self, owner: Creature, combat: CombatState) -> None:
+        """C# Aeonglass.AfterAddedToRoom (Aeonglass.cs:74-84) applies one
+        instance per opposing player when the room starts; register every
+        opponent's counter at the sim equivalent point. Opponents not yet
+        known (e.g. the power attached in a test without ``start_combat``)
+        are lazily registered at 6 on their first played card."""
+        for state in combat.combat_player_states:
+            player = getattr(state, "creature", None)
+            if player is None:
+                continue
+            if player is owner or getattr(player, "side", None) == owner.side:
+                continue
+            self._cards_left_by_player.setdefault(player, self.BASE_CARDS_LEFT)
+
+    def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
+        card_owner = getattr(card, "owner", None)
+        if card_owner is None or not getattr(card_owner, "is_player", False):
+            return
+        if card_owner is owner or getattr(card_owner, "side", None) == owner.side:
+            return
+        # C# AfterCardPlayed (WitheringPresencePower.cs:46-61): only the
+        # instance targeting the played card's owner counts the card, so each
+        # opponent's countdown is independent.
+        cards_left = self._cards_left_by_player.get(card_owner, self.BASE_CARDS_LEFT) - 1
+        if cards_left > 0:
+            self._cards_left_by_player[card_owner] = cards_left
+            return
+        from sts2_env.cards.factory import create_card
+
+        combat.add_generated_card_to_creature_hand(card_owner, create_card(CardId.WITHER))
+        self._cards_left_by_player[card_owner] = self.BASE_CARDS_LEFT
+
+
+# ---------------------------------------------------------------------------
 # Registration
 # ---------------------------------------------------------------------------
 from sts2_env.core.creature import register_power_class  # noqa: E402
@@ -1617,6 +1759,8 @@ _ALL_POWERS: dict[PowerId, type[PowerInstance]] = {
     PowerId.BACK_ATTACK_LEFT: BackAttackLeftPower,
     PowerId.BACK_ATTACK_RIGHT: BackAttackRightPower,
 }
+
+_ALL_POWERS[WITHERING_PRESENCE_POWER_ID] = WitheringPresencePower
 
 for _pid, _cls in _ALL_POWERS.items():
     register_power_class(_pid, _cls)

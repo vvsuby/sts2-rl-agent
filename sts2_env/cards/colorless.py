@@ -26,8 +26,9 @@ from sts2_env.core.combat import CombatState
 
 
 BELIEVE_IN_YOU_ENERGY_KEY = "energy"
-BELIEVE_IN_YOU_ENERGY = 3
-BELIEVE_IN_YOU_UPGRADED_ENERGY = 4
+# BelieveInYou.cs:18 EnergyVar(2); OnUpgrade (31-34) UpgradeValueBy(1).
+BELIEVE_IN_YOU_ENERGY = 2
+BELIEVE_IN_YOU_UPGRADED_ENERGY = 3
 CATASTROPHE_CARDS_KEY = "cards"
 CATASTROPHE_CARDS = 2
 CATASTROPHE_UPGRADED_CARDS = 3
@@ -43,8 +44,9 @@ EQUILIBRIUM_BLOCK = 13
 EQUILIBRIUM_UPGRADED_BLOCK = 16
 EQUILIBRIUM_POWER = 1
 FASTEN_EXTRA_BLOCK_KEY = "extra_block"
-FASTEN_EXTRA_BLOCK = 5
-FASTEN_UPGRADED_EXTRA_BLOCK = 7
+# Fasten.cs:38 DynamicVar("ExtraBlock", 4); OnUpgrade (50-53) UpgradeValueBy(2).
+FASTEN_EXTRA_BLOCK = 4
+FASTEN_UPGRADED_EXTRA_BLOCK = 6
 FINESSE_BLOCK = 4
 FINESSE_UPGRADED_BLOCK = 7
 FINESSE_CARDS_KEY = "cards"
@@ -61,6 +63,17 @@ JACK_OF_ALL_TRADES_CARDS = 1
 JACK_OF_ALL_TRADES_UPGRADED_CARDS = 2
 LIFT_BLOCK = 11
 LIFT_UPGRADED_BLOCK = 16
+MASTER_OF_STRATEGY_CARDS_KEY = "cards"
+MASTER_OF_STRATEGY_CARDS = 3
+MASTER_OF_STRATEGY_UPGRADED_CARDS = 4
+MIMIC_CALC_BASE_KEY = "calc_base"
+MIMIC_CALC_BASE = 0
+MIMIC_CALC_EXTRA_KEY = "calc_extra"
+MIMIC_CALC_EXTRA = 1
+MIND_BLAST_CALC_BASE_KEY = "calc_base"
+MIND_BLAST_CALC_BASE = 0
+MIND_BLAST_EXTRA_DAMAGE_KEY = "extra_damage"
+MIND_BLAST_EXTRA_DAMAGE = 1
 OMNISLICE_DAMAGE_KEY = "damage"
 OMNISLICE_DAMAGE = 8
 OMNISLICE_UPGRADED_DAMAGE = 11
@@ -68,8 +81,14 @@ PANIC_BUTTON_BLOCK = 30
 PANIC_BUTTON_UPGRADED_BLOCK = 40
 PANIC_BUTTON_TURNS_KEY = "turns"
 PANIC_BUTTON_TURNS = 2
+PANACHE_DAMAGE_KEY = "panache_damage"
+PANACHE_DAMAGE = 10
+PANACHE_UPGRADED_DAMAGE = 14
 PRODUCTION_ENERGY_KEY = "energy"
+# Production.cs:13 EnergyVar(2); OnUpgrade (29-32) UpgradeValueBy(1) and does NOT
+# remove the Exhaust keyword (CanonicalKeywords, line 15).
 PRODUCTION_ENERGY = 2
+PRODUCTION_UPGRADED_ENERGY = 3
 PROWESS_STRENGTH_KEY = "strength"
 PROWESS_DEXTERITY_KEY = "dexterity"
 PROWESS_POWER = 1
@@ -80,13 +99,17 @@ RESTLESSNESS_UPGRADED_CARDS = 3
 RESTLESSNESS_ENERGY_KEY = "energy"
 RESTLESSNESS_ENERGY = 2
 RESTLESSNESS_UPGRADED_ENERGY = 3
-SEEKER_STRIKE_DAMAGE = 6
-SEEKER_STRIKE_UPGRADED_DAMAGE = 9
+# SeekerStrike.cs:21 DamageVar(9); OnUpgrade (44-47) UpgradeValueBy(3).
+SEEKER_STRIKE_DAMAGE = 9
+SEEKER_STRIKE_UPGRADED_DAMAGE = 12
 SEEKER_STRIKE_CARDS_KEY = "cards"
 SEEKER_STRIKE_CARDS = 3
 SHOCKWAVE_POWER_KEY = "power"
 SHOCKWAVE_POWER = 3
 SHOCKWAVE_UPGRADED_POWER = 5
+SPLASH_ATTACK_CHOICES = 3
+SPLASH_CHOICE_PROMPT = "Choose one upgraded free attack"
+SPLASH_SOURCE_PILE = "generated"
 STRATAGEM_COST = 1
 STRATAGEM_UPGRADED_COST = 0
 TAG_TEAM_DAMAGE = 11
@@ -104,6 +127,8 @@ ULTIMATE_DEFEND_BLOCK = 11
 ULTIMATE_DEFEND_UPGRADED_BLOCK = 15
 ULTIMATE_STRIKE_DAMAGE = 14
 ULTIMATE_STRIKE_UPGRADED_DAMAGE = 20
+VOLLEY_DAMAGE = 10
+VOLLEY_UPGRADED_DAMAGE = 14
 BOLAS_DAMAGE = 3
 BOLAS_UPGRADED_DAMAGE = 4
 CALAMITY_COST = 3
@@ -112,8 +137,9 @@ CALAMITY_POWER = 1
 ENTROPY_CARDS_KEY = "cards"
 ENTROPY_CARDS = 1
 ETERNAL_ARMOR_PLATING_KEY = "plating"
-ETERNAL_ARMOR_PLATING = 7
-ETERNAL_ARMOR_UPGRADED_PLATING = 9
+# EternalArmor.cs:20 PowerVar<PlatingPower>(9); OnUpgrade (32-35) UpgradeValueBy(3).
+ETERNAL_ARMOR_PLATING = 9
+ETERNAL_ARMOR_UPGRADED_PLATING = 12
 JACKPOT_DAMAGE = 25
 JACKPOT_UPGRADED_DAMAGE = 30
 JACKPOT_CARDS_KEY = "cards"
@@ -321,9 +347,17 @@ def gang_up(card: CardInstance, combat: CombatState, target: Creature | None) ->
 @register_effect(CardId.HUDDLE_UP)
 def huddle_up(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     cards = card.effect_vars.get("cards", 2)
+    # HuddleUp.cs OnPlay (lines 26-34): iterates CombatState.GetTeammatesOf,
+    # which per CombatState.cs:397 "includes the creature itself" — so the
+    # caster draws too. get_teammates_of excludes the owner, so add it here.
+    owner = _owner(card, combat)
+    teammates = [owner]
+    for creature in combat.get_teammates_of(owner):
+        if creature is not owner:
+            teammates.append(creature)
     for teammate in [
         creature
-        for creature in combat.get_teammates_of(_owner(card, combat))
+        for creature in teammates
         if creature is not None and creature.is_alive and getattr(creature, "is_player", False)
     ]:
         combat._draw_cards_for_creature(teammate, cards)
@@ -378,7 +412,11 @@ def mind_blast(card: CardInstance, combat: CombatState, target: Creature | None)
     """Damage scales with draw pile size."""
     assert target is not None
     owner = _owner(card, combat)
-    total_damage = card.effect_vars.get("calc_base", 0) + card.effect_vars.get("extra_damage", 1) * len(combat.draw_pile)
+    total_damage = (
+        card.effect_vars.get(MIND_BLAST_CALC_BASE_KEY, MIND_BLAST_CALC_BASE)
+        + card.effect_vars.get(MIND_BLAST_EXTRA_DAMAGE_KEY, MIND_BLAST_EXTRA_DAMAGE)
+        * len(combat.draw_pile)
+    )
     damage = calculate_damage(total_damage, owner, target, ValueProp.MOVE, combat)
     apply_damage(target, damage, ValueProp.MOVE, combat, owner)
 
@@ -422,7 +460,7 @@ def is_omnislice(card: object) -> bool:
 
 @register_effect(CardId.PANACHE_CARD)
 def panache_card(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    damage = card.effect_vars.get("panache_damage", 10)
+    damage = card.effect_vars.get(PANACHE_DAMAGE_KEY, PANACHE_DAMAGE)
     combat.apply_power_to(_owner(card, combat), PowerId.PANACHE, damage)
 
 
@@ -515,7 +553,9 @@ def shockwave(card: CardInstance, combat: CombatState, target: Creature | None) 
 
 @register_effect(CardId.SPLASH)
 def splash(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    own_character = combat.character_id.lower()
+    owner = _owner(card, combat)
+    owner_state = combat.combat_player_state_for(owner)
+    own_character = (owner_state.character_id if owner_state is not None else combat.character_id).lower()
     candidate_ids: list[CardId] = []
     for cfg in ALL_CHARACTERS:
         if cfg.character_id.lower() == own_character:
@@ -532,7 +572,12 @@ def splash(card: CardInstance, combat: CombatState, target: Creature | None) -> 
     if not candidate_ids:
         return
 
-    generated = create_cards_from_ids(candidate_ids, combat.combat_card_generation_rng, 3, distinct=True)
+    generated = create_cards_from_ids(
+        candidate_ids,
+        combat.combat_card_generation_rng,
+        SPLASH_ATTACK_CHOICES,
+        distinct=True,
+    )
     for generated_card in generated:
         if card.upgraded:
             combat.upgrade_card(generated_card)
@@ -541,14 +586,15 @@ def splash(card: CardInstance, combat: CombatState, target: Creature | None) -> 
         if selected is None:
             return
         selected.set_temporary_free_this_turn()
-        combat.move_card_to_hand(selected)
+        combat.add_generated_card_to_creature_hand(owner, selected)
 
     combat.request_card_choice(
-        prompt="Choose one upgraded free attack",
+        prompt=SPLASH_CHOICE_PROMPT,
         cards=generated,
-        source_pile="generated",
+        source_pile=SPLASH_SOURCE_PILE,
         resolver=_resolver,
         allow_skip=True,
+        owner=owner,
     )
 
 
@@ -640,8 +686,19 @@ def alchemize(card: CardInstance, combat: CombatState, target: Creature | None) 
 
 @register_effect(CardId.ANOINTED)
 def anointed(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
+    # Anointed.cs OnPlay (lines 22-24): count = MaxCardsInHand - current hand
+    # size; take that many RANDOM rare cards (TakeRandom, no replacement) from
+    # the draw pile and add them to hand — only enough to fill the free slots.
+    from sts2_env.core.constants import MAX_HAND_SIZE
+
+    count = MAX_HAND_SIZE - len(combat.hand)
+    if count <= 0:
+        return
     rares = [c for c in list(combat.draw_pile) if c.rarity == CardRarity.RARE]
-    for rare in rares:
+    if not rares:
+        return
+    combat.stable_shuffle_cards(rares, combat.combat_card_selection_rng)
+    for rare in rares[:count]:
         combat.move_card_to_hand(rare)
 
 
@@ -689,10 +746,20 @@ def eternal_armor(card: CardInstance, combat: CombatState, target: Creature | No
 
 @register_effect(CardId.GOLD_AXE)
 def gold_axe(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    """Damage scales with gold."""
+    """Damage scales with card plays finished this combat across all players."""
     assert target is not None
     owner = _owner(card, combat)
-    total_damage = card.effect_vars.get("calc_base", 0) + card.effect_vars.get("extra_damage", 1) * combat.count_cards_played_this_combat(owner)
+    # GoldAxe.cs CanonicalVars (lines 20-21): the multiplier is
+    # CombatManager.Instance.History.CardPlaysFinished.Count() — the combat-wide
+    # history, i.e. every player's finished card plays, not just the owner's.
+    # The in-flight play is not yet in History when the damage resolves, matching
+    # C# (entries are appended after the effect resolves). In single-player the
+    # only player is the owner, so behavior there is unchanged.
+    finished_plays = sum(
+        combat.count_cards_played_this_combat(state.creature)
+        for state in combat.combat_player_states
+    )
+    total_damage = card.effect_vars.get("calc_base", 0) + card.effect_vars.get("extra_damage", 1) * finished_plays
     damage = calculate_damage(total_damage, owner, target, ValueProp.MOVE, combat)
     apply_damage(target, damage, ValueProp.MOVE, combat, owner)
 
@@ -709,11 +776,21 @@ def hand_of_greed(card: CardInstance, combat: CombatState, target: Creature | No
 
 @register_effect(CardId.HIDDEN_GEM)
 def hidden_gem(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
+    # HiddenGem.cs OnPlay (lines 35-45): candidates from the draw pile exclude
+    # Unplayable cards, Curse/Quest (CardType 5/6), and any card whose
+    # GetEnchantedReplayCount() >= 1 (already has replay). Attack/Skill/Power
+    # (CardType 1-3) are preferred when any exist.
+    from sts2_env.cards.enchantments import enchant_play_count_bonus
+
+    def effective_replay_count(c: CardInstance) -> int:
+        return c.base_replay_count + enchant_play_count_bonus(c)
+
     valid_draw_cards = [
         c for c in combat.draw_pile
         if (
             not c.is_unplayable
             and c.card_type not in (CardType.CURSE, CardType.QUEST)
+            and effective_replay_count(c) < 1
         )
     ]
     candidates = [
@@ -764,7 +841,7 @@ def knockdown(card: CardInstance, combat: CombatState, target: Creature | None) 
 
 @register_effect(CardId.MASTER_OF_STRATEGY)
 def master_of_strategy(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    cards = card.effect_vars.get("cards", 3)
+    cards = card.effect_vars.get(MASTER_OF_STRATEGY_CARDS_KEY, MASTER_OF_STRATEGY_CARDS)
     combat._draw_cards(cards)
 
 
@@ -779,7 +856,10 @@ def mimic(card: CardInstance, combat: CombatState, target: Creature | None) -> N
     if target is None:
         return
     owner = _owner(card, combat)
-    total_block = card.effect_vars.get("calc_base", 0) + card.effect_vars.get("calc_extra", 1) * target.block
+    total_block = (
+        card.effect_vars.get(MIMIC_CALC_BASE_KEY, MIMIC_CALC_BASE)
+        + card.effect_vars.get(MIMIC_CALC_EXTRA_KEY, MIMIC_CALC_EXTRA) * target.block
+    )
     block = calculate_block(total_block, owner, ValueProp.MOVE, combat, card_source=card)
     _gain_resolved_block(owner, block, combat)
 
@@ -791,9 +871,17 @@ def nostalgia_card(card: CardInstance, combat: CombatState, target: Creature | N
 
 @register_effect(CardId.RALLY)
 def rally(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
+    # Rally.cs OnPlay (lines 26-35): iterates CombatState.GetTeammatesOf, which
+    # per CombatState.cs:397 "includes the creature itself" — so the caster
+    # gains block too. get_teammates_of excludes the owner, so add it here.
+    owner = _owner(card, combat)
+    teammates = [owner]
+    for creature in combat.get_teammates_of(owner):
+        if creature is not owner:
+            teammates.append(creature)
     for teammate in [
         creature
-        for creature in combat.get_teammates_of(_owner(card, combat))
+        for creature in teammates
         if creature is not None and creature.is_alive and getattr(creature, "is_player", False)
     ]:
         block = calculate_block(card.base_block, teammate, ValueProp.MOVE, combat, card_source=card)
@@ -935,7 +1023,13 @@ def make_master_of_strategy(upgraded: bool = False) -> CardInstance:
         card_id=CardId.MASTER_OF_STRATEGY, cost=0, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.RARE,
         upgraded=upgraded, keywords=frozenset({"exhaust"}),
-        effect_vars={"cards": 4 if upgraded else 3},
+        effect_vars={
+            MASTER_OF_STRATEGY_CARDS_KEY: (
+                MASTER_OF_STRATEGY_UPGRADED_CARDS
+                if upgraded
+                else MASTER_OF_STRATEGY_CARDS
+            )
+        },
         instance_id=_get_next_id(),
     )
 
@@ -1171,8 +1265,12 @@ def make_production(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.PRODUCTION, cost=0, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.UNCOMMON,
-        keywords=frozenset() if upgraded else frozenset({"exhaust"}),
-        effect_vars={PRODUCTION_ENERGY_KEY: PRODUCTION_ENERGY},
+        keywords=frozenset({"exhaust"}),
+        effect_vars={
+            PRODUCTION_ENERGY_KEY: (
+                PRODUCTION_UPGRADED_ENERGY if upgraded else PRODUCTION_ENERGY
+            )
+        },
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1430,9 +1528,9 @@ def make_mind_blast(upgraded: bool = False) -> CardInstance:
     card = _make_reference_factory_card(CardId.MIND_BLAST, upgraded=upgraded)
     card.cost = 0 if upgraded else 1
     card.original_cost = card.cost
-    card.base_damage = 0
-    card.effect_vars["calc_base"] = 0
-    card.effect_vars["extra_damage"] = 1
+    card.base_damage = MIND_BLAST_CALC_BASE
+    card.effect_vars[MIND_BLAST_CALC_BASE_KEY] = MIND_BLAST_CALC_BASE
+    card.effect_vars[MIND_BLAST_EXTRA_DAMAGE_KEY] = MIND_BLAST_EXTRA_DAMAGE
     return card
 
 
@@ -1450,9 +1548,9 @@ def make_mimic(upgraded: bool = False) -> CardInstance:
     card = _make_reference_factory_card(CardId.MIMIC, upgraded=upgraded)
     if upgraded:
         card.keywords = frozenset(keyword for keyword in card.keywords if keyword != "exhaust")
-    card.base_block = 0
-    card.effect_vars["calc_base"] = 0
-    card.effect_vars["calc_extra"] = 1
+    card.base_block = MIMIC_CALC_BASE
+    card.effect_vars[MIMIC_CALC_BASE_KEY] = MIMIC_CALC_BASE
+    card.effect_vars[MIMIC_CALC_EXTRA_KEY] = MIMIC_CALC_EXTRA
     return card
 
 
@@ -1486,5 +1584,5 @@ def make_the_gambit(upgraded: bool = False) -> CardInstance:
 
 def make_volley(upgraded: bool = False) -> CardInstance:
     card = _make_reference_factory_card(CardId.VOLLEY, upgraded=upgraded)
-    card.base_damage = 14 if upgraded else 10
+    card.base_damage = VOLLEY_UPGRADED_DAMAGE if upgraded else VOLLEY_DAMAGE
     return card

@@ -55,9 +55,9 @@ run/                        Full-run state management (depends on all above)
   events.py                 Event handler
 
 gym_env/                    Gymnasium environments (depends on run/, encounters/)
-  combat_env.py             Single-combat env (Discrete(115), obs 131-dim)
-  run_env.py                Full-run env (Discrete(157), obs 151-dim)
-  observation.py            CombatState -> 131-dim float32 vector
+  combat_env.py             Single-combat env (Discrete(115), obs 217-dim)
+  run_env.py                Full-run env (Discrete(157), obs 237-dim)
+  observation.py            CombatState -> 217-dim float32 vector
   action_space.py           Action encoding + masking
   reward.py                 Reward shaping
 
@@ -331,7 +331,7 @@ The first move is held until `on_move_performed()` is called. After that, `roll_
 
 Single-combat training environment.
 
-- **Observation:** `Box(low=-1, high=10, shape=(131,), dtype=float32)`
+- **Observation:** `Box(low=-1, high=10, shape=(217,), dtype=float32)`
 - **Action space:** `Discrete(115)` = 1 end_turn + 10 untargeted card actions + 50 targeted card actions + 54 potion actions (`9 slots * (1 untargeted + 5 enemy targets)`)
 - **Action masking:** `action_masks()` returns `int8[115]` marking legal actions. Required by `MaskablePPO`.
 
@@ -350,15 +350,21 @@ On `step(action)`:
 
 ### Observation encoding (`gym_env/observation.py`)
 
-131-dimensional flat float32 vector:
+217-dimensional flat float32 vector:
 
 | Segment | Dims | Encoding |
 |---------|------|----------|
-| Player state | 4 | hp/max_hp, block/50, energy/10, max_energy/10 |
+| Player state | 5 | hp/max_hp, block/50, energy/10, max_energy/10, stars/5 |
 | Player powers | 6 | str/20, dex/20, vuln/20, weak/20, frail/20, artifact/20 |
 | Hand (10 slots) | 50 | 5 features per card: card_id_norm, cost/5, damage/50, block/50, is_attack |
 | Pile summaries | 6 | draw/20, discard/20, exhaust/20, draw_attacks/10, draw_skills/10, discard_attacks/10 |
-| Enemies (5 slots) | 65 | 13 features per enemy: alive, hp%, block/50, intent_onehot(5), intent_dmg/30, intent_hits/5, vuln/10, weak/10, str/10 |
+| Enemies (5 slots) | 135 | 27 features per enemy: alive, hp%, block/50, intent slot 0 (onehot(5), intent_dmg/30, intent_hits/5), vuln/10, weak/10, str/10, intent slots 1-2 (onehot(5), intent_dmg/30, intent_hits/5 each) |
+
+Each enemy block carries up to `MAX_INTENTS_PER_MOVE = 3` intent slots (the
+decompiled C# attaches at most 3 intents to a single `MoveState`); unused
+slots stay zero. Intent slot 0 sits at the legacy position right after
+`block` so the bridge-side adapter (which receives only the primary intent
+from the C# serializer) writes every feature at the same offset.
 
 Card ID is normalized as `(card_index + 1) / (total_card_ids + 1)` to produce a float in (0, 1).
 
@@ -375,7 +381,7 @@ Card ID is normalized as `(card_index + 1) / (total_card_ids + 1)` to produce a 
 | | CombatEnv | RunEnv |
 |--|-----------|--------|
 | Scope | Single combat | Full multi-act run |
-| Obs size | 131 | 151 (131 combat + 20 run-level) |
+| Obs size | 217 | 237 (217 combat + 20 run-level) |
 | Action space | Discrete(115) | Discrete(157) |
 | Phases | Combat only | Combat + map + card_reward + boss_relic + shop + rest + event + treasure |
 | Reward | +1 win / -1 loss | +1 run win / -1 death or timeout |
@@ -407,10 +413,9 @@ Steps/sec:      28101
 ```
 
 **Bottlenecks:**
-1. `inspect.signature()` in `fire_after_card_drawn` -- called on every card draw to determine parameter count of power `on_card_drawn` methods. This is on the hot path and uses reflection. Could be replaced with a pre-computed dispatch table.
-2. Power iteration in hook dispatch -- iterates all creatures' powers for every hook call. With many powers active, this is O(creatures * powers * hooks_per_step).
-3. Python interpreter overhead -- pure Python is inherently slower than C/C++. A Cython port of the core loop could yield 5-10x improvement.
-4. List operations in card piles -- `draw_pile.pop(0)` is O(n). Using `collections.deque` would make it O(1).
+1. Power iteration in hook dispatch -- iterates all creatures' powers for every hook call. With many powers active, this is O(creatures * powers * hooks_per_step).
+2. Python interpreter overhead -- pure Python is inherently slower than C/C++. A Cython port of the core loop could yield 5-10x improvement.
+3. List operations in card piles -- `draw_pile.pop(0)` is O(n). Using `collections.deque` would make it O(1).
 
 ---
 
@@ -424,9 +429,9 @@ Steps/sec:      28101
 
 3. **Energy always 3 in bridge.** The C# bridge mod was using `CardCmd.AutoPlay()` which does not spend energy. Fixed by switching to `PlayCardAction` which properly deducts energy cost.
 
-### Remaining
+4. **`inspect.signature` on card draw hot path.** `fire_after_card_drawn` used to inspect each power's `on_card_drawn` signature on every draw. Fixed by standardizing power `on_card_drawn` methods to `(owner, card, from_hand_draw, combat)` and dispatching directly.
 
-4. **`inspect.signature` on hot path.** In `fire_after_card_drawn` (hooks.py line 296-305), `inspect.signature(method).parameters` is called every time a card is drawn to determine whether a power's `on_card_drawn` method accepts 3 or 4 parameters. This is a backward-compatibility shim and should be replaced with a uniform 4-parameter signature for all power implementations.
+### Remaining
 
 5. **run_env swallows exceptions.** In `STS2RunEnv.step()` (run_env.py line 238), a bare `except Exception` catches all simulation errors and force-ends the run as a loss. While this prevents training crashes, it silently hides bugs. Simulation errors should be logged before being swallowed.
 

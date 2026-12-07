@@ -24,6 +24,7 @@ from sts2_env.core.creature import Creature
 from sts2_env.core.enums import CombatSide, MoveRepeatType, PowerId, ValueProp
 from sts2_env.core.damage import calculate_damage, apply_damage
 from sts2_env.core.rng import Rng
+from sts2_env.relics.base import RelicId
 from sts2_env.monsters.intents import (
     Intent, IntentType, attack_intent, multi_attack_intent,
     buff_intent, debuff_intent, strong_debuff_intent, status_intent,
@@ -48,6 +49,18 @@ ATTACK_TEST_MONSTER_HP = 999
 
 
 # ---- Helpers ----
+
+TOUGH_ENEMIES_ASCENSION_LEVEL = 8
+DEADLY_ENEMIES_ASCENSION_LEVEL = 9
+
+
+def _ascension_value(ascension_level: int, threshold: int, ascension_value: int, base_value: int) -> int:
+    return ascension_value if ascension_level >= threshold else base_value
+
+
+def _combat_ascension_level(combat: CombatState) -> int:
+    return getattr(combat, "ascension_level", 0)
+
 
 def _deal_damage_to_player(combat: CombatState, creature: Creature, base_dmg: int, hits: int = 1) -> None:
     for _ in range(hits):
@@ -89,7 +102,7 @@ def create_architect(rng: Rng) -> tuple[Creature, MonsterAI]:
 # Pet companion; does nothing in combat.
 
 def create_byrdpip(rng: Rng) -> tuple[Creature, MonsterAI]:
-    creature = Creature(max_hp=NOOP_MONSTER_HP, monster_id="BYRDPIP")
+    creature = Creature(max_hp=NOOP_MONSTER_HP, monster_id=RelicId.BYRDPIP.name)
 
     def nothing(combat: CombatState) -> None:
         pass
@@ -104,7 +117,7 @@ def create_byrdpip(rng: Rng) -> tuple[Creature, MonsterAI]:
 # Pet companion; does nothing in combat.
 
 def create_paels_legion(rng: Rng) -> tuple[Creature, MonsterAI]:
-    creature = Creature(max_hp=NOOP_MONSTER_HP, monster_id="PAELS_LEGION")
+    creature = Creature(max_hp=NOOP_MONSTER_HP, monster_id=RelicId.PAELS_LEGION.name)
 
     def nothing(combat: CombatState) -> None:
         pass
@@ -177,37 +190,100 @@ def create_fake_merchant_monster(rng: Rng) -> tuple[Creature, MonsterAI]:
 # HP 101 (same as FlailKnight base), moves identical to FlailKnight.
 # C# class MysteriousKnight : FlailKnight
 
-def create_mysterious_knight(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = 101
-    creature = Creature(max_hp=hp, monster_id="MYSTERIOUS_KNIGHT")
-    flail_dmg = 9
-    ram_dmg = 15
+MYSTERIOUS_KNIGHT_MONSTER_ID = "MYSTERIOUS_KNIGHT"
+MYSTERIOUS_KNIGHT_BASE_HP = 101
+MYSTERIOUS_KNIGHT_TOUGH_HP = 108
+MYSTERIOUS_KNIGHT_BASE_FLAIL_DAMAGE = 9
+MYSTERIOUS_KNIGHT_DEADLY_FLAIL_DAMAGE = 10
+MYSTERIOUS_KNIGHT_FLAIL_REPEAT = 2
+MYSTERIOUS_KNIGHT_BASE_RAM_DAMAGE = 15
+MYSTERIOUS_KNIGHT_DEADLY_RAM_DAMAGE = 17
+MYSTERIOUS_KNIGHT_WAR_CHANT_STRENGTH = 3
+MYSTERIOUS_KNIGHT_STRENGTH = 6
+MYSTERIOUS_KNIGHT_PLATING = 6
+MYSTERIOUS_KNIGHT_RANDOM_STATE = "RAND"
+MYSTERIOUS_KNIGHT_WAR_CHANT_MOVE = "WAR_CHANT"
+MYSTERIOUS_KNIGHT_FLAIL_MOVE = "FLAIL_MOVE"
+MYSTERIOUS_KNIGHT_RAM_MOVE = "RAM_MOVE"
+
+
+def create_mysterious_knight(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        MYSTERIOUS_KNIGHT_TOUGH_HP,
+        MYSTERIOUS_KNIGHT_BASE_HP,
+    )
+    creature = Creature(max_hp=hp, monster_id=MYSTERIOUS_KNIGHT_MONSTER_ID)
 
     def war_chant(combat: CombatState) -> None:
-        creature.apply_power(PowerId.STRENGTH, 3)
+        creature.apply_power(PowerId.STRENGTH, MYSTERIOUS_KNIGHT_WAR_CHANT_STRENGTH)
 
     def flail(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, flail_dmg, hits=2)
+        flail_dmg = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            MYSTERIOUS_KNIGHT_DEADLY_FLAIL_DAMAGE,
+            MYSTERIOUS_KNIGHT_BASE_FLAIL_DAMAGE,
+        )
+        _deal_damage_to_player(combat, creature, flail_dmg, hits=MYSTERIOUS_KNIGHT_FLAIL_REPEAT)
 
     def ram(combat: CombatState) -> None:
+        ram_dmg = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            MYSTERIOUS_KNIGHT_DEADLY_RAM_DAMAGE,
+            MYSTERIOUS_KNIGHT_BASE_RAM_DAMAGE,
+        )
         _deal_damage_to_player(combat, creature, ram_dmg)
 
-    rand = RandomBranchState("RAND")
-    rand.add_branch("WAR_CHANT", MoveRepeatType.CANNOT_REPEAT)
-    rand.add_branch("FLAIL_MOVE", MoveRepeatType.CAN_REPEAT_FOREVER, weight=2.0)
-    rand.add_branch("RAM_MOVE", MoveRepeatType.CAN_REPEAT_FOREVER, weight=2.0)
+    flail_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        MYSTERIOUS_KNIGHT_DEADLY_FLAIL_DAMAGE,
+        MYSTERIOUS_KNIGHT_BASE_FLAIL_DAMAGE,
+    )
+    ram_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        MYSTERIOUS_KNIGHT_DEADLY_RAM_DAMAGE,
+        MYSTERIOUS_KNIGHT_BASE_RAM_DAMAGE,
+    )
+
+    # C# MysteriousKnight inherits FlailKnight's state machine
+    # (FlailKnight.cs:42-56): WAR_CHANT CannotRepeat; FLAIL/RAM
+    # CanRepeatXTimes(2) via AddBranch(state, 2), weight 1.
+    rand = RandomBranchState(MYSTERIOUS_KNIGHT_RANDOM_STATE)
+    rand.add_branch(MYSTERIOUS_KNIGHT_WAR_CHANT_MOVE, MoveRepeatType.CANNOT_REPEAT)
+    rand.add_branch(MYSTERIOUS_KNIGHT_FLAIL_MOVE, MoveRepeatType.CAN_REPEAT_X_TIMES, max_times=2)
+    rand.add_branch(MYSTERIOUS_KNIGHT_RAM_MOVE, MoveRepeatType.CAN_REPEAT_X_TIMES, max_times=2)
 
     states: dict[str, MonsterState] = {
-        "RAND": rand,
-        "WAR_CHANT": MoveState("WAR_CHANT", war_chant, [buff_intent()], follow_up_id="RAND"),
-        "FLAIL_MOVE": MoveState("FLAIL_MOVE", flail, [multi_attack_intent(flail_dmg, 2)], follow_up_id="RAND"),
-        "RAM_MOVE": MoveState("RAM_MOVE", ram, [attack_intent(ram_dmg)], follow_up_id="RAND"),
+        MYSTERIOUS_KNIGHT_RANDOM_STATE: rand,
+        MYSTERIOUS_KNIGHT_WAR_CHANT_MOVE: MoveState(
+            MYSTERIOUS_KNIGHT_WAR_CHANT_MOVE,
+            war_chant,
+            [buff_intent()],
+            follow_up_id=MYSTERIOUS_KNIGHT_RANDOM_STATE,
+        ),
+        MYSTERIOUS_KNIGHT_FLAIL_MOVE: MoveState(
+            MYSTERIOUS_KNIGHT_FLAIL_MOVE,
+            flail,
+            [multi_attack_intent(flail_intent_damage, MYSTERIOUS_KNIGHT_FLAIL_REPEAT)],
+            follow_up_id=MYSTERIOUS_KNIGHT_RANDOM_STATE,
+        ),
+        MYSTERIOUS_KNIGHT_RAM_MOVE: MoveState(
+            MYSTERIOUS_KNIGHT_RAM_MOVE,
+            ram,
+            [attack_intent(ram_intent_damage)],
+            follow_up_id=MYSTERIOUS_KNIGHT_RANDOM_STATE,
+        ),
     }
 
     # AfterAddedToRoom: +6 Strength, +6 Plating
-    creature.apply_power(PowerId.STRENGTH, 6)
-    creature.apply_power(PowerId.PLATING, 6)
-    return creature, MonsterAI(states, "RAM_MOVE")
+    creature.apply_power(PowerId.STRENGTH, MYSTERIOUS_KNIGHT_STRENGTH)
+    creature.apply_power(PowerId.PLATING, MYSTERIOUS_KNIGHT_PLATING)
+    return creature, MonsterAI(states, MYSTERIOUS_KNIGHT_RAM_MOVE)
 
 
 # ---- DenseVegetationWriggler (event combat, Dense Vegetation) ----
@@ -260,38 +336,108 @@ def create_dense_vegetation_wriggler(
 # BOSS MINIONS
 # ========================================================================
 
-# ---- TorchHeadAmalgam (HP 199, minion) ----
-# Cycle: TACKLE_1_MOVE(18) -> TACKLE_2_MOVE(18) -> BEAM_MOVE(8x3)
-# -> TACKLE_3_MOVE(14) -> TACKLE_4_MOVE(14) -> BEAM_MOVE -> ...
-# AfterAddedToRoom: Minion power
+# ---- TorchHeadAmalgam ----
 
-def create_torch_head_amalgam(rng: Rng) -> tuple[Creature, MonsterAI]:
-    hp = 199
-    creature = Creature(max_hp=hp, monster_id="TORCH_HEAD_AMALGAM")
-    tackle_dmg = 18
-    weak_tackle_dmg = 14
-    soul_beam_dmg = 8
-    soul_beam_hits = 3
+TORCH_HEAD_AMALGAM_MONSTER_ID = "TORCH_HEAD_AMALGAM"
+TORCH_HEAD_AMALGAM_BASE_HP = 199
+TORCH_HEAD_AMALGAM_TOUGH_HP = 211
+TORCH_HEAD_AMALGAM_BASE_TACKLE_DAMAGE = 18
+TORCH_HEAD_AMALGAM_DEADLY_TACKLE_DAMAGE = 19
+TORCH_HEAD_AMALGAM_BASE_WEAK_TACKLE_DAMAGE = 14
+TORCH_HEAD_AMALGAM_DEADLY_WEAK_TACKLE_DAMAGE = 15
+TORCH_HEAD_AMALGAM_SOUL_BEAM_DAMAGE = 8
+TORCH_HEAD_AMALGAM_SOUL_BEAM_REPEAT = 3
+TORCH_HEAD_AMALGAM_MINION = 1
+TORCH_HEAD_AMALGAM_TACKLE_1_MOVE = "TACKLE_1_MOVE"
+TORCH_HEAD_AMALGAM_TACKLE_2_MOVE = "TACKLE_2_MOVE"
+TORCH_HEAD_AMALGAM_BEAM_MOVE = "BEAM_MOVE"
+TORCH_HEAD_AMALGAM_TACKLE_3_MOVE = "TACKLE_3_MOVE"
+TORCH_HEAD_AMALGAM_TACKLE_4_MOVE = "TACKLE_4_MOVE"
+
+
+def create_torch_head_amalgam(rng: Rng, ascension_level: int = 0) -> tuple[Creature, MonsterAI]:
+    hp = _ascension_value(
+        ascension_level,
+        TOUGH_ENEMIES_ASCENSION_LEVEL,
+        TORCH_HEAD_AMALGAM_TOUGH_HP,
+        TORCH_HEAD_AMALGAM_BASE_HP,
+    )
+    creature = Creature(max_hp=hp, monster_id=TORCH_HEAD_AMALGAM_MONSTER_ID)
 
     def tackle(combat: CombatState) -> None:
+        tackle_dmg = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            TORCH_HEAD_AMALGAM_DEADLY_TACKLE_DAMAGE,
+            TORCH_HEAD_AMALGAM_BASE_TACKLE_DAMAGE,
+        )
         _deal_damage_to_player(combat, creature, tackle_dmg)
 
     def weak_tackle(combat: CombatState) -> None:
+        weak_tackle_dmg = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            TORCH_HEAD_AMALGAM_DEADLY_WEAK_TACKLE_DAMAGE,
+            TORCH_HEAD_AMALGAM_BASE_WEAK_TACKLE_DAMAGE,
+        )
         _deal_damage_to_player(combat, creature, weak_tackle_dmg)
 
     def soul_beam(combat: CombatState) -> None:
-        _deal_damage_to_player(combat, creature, soul_beam_dmg, hits=soul_beam_hits)
+        _deal_damage_to_player(
+            combat,
+            creature,
+            TORCH_HEAD_AMALGAM_SOUL_BEAM_DAMAGE,
+            hits=TORCH_HEAD_AMALGAM_SOUL_BEAM_REPEAT,
+        )
+
+    tackle_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        TORCH_HEAD_AMALGAM_DEADLY_TACKLE_DAMAGE,
+        TORCH_HEAD_AMALGAM_BASE_TACKLE_DAMAGE,
+    )
+    weak_tackle_intent_damage = _ascension_value(
+        ascension_level,
+        DEADLY_ENEMIES_ASCENSION_LEVEL,
+        TORCH_HEAD_AMALGAM_DEADLY_WEAK_TACKLE_DAMAGE,
+        TORCH_HEAD_AMALGAM_BASE_WEAK_TACKLE_DAMAGE,
+    )
 
     states: dict[str, MonsterState] = {
-        "TACKLE_1_MOVE": MoveState("TACKLE_1_MOVE", tackle, [attack_intent(tackle_dmg)], follow_up_id="TACKLE_2_MOVE"),
-        "TACKLE_2_MOVE": MoveState("TACKLE_2_MOVE", tackle, [attack_intent(tackle_dmg)], follow_up_id="BEAM_MOVE"),
-        "BEAM_MOVE": MoveState("BEAM_MOVE", soul_beam, [multi_attack_intent(soul_beam_dmg, soul_beam_hits)], follow_up_id="TACKLE_3_MOVE"),
-        "TACKLE_3_MOVE": MoveState("TACKLE_3_MOVE", weak_tackle, [attack_intent(weak_tackle_dmg)], follow_up_id="TACKLE_4_MOVE"),
-        "TACKLE_4_MOVE": MoveState("TACKLE_4_MOVE", weak_tackle, [attack_intent(weak_tackle_dmg)], follow_up_id="BEAM_MOVE"),
+        TORCH_HEAD_AMALGAM_TACKLE_1_MOVE: MoveState(
+            TORCH_HEAD_AMALGAM_TACKLE_1_MOVE,
+            tackle,
+            [attack_intent(tackle_intent_damage)],
+            follow_up_id=TORCH_HEAD_AMALGAM_TACKLE_2_MOVE,
+        ),
+        TORCH_HEAD_AMALGAM_TACKLE_2_MOVE: MoveState(
+            TORCH_HEAD_AMALGAM_TACKLE_2_MOVE,
+            tackle,
+            [attack_intent(tackle_intent_damage)],
+            follow_up_id=TORCH_HEAD_AMALGAM_BEAM_MOVE,
+        ),
+        TORCH_HEAD_AMALGAM_BEAM_MOVE: MoveState(
+            TORCH_HEAD_AMALGAM_BEAM_MOVE,
+            soul_beam,
+            [multi_attack_intent(TORCH_HEAD_AMALGAM_SOUL_BEAM_DAMAGE, TORCH_HEAD_AMALGAM_SOUL_BEAM_REPEAT)],
+            follow_up_id=TORCH_HEAD_AMALGAM_TACKLE_3_MOVE,
+        ),
+        TORCH_HEAD_AMALGAM_TACKLE_3_MOVE: MoveState(
+            TORCH_HEAD_AMALGAM_TACKLE_3_MOVE,
+            weak_tackle,
+            [attack_intent(weak_tackle_intent_damage)],
+            follow_up_id=TORCH_HEAD_AMALGAM_TACKLE_4_MOVE,
+        ),
+        TORCH_HEAD_AMALGAM_TACKLE_4_MOVE: MoveState(
+            TORCH_HEAD_AMALGAM_TACKLE_4_MOVE,
+            weak_tackle,
+            [attack_intent(weak_tackle_intent_damage)],
+            follow_up_id=TORCH_HEAD_AMALGAM_BEAM_MOVE,
+        ),
     }
 
-    creature.apply_power(PowerId.MINION, 1)
-    return creature, MonsterAI(states, "TACKLE_1_MOVE")
+    creature.apply_power(PowerId.MINION, TORCH_HEAD_AMALGAM_MINION)
+    return creature, MonsterAI(states, TORCH_HEAD_AMALGAM_TACKLE_1_MOVE)
 
 
 # ========================================================================

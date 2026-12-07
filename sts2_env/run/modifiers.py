@@ -21,6 +21,7 @@ from sts2_env.run.rewards import (
     generate_combat_reward_cards,
     generate_uniform_noncombat_cards,
 )
+from sts2_env.run.rest_site import SmithOption
 
 
 PANDORAS_BOX_RELIC_ID = "PANDORAS_BOX"
@@ -129,6 +130,9 @@ class ModifierModel:
     def generate_neow_event_result(self, run_state) -> EventResult | None:
         return None
 
+    def has_neow_event_option(self) -> bool:
+        return False
+
     def _remove_pandoras_box(self, run_state) -> None:
         for player in run_state.players:
             player.remove_relic_from_grab_bag(PANDORAS_BOX_RELIC_ID)
@@ -137,6 +141,9 @@ class ModifierModel:
 class DraftModifier(ModifierModel):
     def __init__(self) -> None:
         super().__init__("draft", clears_player_deck=True)
+
+    def has_neow_event_option(self) -> bool:
+        return True
 
     def generate_neow_event_result(self, run_state) -> EventResult:
         rewards = [
@@ -161,6 +168,9 @@ class InsanityModifier(ModifierModel):
     def __init__(self) -> None:
         super().__init__("insanity", clears_player_deck=True)
 
+    def has_neow_event_option(self) -> bool:
+        return True
+
     def generate_neow_event_result(self, run_state) -> EventResult:
         cards = generate_uniform_noncombat_cards(
             run_state,
@@ -179,6 +189,9 @@ class InsanityModifier(ModifierModel):
 class AllStarModifier(ModifierModel):
     def __init__(self) -> None:
         super().__init__("all_star")
+
+    def has_neow_event_option(self) -> bool:
+        return True
 
     def generate_neow_event_result(self, run_state) -> EventResult:
         cards = generate_uniform_noncombat_cards(
@@ -268,6 +281,9 @@ class BigGameHunterModifier(ModifierModel):
             replace_treasure_with_elite=replace_treasure,
             act_index=act_index,
             num_elites_override=round(current_elites * BIG_GAME_HUNTER_ELITE_COUNT_MULTIPLIER),
+            # C# BigGameHunter.ModifyGeneratedMap: PointTypesThatIgnoreRules
+            # = { MapPointType.Elite }
+            ignore_rules_for=frozenset({MapPointType.ELITE}),
         )
 
     def modify_card_reward_creation_options(self, player, options, reward, room, run_state):
@@ -446,7 +462,7 @@ class MidasModifier(ModifierModel):
         return modified
 
     def modify_rest_site_options(self, player, options, run_state):
-        return [option for option in options if option.option_id != "SMITH"]
+        return [option for option in options if option.option_id != SmithOption.OPTION_ID]
 
 
 class NightTerrorsModifier(ModifierModel):
@@ -482,6 +498,9 @@ class SpecializedModifier(ModifierModel):
     def __init__(self) -> None:
         super().__init__("specialized")
 
+    def has_neow_event_option(self) -> bool:
+        return True
+
     def generate_neow_event_result(self, run_state) -> EventResult:
         cards = generate_uniform_noncombat_cards(
             run_state,
@@ -501,6 +520,9 @@ class SpecializedModifier(ModifierModel):
 class SealedDeckModifier(ModifierModel):
     def __init__(self) -> None:
         super().__init__("sealed_deck", clears_player_deck=True)
+
+    def has_neow_event_option(self) -> bool:
+        return True
 
     def generate_neow_event_result(self, run_state) -> EventResult:
         cards = generate_combat_reward_cards(

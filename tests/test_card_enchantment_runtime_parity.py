@@ -6,9 +6,11 @@ from sts2_env.cards.factory import create_card
 from sts2_env.cards.ironclad import create_ironclad_starter_deck
 from sts2_env.cards.ironclad_basic import make_defend_ironclad, make_strike_ironclad
 from sts2_env.core.combat import CombatState
-from sts2_env.core.enums import CardId, CardType, PowerId
+from sts2_env.core.enums import CardId, CardRarity, CardTag, CardType, PowerId
 from sts2_env.core.rng import Rng
 from sts2_env.monsters.act1_weak import create_shrinker_beetle
+from sts2_env.relics.shop_event import Claws
+from sts2_env.relics.shop_event import GnarledHammer, Kifuda
 from sts2_env.run.rest_site import CloneOption
 from sts2_env.run.reward_objects import RelicReward
 from sts2_env.run.run_manager import RunManager
@@ -27,6 +29,10 @@ def _make_combat(deck, character_id="Ironclad") -> CombatState:
     return combat
 
 
+def _basic_strikes(cards):
+    return [card for card in cards if card.rarity == CardRarity.BASIC and CardTag.STRIKE in card.tags]
+
+
 def test_player_state_enchant_helpers_mark_cards():
     player = PlayerState(character_id="Ironclad", deck=create_ironclad_starter_deck())
 
@@ -34,7 +40,7 @@ def test_player_state_enchant_helpers_mark_cards():
     assert enchanted == 1
     assert any(card.has_enchantment("Clone") for card in player.deck)
 
-    basic_strikes = [card for card in player.deck if card.rarity.name == "BASIC" and "STRIKE" in card.card_id.name]
+    basic_strikes = _basic_strikes(player.deck)
     player.enchant_basic_strikes("TezcatarasEmber")
     assert all(
         card.has_enchantment("TezcatarasEmber")
@@ -125,7 +131,7 @@ def test_event_enchant_relics_apply_expected_enchantments():
     player.deck = create_ironclad_starter_deck()
 
     assert player.obtain_relic("NUTRITIOUS_SOUP")
-    basic_strikes = [card for card in player.deck if card.rarity.name == "BASIC" and "STRIKE" in card.card_id.name]
+    basic_strikes = _basic_strikes(player.deck)
     assert all(card.has_enchantment("TezcatarasEmber") for card in basic_strikes)
 
     goopy_candidates = [card for card in player.deck if can_enchant_card(card, "Goopy")]
@@ -226,6 +232,92 @@ def test_claws_preserves_upgrade_and_enchantments_when_transforming_to_maul():
     assert transformed.card_id.name == "MAUL"
     assert transformed.upgraded
     assert transformed.has_enchantment("Clone")
+
+
+def test_claws_can_confirm_without_transforming_any_cards():
+    run_state = RunState(seed=103, character_id="Ironclad")
+    run_state.initialize_run()
+    run_state.enable_deck_choice_requests = True
+    strike = make_strike_ironclad()
+    defend = make_defend_ironclad()
+    run_state.player.deck = [strike, defend]
+
+    run_state.player.obtain_relic("CLAWS")
+
+    choice = run_state.pending_choice
+    assert choice is not None
+    assert choice.allow_skip is True
+    assert choice.min_choices == 0
+    assert choice.max_choices == min(Claws.CARDS, len(run_state.player.deck))
+
+    assert run_state.resolve_pending_choice(None)
+    assert run_state.pending_choice is None
+    assert run_state.player.deck == [strike, defend]
+    assert all(card.card_id != CardId.MAUL for card in run_state.player.deck)
+
+
+def test_claws_excludes_quest_cards_from_transform_choices():
+    run_state = RunState(seed=107, character_id="Ironclad")
+    run_state.initialize_run()
+    run_state.enable_deck_choice_requests = True
+    quest = create_card(CardId.LANTERN_KEY)
+    strike = make_strike_ironclad()
+    run_state.player.deck = [quest, strike]
+
+    run_state.player.obtain_relic("CLAWS")
+
+    choice = run_state.pending_choice
+    assert choice is not None
+    assert [option.card for option in choice.options] == [strike]
+    assert choice.max_choices == 1
+
+    assert run_state.resolve_pending_choice(0)
+    assert run_state.resolve_pending_choice(None)
+    assert run_state.player.deck[0] is quest
+    assert run_state.player.deck[0].card_type == CardType.QUEST
+    assert run_state.player.deck[1].card_id == CardId.MAUL
+
+
+def test_gnarled_hammer_can_confirm_without_enchanting_any_attacks():
+    run_state = RunState(seed=109, character_id="Ironclad")
+    run_state.initialize_run()
+    run_state.enable_deck_choice_requests = True
+    attacks = [make_strike_ironclad(), make_strike_ironclad()]
+    run_state.player.deck = attacks[:]
+
+    run_state.player.obtain_relic("GNARLED_HAMMER")
+
+    choice = run_state.pending_choice
+    assert choice is not None
+    assert choice.allow_skip is True
+    assert choice.min_choices == 0
+    assert choice.max_choices == min(GnarledHammer.CARDS, len(attacks))
+    assert [option.card for option in choice.options] == attacks
+
+    assert run_state.resolve_pending_choice(None)
+    assert run_state.pending_choice is None
+    assert all(not card.has_enchantment("Sharp") for card in attacks)
+
+
+def test_kifuda_can_confirm_without_enchanting_any_cards():
+    run_state = RunState(seed=113, character_id="Ironclad")
+    run_state.initialize_run()
+    run_state.enable_deck_choice_requests = True
+    deck = [make_strike_ironclad(), make_defend_ironclad()]
+    run_state.player.deck = deck[:]
+
+    run_state.player.obtain_relic("KIFUDA")
+
+    choice = run_state.pending_choice
+    assert choice is not None
+    assert choice.allow_skip is True
+    assert choice.min_choices == 0
+    assert choice.max_choices == min(Kifuda.CARDS, len(deck))
+    assert [option.card for option in choice.options] == deck
+
+    assert run_state.resolve_pending_choice(None)
+    assert run_state.pending_choice is None
+    assert all(not card.has_enchantment("Adroit") for card in deck)
 
 
 def test_run_level_relic_hooks_fire_for_curse_add_and_potion_procure():
@@ -338,6 +430,45 @@ def test_runtime_enchantments_cover_draw_energy_autoplay_and_replay():
     assert glam_combat.enemies[0].current_hp == glam_combat.enemies[0].max_hp - 6
 
 
+def test_modify_shuffle_order_dispatch_matches_csharp_initial_flag():
+    """C# Hook.ModifyShuffleOrder (Hook.cs:2004-2009): both the combat-start
+    shuffle (CardPile.cs:79, isInitialShuffle=true) and standard shuffles
+    (CardPileCmd.cs:877, isInitialShuffle=false) run through one dispatch;
+    PerfectFit only reorders standard shuffles (PerfectFit.cs:12)."""
+    from sts2_env.core.hooks import modify_shuffle_order
+
+    combat = _make_combat(create_ironclad_starter_deck())
+    perfect_fit = make_strike_ironclad()
+    perfect_fit.add_enchantment("PerfectFit", 1)
+    cards = [make_defend_ironclad(), perfect_fit, make_defend_ironclad()]
+
+    modify_shuffle_order(combat, combat.player, cards, is_initial_shuffle=True)
+    assert cards[1] is perfect_fit  # initial shuffle leaves the order untouched
+
+    modify_shuffle_order(combat, combat.player, cards, is_initial_shuffle=False)
+    assert cards[0] is perfect_fit  # standard shuffle moves it to the top
+
+
+def test_imbued_moves_to_bottom_of_draw_pile_at_turn_one_draw():
+    """C# CombatManager.cs:659-664: on turn 1, cards whose enchantment sets
+    ShouldStartAtBottomOfDrawPile (Imbued, Imbued.cs:11) are moved to the
+    bottom of the draw pile before Innate cards move to the top.  The
+    placement happens at the turn-1 draw step, NOT during the initial
+    shuffle (CardPile.cs:79), so cards generated during before_combat_start
+    can never land below an Imbued card."""
+    imbued = make_defend_ironclad()
+    imbued.add_enchantment("Imbued", 1)
+    deck = [make_defend_ironclad() for _ in range(5)] + [imbued]
+    combat = _make_combat(deck)
+    state = combat.current_player_state
+
+    combat._reset_player_combat_state(state)  # noqa: SLF001
+    combat._prepare_opening_draw_for_owner(combat.player, 5)  # noqa: SLF001
+
+    assert state.draw[-1] is imbued
+    assert all(not card.has_enchantment("Imbued") for card in state.draw[:-1])
+
+
 def test_eternal_cards_are_not_removable_and_perfect_fit_moves_to_top_on_shuffle():
     player = PlayerState(character_id="Ironclad", deck=create_ironclad_starter_deck())
     player.deck[0].add_enchantment("TezcatarasEmber", 1)
@@ -371,7 +502,10 @@ def test_nimble_uses_reference_gains_block_not_base_block_presence():
     alignment = create_card(CardId.ALIGNMENT)
     entrench = create_card(CardId.ENTRENCH)
 
-    assert alignment.base_block == 0
+    # Nimble.cs CanEnchant requires card.GainsBlock (CardModel.cs:670 defaults to
+    # false; Entrench.cs overrides it to true). Alignment has neither a BlockVar
+    # nor a GainsBlock override, so its base_block stays unset (None).
+    assert alignment.base_block is None
     assert not alignment.gains_block
     assert not can_enchant_card(alignment, "Nimble")
 

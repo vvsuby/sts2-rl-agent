@@ -16,7 +16,7 @@ from sts2_env.cards.base import (
 )
 from sts2_env.cards.enchantments import can_enchant_card
 from sts2_env.cards.factory import create_card, create_transform_card, eligible_character_cards
-from sts2_env.core.enums import CardId, CardRarity, CardType, TargetType
+from sts2_env.core.enums import CardId, CardRarity, CardTag, CardType, TargetType
 from sts2_env.cards.status import (
     make_bad_luck,
     make_clumsy,
@@ -47,7 +47,7 @@ from sts2_env.run.reward_objects import (
     TransformCardsReward,
     UpgradeCardsReward,
 )
-from sts2_env.run.rewards import generate_noncombat_reward_cards
+from sts2_env.run.rewards import CARD_CREATION_SOURCE_OTHER, generate_noncombat_reward_cards
 from sts2_env.run.events import EventModel, EventOption, EventResult, register_event
 from sts2_env.run.rest_site import execute_rest_site_heal, rest_site_heal_amount
 from sts2_env.characters.all import ALL_CHARACTERS
@@ -104,6 +104,29 @@ _CHARACTER_POTION_IDS: dict[str, tuple[str, ...]] = {
     "Necrobinder": ("PotionOfDoom", "PotOfGhouls", "BoneBrew"),
 }
 
+_CHARACTER_POTION_EPOCH_IDS: dict[str, str] = {
+    "Ironclad": "IRONCLAD4_EPOCH",
+    "Silent": "SILENT4_EPOCH",
+    "Defect": "DEFECT4_EPOCH",
+    "Regent": "REGENT4_EPOCH",
+    "Necrobinder": "NECROBINDER4_EPOCH",
+}
+
+_UNLOCKED_EPOCHS_KEY = "unlocked_epochs"
+_DISCOVERED_EPOCHS_KEY = "discovered_epochs"
+_POTION1_EPOCH_ID = "POTION1_EPOCH"
+_POTION2_EPOCH_ID = "POTION2_EPOCH"
+_POTION1_EPOCH_POTION_IDS = frozenset({
+    "BeetleJuice",
+    "MazalethsGift",
+    "DropletOfPrecognition",
+})
+_POTION2_EPOCH_POTION_IDS = frozenset({
+    "PowderedDemise",
+    "ShipInABottle",
+    "TouchOfInsanity",
+})
+
 _SHARED_POTION_IDS: tuple[str, ...] = (
     "AttackPotion",
     "BeetleJuice",
@@ -153,16 +176,47 @@ _SHARED_POTION_IDS: tuple[str, ...] = (
 )
 
 
+def _explicit_unlocked_epoch_ids(run_state: RunState) -> frozenset[str] | None:
+    unlock_state = getattr(run_state.player, "unlock_state", {})
+    if _UNLOCKED_EPOCHS_KEY in unlock_state:
+        return frozenset(unlock_state[_UNLOCKED_EPOCHS_KEY])
+    if _DISCOVERED_EPOCHS_KEY in unlock_state:
+        return frozenset(unlock_state[_DISCOVERED_EPOCHS_KEY])
+    discovered = getattr(run_state.player, "discovered_epochs", ())
+    if discovered:
+        return frozenset(discovered)
+    return None
+
+
+def _event_character_potion_ids(run_state: RunState, unlocked_epochs: frozenset[str] | None) -> tuple[str, ...]:
+    character_id = run_state.player.character_id
+    if unlocked_epochs is not None and _CHARACTER_POTION_EPOCH_IDS.get(character_id) not in unlocked_epochs:
+        return ()
+    return _CHARACTER_POTION_IDS.get(character_id, ())
+
+
+def _event_shared_potion_ids(unlocked_epochs: frozenset[str] | None) -> tuple[str, ...]:
+    if unlocked_epochs is None:
+        return _SHARED_POTION_IDS
+    excluded: set[str] = set()
+    if _POTION1_EPOCH_ID not in unlocked_epochs:
+        excluded.update(_POTION1_EPOCH_POTION_IDS)
+    if _POTION2_EPOCH_ID not in unlocked_epochs:
+        excluded.update(_POTION2_EPOCH_POTION_IDS)
+    return tuple(potion_id for potion_id in _SHARED_POTION_IDS if potion_id not in excluded)
+
+
 def _event_potion_options(run_state: RunState):
     by_id = {model.potion_id: model for model in all_potion_models()}
+    unlocked_epochs = _explicit_unlocked_epoch_ids(run_state)
     character = [
         by_id[potion_id]
-        for potion_id in _CHARACTER_POTION_IDS.get(run_state.player.character_id, ())
+        for potion_id in _event_character_potion_ids(run_state, unlocked_epochs)
         if potion_id in by_id
     ]
     shared = [
         by_id[potion_id]
-        for potion_id in _SHARED_POTION_IDS
+        for potion_id in _event_shared_potion_ids(unlocked_epochs)
         if potion_id in by_id
     ]
     return [*character, *shared]
@@ -222,15 +276,6 @@ def _add_random_character_card(
 
 
 def _upgrade_n_cards(run_state: RunState, count: int, rng=None) -> int:
-    if _should_defer_event_rewards(run_state):
-        run_state.pending_rewards.append(
-            UpgradeCardsReward(
-                run_state.player.player_id,
-                count=count,
-                cards=run_state.player.upgradable_deck_cards(),
-            )
-        )
-        return 0
     return run_state.player.upgrade_random_cards(None, count, rng=rng)
 
 
@@ -275,18 +320,6 @@ def _transform_n_cards(run_state: RunState, count: int, rng=None) -> int:
         if transformed >= count:
             break
     return transformed
-
-
-def _remove_n_cards(run_state: RunState, count: int) -> int:
-    removed = 0
-    remaining = []
-    for card in run_state.player.deck:
-        if removed < count and card.rarity.name != "QUEST" and card.is_removable:
-            removed += 1
-            continue
-        remaining.append(card)
-    run_state.player.deck = remaining
-    return removed
 
 
 def _upgrade_selected_cards(cards: list, run_state: RunState) -> int:
@@ -459,17 +492,20 @@ class Amalgamator(EventModel):
     """Remove 2 Strike/Defend cards and gain UltimateStrike/UltimateDefend."""
 
     event_id = "Amalgamator"
+    _REQUIRED_BASIC_CARDS = 2
+    _STRIKE_TAG = CardTag.STRIKE
+    _DEFEND_TAG = CardTag.DEFEND
 
     @staticmethod
-    def _is_valid(card, tag: str) -> bool:
+    def _is_valid(card, tag: CardTag) -> bool:
         if card.rarity != CardRarity.BASIC or not card.is_removable:
             return False
-        return tag in card.card_id.name
+        return tag in card.tags
 
     def is_allowed(self, run_state: RunState) -> bool:
         return all(
-            sum(1 for c in player.deck if self._is_valid(c, "STRIKE")) >= 2
-            and sum(1 for c in player.deck if self._is_valid(c, "DEFEND")) >= 2
+            sum(1 for c in player.deck if self._is_valid(c, self._STRIKE_TAG)) >= self._REQUIRED_BASIC_CARDS
+            and sum(1 for c in player.deck if self._is_valid(c, self._DEFEND_TAG)) >= self._REQUIRED_BASIC_CARDS
             for player in run_state.players
         )
 
@@ -483,8 +519,8 @@ class Amalgamator(EventModel):
 
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
         if option_id == "combine_strikes":
-            candidates = [card for card in run_state.player.deck if self._is_valid(card, "STRIKE")]
-            if len(candidates) < 2:
+            candidates = [card for card in run_state.player.deck if self._is_valid(card, self._STRIKE_TAG)]
+            if len(candidates) < self._REQUIRED_BASIC_CARDS:
                 return EventResult(finished=True, description="No valid Strikes to combine.")
             if _should_defer_event_rewards(run_state):
                 return _event_result_with_rewards(
@@ -492,7 +528,7 @@ class Amalgamator(EventModel):
                     [
                         RemoveCardReward(
                             run_state.player.player_id,
-                            count=2,
+                            count=self._REQUIRED_BASIC_CARDS,
                             cards=candidates,
                             after_selected=lambda: run_state.player.add_card_instance_to_deck(
                                 create_card(CardId.ULTIMATE_STRIKE)
@@ -510,13 +546,13 @@ class Amalgamator(EventModel):
                     EventResult(finished=True, description="Combined 2 Strikes into Ultimate Strike."),
                 )[-1],
                 allow_skip=False,
-                min_count=2,
-                max_count=2,
+                min_count=self._REQUIRED_BASIC_CARDS,
+                max_count=self._REQUIRED_BASIC_CARDS,
                 description="Choose 2 Strikes to remove.",
             )
         if option_id == "combine_defends":
-            candidates = [card for card in run_state.player.deck if self._is_valid(card, "DEFEND")]
-            if len(candidates) < 2:
+            candidates = [card for card in run_state.player.deck if self._is_valid(card, self._DEFEND_TAG)]
+            if len(candidates) < self._REQUIRED_BASIC_CARDS:
                 return EventResult(finished=True, description="No valid Defends to combine.")
             if _should_defer_event_rewards(run_state):
                 return _event_result_with_rewards(
@@ -524,7 +560,7 @@ class Amalgamator(EventModel):
                     [
                         RemoveCardReward(
                             run_state.player.player_id,
-                            count=2,
+                            count=self._REQUIRED_BASIC_CARDS,
                             cards=candidates,
                             after_selected=lambda: run_state.player.add_card_instance_to_deck(
                                 create_card(CardId.ULTIMATE_DEFEND)
@@ -542,8 +578,8 @@ class Amalgamator(EventModel):
                     EventResult(finished=True, description="Combined 2 Defends into Ultimate Defend."),
                 )[-1],
                 allow_skip=False,
-                min_count=2,
-                max_count=2,
+                min_count=self._REQUIRED_BASIC_CARDS,
+                max_count=self._REQUIRED_BASIC_CARDS,
                 description="Choose 2 Defends to remove.",
             )
         return EventResult(finished=True, description="Nothing happened.")
@@ -745,6 +781,8 @@ class ColorfulPhilosophers(EventModel):
     event_id = "ColorfulPhilosophers"
 
     _POOL_ORDER = ("Necrobinder", "Ironclad", "Regent", "Silent", "Defect")
+    _REWARD_OPTION_COUNT = 3
+    _REWARD_RARITIES = (CardRarity.COMMON, CardRarity.UNCOMMON, CardRarity.RARE)
 
     def __init__(self) -> None:
         self._choices: dict[str, str] = {}
@@ -775,14 +813,16 @@ class ColorfulPhilosophers(EventModel):
         rewards = [
             CardReward(
                 run_state.player.player_id,
-                option_count=3,
+                option_count=self._REWARD_OPTION_COUNT,
                 character_ids=(character_id,),
-                forced_rarities=(rarity, rarity, rarity),
                 use_default_character_pool=False,
                 generation_context=None,
-                card_creation_source="other",
+                card_creation_source=CARD_CREATION_SOURCE_OTHER,
+                allow_rarity_modifications=False,
+                card_pool_rarity_filter=rarity,
+                use_uniform_noncombat_odds=True,
             )
-            for rarity in (CardRarity.COMMON, CardRarity.UNCOMMON, CardRarity.RARE)
+            for rarity in self._REWARD_RARITIES
         ]
         return EventResult(
             finished=True,
@@ -889,12 +929,14 @@ class Darv(EventModel):
             RelicId.BLACK_STAR.name,
             RelicId.CALLING_BELL.name,
             RelicId.EMPTY_CAGE.name,
-            RelicId.RUNIC_PYRAMID.name,
-            RelicId.SNECKO_EYE.name,
         ]
         modifiers = getattr(run_state, "modifiers", [])
         if not any(getattr(modifier, "clears_player_deck", False) for modifier in modifiers):
             source.append(RelicId.PANDORAS_BOX.name)
+        source.extend([
+            RelicId.RUNIC_PYRAMID.name,
+            RelicId.SNECKO_EYE.name,
+        ])
         if run_state.current_act_index == 1:
             source.append(rng.choice([RelicId.ECTOPLASM.name, RelicId.SOZU.name]))
         elif run_state.current_act_index == 2:
@@ -1323,10 +1365,11 @@ class Orobas(EventModel):
             (RelicId.SAND_CASTLE.name, {}),
         ]
         off_character_ids = [character.character_id for character in ALL_CHARACTERS if character.character_id != run_state.player.character_id]
+        sea_glass_character_id = rng.choice(off_character_ids) if off_character_ids else run_state.player.character_id
         if rng.next_float() < 0.3333333:
             pool1.append((RelicId.PRISMATIC_GEM.name, {}))
-        elif off_character_ids:
-            pool1.append((RelicId.SEA_GLASS.name, {"_character_id": rng.choice(off_character_ids)}))
+        else:
+            pool1.append((RelicId.SEA_GLASS.name, {"_character_id": sea_glass_character_id}))
         pool2: list[tuple[str, dict[str, object]]] = [
             (RelicId.ALCHEMICAL_COFFER.name, {}),
             (RelicId.DRIFTWOOD.name, {}),
@@ -1396,12 +1439,12 @@ class Pael(EventModel):
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
         rng = self.get_rng(run_state)
         pool1 = [RelicId.PAELS_FLESH.name, RelicId.PAELS_HORN.name, RelicId.PAELS_TEARS.name]
-        pool2 = [RelicId.PAELS_WING.name, RelicId.PAELS_GROWTH.name]
+        pool2 = [RelicId.PAELS_WING.name]
         if sum(1 for card in run_state.player.deck if can_enchant_card(card, "Goopy")) >= 3:
             pool2.append(RelicId.PAELS_CLAW.name)
         if len(run_state.player.removable_deck_cards()) >= 5:
             pool2.append(RelicId.PAELS_TOOTH.name)
-        pool2 = pool2 + pool2
+        pool2 = pool2 + pool2 + [RelicId.PAELS_GROWTH.name]
         pool3 = [RelicId.PAELS_EYE.name, RelicId.PAELS_BLOOD.name]
         if not run_state.player.has_event_pet():
             pool3.append(RelicId.PAELS_LEGION.name)
@@ -1668,41 +1711,58 @@ class SelfHelpBook(EventModel):
     """Enchant a card: Sharp +2 (Attack), Nimble +2 (Skill), or Swift +2 (Power)."""
 
     event_id = "SelfHelpBook"
+    OPTION_READ_BACK = "read_back"
+    OPTION_READ_PASSAGE = "read_passage"
+    OPTION_READ_ENTIRE = "read_entire"
+    OPTION_SKIP = "skip_book"
+
+    ENCHANTMENT_SHARP = "Sharp"
+    ENCHANTMENT_NIMBLE = "Nimble"
+    ENCHANTMENT_SWIFT = "Swift"
+    SHARP_AMOUNT = 2
+    NIMBLE_AMOUNT = 2
+    SWIFT_AMOUNT = 2
+
+    READ_BACK_DESCRIPTION = "Enchanted an Attack with Sharp +2."
+    READ_PASSAGE_DESCRIPTION = "Enchanted a Skill with Nimble +2."
+    READ_ENTIRE_DESCRIPTION = "Enchanted a Power with Swift +2."
+    SKIP_DESCRIPTION = "Closed the book without learning anything."
+
+    CHOICES = {
+        OPTION_READ_BACK: (ENCHANTMENT_SHARP, SHARP_AMOUNT, CardType.ATTACK, "Attack", READ_BACK_DESCRIPTION),
+        OPTION_READ_PASSAGE: (ENCHANTMENT_NIMBLE, NIMBLE_AMOUNT, CardType.SKILL, "Skill", READ_PASSAGE_DESCRIPTION),
+        OPTION_READ_ENTIRE: (ENCHANTMENT_SWIFT, SWIFT_AMOUNT, CardType.POWER, "Power", READ_ENTIRE_DESCRIPTION),
+    }
 
     def generate_initial_options(self, run_state: RunState) -> list[EventOption]:
         attack_available = any(
-            card.card_type == CardType.ATTACK and can_enchant_card(card, "Sharp")
+            card.card_type == CardType.ATTACK and can_enchant_card(card, self.ENCHANTMENT_SHARP)
             for card in run_state.player.deck
         )
         skill_available = any(
-            card.card_type == CardType.SKILL and can_enchant_card(card, "Nimble")
+            card.card_type == CardType.SKILL and can_enchant_card(card, self.ENCHANTMENT_NIMBLE)
             for card in run_state.player.deck
         )
         power_available = any(
-            card.card_type == CardType.POWER and can_enchant_card(card, "Swift")
+            card.card_type == CardType.POWER and can_enchant_card(card, self.ENCHANTMENT_SWIFT)
             for card in run_state.player.deck
         )
         if not any((attack_available, skill_available, power_available)):
-            return [EventOption("skip_book", "No Options", "No valid cards")]
+            return [EventOption(self.OPTION_SKIP, "No Options", "No valid cards")]
         return [
-            EventOption("read_back", "Read the Back", "Enchant an Attack with Sharp +2", enabled=attack_available),
-            EventOption("read_passage", "Read a Passage", "Enchant a Skill with Nimble +2", enabled=skill_available),
-            EventOption("read_entire", "Read Entire Book", "Enchant a Power with Swift +2", enabled=power_available),
+            EventOption(self.OPTION_READ_BACK, "Read the Back", "Enchant an Attack with Sharp +2", enabled=attack_available),
+            EventOption(self.OPTION_READ_PASSAGE, "Read a Passage", "Enchant a Skill with Nimble +2", enabled=skill_available),
+            EventOption(self.OPTION_READ_ENTIRE, "Read Entire Book", "Enchant a Power with Swift +2", enabled=power_available),
         ]
 
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
-        mapping = {
-            "read_back": ("Sharp", 2, "ATTACK", "Enchanted an Attack with Sharp +2."),
-            "read_passage": ("Nimble", 2, "SKILL", "Enchanted a Skill with Nimble +2."),
-            "read_entire": ("Swift", 2, "POWER", "Enchanted a Power with Swift +2."),
-        }
-        enchantment, amount, card_type_name, description = mapping.get(
+        if option_id == self.OPTION_SKIP:
+            return EventResult(finished=True, description=self.SKIP_DESCRIPTION)
+        enchantment, amount, card_type, card_type_label, description = self.CHOICES.get(
             option_id,
-            ("Swift", 2, "POWER", "Enchanted a Power with Swift +2."),
+            self.CHOICES[self.OPTION_READ_ENTIRE],
         )
-        if option_id == "skip_book":
-            return EventResult(finished=True, description="Closed the book without learning anything.")
-        candidates = [card for card in run_state.player.deck if card.card_type.name == card_type_name]
+        candidates = [card for card in run_state.player.deck if card.card_type == card_type]
         candidates = [card for card in candidates if can_enchant_card(card, enchantment)]
         if _should_defer_event_rewards(run_state):
             return _event_result_with_rewards(
@@ -1710,7 +1770,7 @@ class SelfHelpBook(EventModel):
                 [EnchantCardsReward(run_state.player.player_id, enchantment=enchantment, amount=amount, count=1, cards=candidates)],
             )
         return self.request_card_choice(
-            prompt=f"Choose a {card_type_name.title()} to enchant",
+            prompt=f"Choose a {card_type_label} to enchant",
             cards=candidates,
             source_pile="deck",
             resolver=lambda selected: (

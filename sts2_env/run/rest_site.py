@@ -11,6 +11,8 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from sts2_env.relics.base import RelicId
+
 if TYPE_CHECKING:
     from sts2_env.run.reward_objects import Reward
     from sts2_env.run.run_state import PlayerState
@@ -67,8 +69,10 @@ def execute_rest_site_heal(player: PlayerState, *, is_mimicked: bool = False) ->
 class HealOption(RestSiteOption):
     """Heal floor(maxHp * 0.3) HP."""
 
+    OPTION_ID = "HEAL"
+
     def __init__(self) -> None:
-        super().__init__(option_id="HEAL", label="Rest", description="Heal 30% of max HP")
+        super().__init__(option_id=self.OPTION_ID, label="Rest", description="Heal 30% of max HP")
 
     def execute(self, player: PlayerState, **kwargs: Any) -> str:
         healed = execute_rest_site_heal(player)
@@ -78,9 +82,11 @@ class HealOption(RestSiteOption):
 class SmithOption(RestSiteOption):
     """Upgrade 1 card from deck."""
 
+    OPTION_ID = "SMITH"
+
     def __init__(self, has_upgradable: bool = True) -> None:
         super().__init__(
-            option_id="SMITH",
+            option_id=self.OPTION_ID,
             label="Smith",
             description="Upgrade a card",
             enabled=has_upgradable,
@@ -110,8 +116,10 @@ class SmithOption(RestSiteOption):
 class DigOption(RestSiteOption):
     """Obtain a relic (requires Shovel relic)."""
 
+    OPTION_ID = "DIG"
+
     def __init__(self) -> None:
-        super().__init__(option_id="DIG", label="Dig", description="Obtain a random relic")
+        super().__init__(option_id=self.OPTION_ID, label="Dig", description="Obtain a random relic")
 
     def execute(self, player: PlayerState, **kwargs: Any) -> str:
         player.offer_relic_rewards(1)
@@ -121,35 +129,42 @@ class DigOption(RestSiteOption):
 class LiftOption(RestSiteOption):
     """Increment Girya counter. Max 3 lifts -> +1 Strength each."""
 
+    OPTION_ID = "LIFT"
+    MAX_LIFTS = 3
+
     def __init__(self, lifts_done: int = 0) -> None:
         super().__init__(
-            option_id="LIFT",
+            option_id=self.OPTION_ID,
             label="Lift",
             description="Exercise with Girya",
-            enabled=lifts_done < 3,
+            enabled=lifts_done < self.MAX_LIFTS,
         )
         self.lifts_done = lifts_done
 
     def execute(self, player: PlayerState, **kwargs: Any) -> str:
         for relic in player.get_relic_objects():
             lift = getattr(relic, "lift", None)
-            if callable(lift) and getattr(relic, "relic_id", None).name == "GIRYA":
+            if callable(lift) and getattr(relic, "relic_id", None) == RelicId.GIRYA:
                 if lift():
                     self.lifts_done = getattr(relic, "_times_lifted", self.lifts_done + 1)
-                    return f"Lifted! ({self.lifts_done}/3)"
+                    return f"Lifted! ({self.lifts_done}/{self.MAX_LIFTS})"
                 return "Cannot lift further"
         self.lifts_done += 1
-        return f"Lifted! ({self.lifts_done}/3)"
+        return f"Lifted! ({self.lifts_done}/{self.MAX_LIFTS})"
 
 
 class CookOption(RestSiteOption):
     """Remove 2 cards, gain +9 Max HP."""
 
+    OPTION_ID = "COOK"
+    CARD_COUNT = 2
+    MAX_HP = 9
+
     def __init__(self, has_enough_removable: bool = True) -> None:
         super().__init__(
-            option_id="COOK",
+            option_id=self.OPTION_ID,
             label="Cook",
-            description="Remove 2 cards, gain 9 Max HP",
+            description=f"Remove {self.CARD_COUNT} cards, gain {self.MAX_HP} Max HP",
             enabled=has_enough_removable,
         )
 
@@ -157,36 +172,38 @@ class CookOption(RestSiteOption):
         card_indices = kwargs.get("card_indices", [])
         removed = 0
         for idx in sorted(card_indices, reverse=True):
-            if 0 <= idx < len(player.deck) and removed < 2 and player.deck[idx].is_removable:
+            if 0 <= idx < len(player.deck) and removed < self.CARD_COUNT and player.deck[idx].is_removable:
                 player.deck.pop(idx)
                 removed += 1
-        if removed == 2:
-            player.gain_max_hp(9)
-            return "Cooked: removed 2 cards, gained 9 Max HP"
+        if removed == self.CARD_COUNT:
+            player.gain_max_hp(self.MAX_HP)
+            return f"Cooked: removed {self.CARD_COUNT} cards, gained {self.MAX_HP} Max HP"
         candidates = player.removable_deck_cards()
-        if len(candidates) >= 2:
+        if len(candidates) >= self.CARD_COUNT:
             if player.request_deck_choice(
-                prompt="Choose 2 cards to cook away",
+                prompt=f"Choose {self.CARD_COUNT} cards to cook away",
                 cards=candidates,
                 resolver=lambda selected: (
                     [player.deck.remove(card) for card in selected if card in player.deck],
-                    player.gain_max_hp(9),
+                    player.gain_max_hp(self.MAX_HP),
                 ),
                 allow_skip=False,
-                min_count=2,
-                max_count=2,
+                min_count=self.CARD_COUNT,
+                max_count=self.CARD_COUNT,
                 require_manual_confirmation=True,
             ):
-                return "Choose 2 cards to remove"
+                return f"Choose {self.CARD_COUNT} cards to remove"
         return "Cook cancelled"
 
 
 class CloneOption(RestSiteOption):
     """Duplicate all cards with Clone enchantment (Pael's Growth relic)."""
 
+    OPTION_ID = "CLONE"
+
     def __init__(self) -> None:
         super().__init__(
-            option_id="CLONE",
+            option_id=self.OPTION_ID,
             label="Clone",
             description="Duplicate all Clone-enchanted cards",
         )
@@ -199,9 +216,11 @@ class CloneOption(RestSiteOption):
 class HatchOption(RestSiteOption):
     """Obtain the Byrdpip relic (from Byrdoni's Nest event pet)."""
 
+    OPTION_ID = "HATCH"
+
     def __init__(self) -> None:
         super().__init__(
-            option_id="HATCH",
+            option_id=self.OPTION_ID,
             label="Hatch",
             description="Hatch the egg",
         )
@@ -214,9 +233,11 @@ class HatchOption(RestSiteOption):
 class MendOption(RestSiteOption):
     """Heal another player (multiplayer only)."""
 
+    OPTION_ID = "MEND"
+
     def __init__(self) -> None:
         super().__init__(
-            option_id="MEND",
+            option_id=self.OPTION_ID,
             label="Mend",
             description="Heal another player for 30% of their max HP",
         )

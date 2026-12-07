@@ -18,15 +18,15 @@ from sts2_env.cards.factory import (
 )
 from sts2_env.core.card_pools import CardPoolId
 from sts2_env.core.selection import CardChoiceOption, PendingCardChoice
-from sts2_env.core.enums import CardId, CardRarity, CardType
+from sts2_env.core.enums import CardId, CardRarity, CardTag, CardType
 from sts2_env.core.rng import Rng, deterministic_hash_code
 from sts2_env.core.enums import MapPointType, RoomType
 from sts2_env.characters.all import get_character
 from sts2_env.map.map_point import MapCoord, MapPoint
 from sts2_env.map.generator import ActMap, generate_act_map
-from sts2_env.map.acts import ActConfig, get_act_config, ALL_ACTS
+from sts2_env.map.acts import ActConfig, ALL_ACTS
 from sts2_env.potions.base import PotionInstance
-from sts2_env.relics.base import RelicRarity
+from sts2_env.relics.base import RelicId, RelicRarity
 from sts2_env.cards.base import (
     CardInstance,
     capture_self_mutating_card_progress,
@@ -45,9 +45,14 @@ UNLOCK_STATE_EPOCH_UNLOCK_COUNT_KEY = "epoch_unlock_count"
 FIRST_RUN_COUNT = 0
 SCROLL_BOXES_BUNDLE_COUNT = 2
 SCROLL_BOXES_COMMON_CARDS_PER_BUNDLE = 2
+SCROLL_BOXES_UNCOMMON_CARDS_PER_BUNDLE = 1
 SCROLL_BOXES_CLAW_CARDS_PER_BUNDLE = 3
 SCROLL_BOXES_CLAW_BUNDLE_CHANCE_PERCENT = 1
 SCROLL_BOXES_CLAW_BUNDLE_ROLL_BOUND = 100
+EVENT_PET_RELIC_IDS = frozenset({
+    RelicId.BYRDPIP.name,
+    RelicId.PAELS_LEGION.name,
+})
 
 
 @dataclass(frozen=True)
@@ -207,8 +212,25 @@ class PlayerState:
     def get_relic_objects(self) -> list[Any]:
         return self._ensure_relic_objects()
 
+    def tradable_relics(self) -> list[str]:
+        from sts2_env.relics.registry import create_relic_by_name
+
+        if len(self.relic_objects) != len(self.relics):
+            self._ensure_relic_objects()
+        tradable: list[str] = []
+        for index, relic_id in enumerate(self.relics):
+            relic = self.relic_objects[index] if index < len(self.relic_objects) else None
+            if getattr(getattr(relic, "relic_id", None), "name", None) != relic_id:
+                try:
+                    relic = create_relic_by_name(relic_id)
+                except KeyError:
+                    continue
+            if getattr(relic, "is_tradable", False):
+                tradable.append(relic_id)
+        return tradable
+
     def has_event_pet(self) -> bool:
-        return any(relic_id in {"BYRDPIP", "PAELS_LEGION"} for relic_id in self.relics)
+        return any(relic_id in EVENT_PET_RELIC_IDS for relic_id in self.relics)
 
     def _roll_relic_rarity(self, rng: Any) -> RelicRarity:
         roll = rng.next_float()
@@ -445,8 +467,8 @@ class PlayerState:
         enchanted = 0
         for card in self.deck:
             if (
-                card.rarity.name == "BASIC"
-                and "STRIKE" in card.card_id.name
+                card.rarity == CardRarity.BASIC
+                and CardTag.STRIKE in card.tags
                 and can_enchant_card(card, enchantment)
             ):
                 card.add_enchantment(enchantment, amount)
@@ -455,9 +477,9 @@ class PlayerState:
 
     def _coerce_card_id(self, name: str) -> CardId | None:
         if name == "Strike":
-            return next((card_id for card_id in get_character(self.character_id).card_pool if "STRIKE" in card_id.name), None)
+            return self._basic_card_id_with_tag(CardTag.STRIKE)
         if name == "Defend":
-            return next((card_id for card_id in get_character(self.character_id).card_pool if "DEFEND" in card_id.name), None)
+            return self._basic_card_id_with_tag(CardTag.DEFEND)
         candidates = {
             name,
             name.upper(),
@@ -467,6 +489,23 @@ class PlayerState:
             if candidate in CardId.__members__:
                 return CardId[candidate]
         return None
+
+    def _basic_card_id_with_tag(self, tag: CardTag) -> CardId | None:
+        from sts2_env.cards.reference_static_metadata import reference_metadata_by_card_id
+
+        metadata_by_card_id = reference_metadata_by_card_id()
+        return next(
+            (
+                card_id
+                for card_id in get_character(self.character_id).card_pool
+                if (
+                    (metadata := metadata_by_card_id.get(card_id)) is not None
+                    and metadata.rarity == CardRarity.BASIC
+                    and tag in metadata.tags
+                )
+            ),
+            None,
+        )
 
     def add_card_to_deck(self, name: str, upgraded: bool = False) -> bool:
         card_id = self._coerce_card_id(name)
@@ -523,7 +562,7 @@ class PlayerState:
     def basic_strike_defend_cards(self) -> list[CardInstance]:
         return [
             card for card in self.removable_deck_cards()
-            if card.rarity == CardRarity.BASIC and ("STRIKE" in card.card_id.name or "DEFEND" in card.card_id.name)
+            if card.rarity == CardRarity.BASIC and (CardTag.STRIKE in card.tags or CardTag.DEFEND in card.tags)
         ]
 
     def upgradable_deck_cards(self, card_type: CardType | None = None) -> list[CardInstance]:
@@ -660,38 +699,34 @@ class PlayerState:
         *,
         cards: list[CardInstance] | None = None,
         rng: Rng | None = None,
+        after_selected: Callable[[], None] | None = None,
     ) -> int:
         candidates = list(cards) if cards is not None else self.transformable_deck_cards()
         required = min(count, len(candidates))
+
+        def apply_transform(selected: list[CardInstance]) -> int:
+            transformed = self._transform_selected_cards(selected, rng=rng)
+            if after_selected is not None:
+                after_selected()
+            return transformed
+
         if required > 0 and self._can_auto_resolve_deck_choice(
             candidates,
             allow_skip=False,
             min_count=required,
             max_count=required,
         ):
-            return self._transform_selected_cards(candidates[:required], rng=rng)
+            return apply_transform(candidates[:required])
         if required > 0 and self.request_deck_choice(
             prompt=f"Choose {min(count, len(candidates))} cards to transform",
             cards=candidates,
-            resolver=lambda selected: self._transform_selected_cards(selected, rng=rng),
+            resolver=apply_transform,
             allow_skip=False,
             min_count=required,
             max_count=required,
         ):
             return 0
-        candidates = candidates[:count]
-        transformed = 0
-        for card in candidates[:count]:
-            replacement = create_transform_card(
-                card,
-                character_id=self.character_id,
-                rng=rng or self.run_state.rng.niche,
-                generation_context=None,
-                is_multiplayer=len(self.run_state.players) > 1,
-            )
-            self._apply_card_replacement(card, replacement)
-            transformed += 1
-        return transformed
+        return apply_transform(candidates[:count])
 
     def transform_basic_cards(self, count: int, upgrade: int = 0) -> int:
         basics = self.basic_strike_defend_cards()[:count]
@@ -792,26 +827,34 @@ class PlayerState:
         *,
         cards: list[CardInstance] | None = None,
         rng: Rng | None = None,
+        after_selected: Callable[[], None] | None = None,
     ) -> int:
         candidates = list(cards) if cards is not None else self.transformable_deck_cards()
         required = min(count, len(candidates))
+
+        def apply_transform(selected: list[CardInstance]) -> int:
+            transformed = self._transform_and_upgrade_selected(selected, rng=rng)
+            if after_selected is not None:
+                after_selected()
+            return transformed
+
         if required > 0 and self._can_auto_resolve_deck_choice(
             candidates,
             allow_skip=False,
             min_count=required,
             max_count=required,
         ):
-            return self._transform_and_upgrade_selected(candidates[:required], rng=rng)
+            return apply_transform(candidates[:required])
         if required > 0 and self.request_deck_choice(
             prompt=f"Choose {min(count, len(candidates))} cards to transform and upgrade",
             cards=candidates,
-            resolver=lambda selected: self._transform_and_upgrade_selected(selected, rng=rng),
+            resolver=apply_transform,
             allow_skip=False,
             min_count=required,
             max_count=required,
         ):
             return 0
-        return self._transform_and_upgrade_selected(candidates[:count], rng=rng)
+        return apply_transform(candidates[:count])
 
     def _apply_card_replacement(self, card: CardInstance, replacement: CardInstance) -> None:
         original_enchantments = dict(card.enchantments)
@@ -947,8 +990,11 @@ class PlayerState:
         roll_upgrade: bool = True,
         card_creation_source: str | None = None,
         allow_card_pool_modifications: bool = True,
+        allow_rarity_modifications: bool = True,
         has_custom_card_pool: bool = False,
         custom_card_ids: tuple[CardId, ...] | None = None,
+        card_pool_rarity_filter: CardRarity | None = None,
+        use_uniform_noncombat_odds: bool = False,
         cards: list[CardInstance] | None = None,
     ) -> None:
         from sts2_env.run.reward_objects import CardReward
@@ -967,8 +1013,11 @@ class PlayerState:
             roll_upgrade=roll_upgrade,
             card_creation_source=card_creation_source,
             allow_card_pool_modifications=allow_card_pool_modifications,
+            allow_rarity_modifications=allow_rarity_modifications,
             has_custom_card_pool=has_custom_card_pool,
             custom_card_ids=custom_card_ids,
+            card_pool_rarity_filter=card_pool_rarity_filter,
+            use_uniform_noncombat_odds=use_uniform_noncombat_odds,
             cards=cards,
         )
         self.run_state.pending_rewards.append(reward)
@@ -1150,9 +1199,11 @@ class PlayerState:
                 used_ids.add(card_id)
                 available_common.remove(card_id)
             available_uncommon = [card_id for card_id in uncommon_ids if card_id not in used_ids]
-            card_id = self.run_state.rng.rewards.choice(available_uncommon)
-            bundle.append(create_card(card_id))
-            used_ids.add(card_id)
+            for _ in range(SCROLL_BOXES_UNCOMMON_CARDS_PER_BUNDLE):
+                card_id = self.run_state.rng.rewards.choice(available_uncommon)
+                bundle.append(create_card(card_id))
+                used_ids.add(card_id)
+                available_uncommon.remove(card_id)
             bundles.append(bundle)
         self.run_state.pending_rewards.append(CardBundlesReward(self.player_id, bundles))
 
@@ -1188,7 +1239,6 @@ class PlayerState:
                 self.run_state,
                 options,
                 default_character_id=self.character_id,
-                rarity=rarity,
                 generation_context=None,
             )
         )
@@ -1281,6 +1331,11 @@ class PlayerState:
             setattr(relic, "is_melted", False)
             relic.enabled = True
         self.relic_objects.append(relic)
+        if self.run_state is not None:
+            for reward in list(self.run_state.active_card_rewards):
+                if reward.player_id != self.player_id:
+                    continue
+                reward.on_relic_obtained(relic, self.run_state)
         relic.after_obtained(self)
         return True
 
@@ -1338,6 +1393,89 @@ class RunRngSet:
         return self.map_rngs[act_index]
 
 
+class _EncounterGrabBag:
+    """C# MegaCrit.Sts2.Core.Helpers.GrabBag with the uniform weights used by
+    ActModel.GenerateRooms (every Add uses weight 1.0): draws without
+    replacement until empty, then the caller refills it."""
+
+    def __init__(self, entries: list):
+        self._entries = list(entries)
+
+    def any(self) -> bool:
+        return bool(self._entries)
+
+    def grab_and_remove(self, rng: Rng, predicate=None):
+        """C# GrabBag.GrabAndRemove: rejection-samples a weighted index until
+        the predicate matches; returns None when no entry can match."""
+        if predicate is not None and not any(predicate(e) for e in self._entries):
+            return None
+        if not self._entries:
+            return None
+        while True:
+            index = rng.next_int(0, len(self._entries) - 1)
+            entry = self._entries[index]
+            if predicate is None or predicate(entry):
+                self._entries.pop(index)
+                return entry
+
+
+class ActRoomSet:
+    """Per-act encounter queues: the encounter half of C#
+    MegaCrit.Sts2.Core.Rooms.RoomSet.
+
+    normal_encounters has one entry per potential normal fight (the first
+    ``num_weak`` are from the act's weak pool, the rest from its regular
+    pool); elite_encounters holds 15 entries; boss is rolled once per act.
+    Rooms pull ``list[visited % len]`` and visiting increments the counter
+    (C# RoomSet.NextNormalEncounter / NextEliteEncounter / NextBossEncounter /
+    MarkVisited).
+    """
+
+    def __init__(
+        self,
+        normal_encounters: list,
+        elite_encounters: list,
+        boss=None,
+        second_boss=None,
+    ):
+        self.normal_encounters = normal_encounters
+        self.elite_encounters = elite_encounters
+        self.boss = boss
+        self.second_boss = second_boss
+        self.normal_encounters_visited = 0
+        self.elite_encounters_visited = 0
+        self.boss_encounters_visited = 0
+
+    @property
+    def next_normal_encounter(self):
+        return self.normal_encounters[
+            self.normal_encounters_visited % len(self.normal_encounters)
+        ]
+
+    @property
+    def next_elite_encounter(self):
+        return self.elite_encounters[
+            self.elite_encounters_visited % len(self.elite_encounters)
+        ]
+
+    @property
+    def next_boss_encounter(self):
+        if self.boss_encounters_visited != 0 and self.second_boss is not None:
+            return self.second_boss
+        return self.boss
+
+    def mark_visited(self, room_type) -> None:
+        """C# RoomSet.MarkVisited."""
+        from sts2_env.core.enums import RoomType
+
+        if room_type == RoomType.MONSTER:
+            self.normal_encounters_visited += 1
+        elif room_type == RoomType.ELITE:
+            self.elite_encounters_visited += 1
+        elif room_type == RoomType.BOSS:
+            self.boss_encounters_visited += 1
+
+
 class RunState:
     """Complete run state, persisted across combats and rooms."""
 
@@ -1358,13 +1496,15 @@ class RunState:
         self.players: list[PlayerState] = [self.player]
 
         # Act / map state
-        self.acts: list[ActConfig] = [get_act_config(i) for i in range(len(ALL_ACTS))]
+        self.acts: list[ActConfig] = [act.to_mutable() for act in ALL_ACTS]
         self.current_act_index: int = 0
         self.map: ActMap | None = None
         self.visited_map_coords: list[MapCoord] = []
         self.map_point_history: list[MapPointHistoryEntry] = []
         self.act_floor: int = 0
         self.total_floor: int = 0
+        self._rooms_generated = False
+        self.act_rooms: dict[int, ActRoomSet] = {}
 
         # Event tracking
         self.visited_event_ids: set[str] = set()
@@ -1384,6 +1524,7 @@ class RunState:
         self.card_rarity_odds = CardRarityOdds(ascension_level)
         self.potion_reward_odds = PotionRewardOdds()
         self.pending_rewards: list[Any] = []
+        self.active_card_rewards: list[Any] = []
         self.pending_choice: PendingCardChoice | None = None
         self.enable_deck_choice_requests: bool = False
         self.defer_followup_rewards: bool = False
@@ -1467,8 +1608,96 @@ class RunState:
             player.populate_relic_grab_bag()
         for modifier in self.modifiers:
             modifier.after_relic_grab_bags_populated(self)
+        self._generate_rooms()
         self.generate_map()
         self._fire_after_act_entered()
+
+    def _generate_rooms(self) -> None:
+        if self._rooms_generated:
+            return
+        for act in self.acts:
+            self.rng.up_front.shuffle(act.event_ids)
+            act.events_visited = 0
+        self._generate_encounter_rooms()
+        self._rooms_generated = True
+
+    def _generate_encounter_rooms(self) -> None:
+        """Build each act's encounter queues (C# ActModel.GenerateRooms driven
+        by RunManager.GenerateRooms with State.Rng.UpFront).
+
+        - Normal queue: the first ``NumberOfWeakEncounters`` fights come from
+          the weak pool, the rest from the regular pool; both via a refill
+          shuffle-bag (C# GrabBag, all weights 1.0) with the
+          AddWithoutRepeatingTags rule (no shared tags with / equality to the
+          previous pick, falling back to any entry).
+        - Elite queue: 15 entries from the elite pool via the same bag.
+        - Boss: one rng.NextItem pick per act.
+        - Double boss (A10): the last act also rolls a distinct second boss.
+        """
+        from sts2_env.encounters import get_act_encounter_pools, shares_tags_with
+
+        def add_without_repeating_tags(
+            chosen: list, bag: _EncounterGrabBag, rng: Rng
+        ) -> None:
+            previous = chosen[-1] if chosen else None
+            candidate = bag.grab_and_remove(
+                rng,
+                predicate=lambda e: not shares_tags_with(e, previous) and e != previous,
+            )
+            if candidate is None:
+                candidate = bag.grab_and_remove(rng)
+            if candidate is not None:
+                chosen.append(candidate)
+
+        for act_index, act in enumerate(self.acts):
+            pools = get_act_encounter_pools(act_index)
+            rng = self.rng.up_front
+            # C#: _mapLength = actModel.GetNumberOfRooms(isMultiplayer) + 1;
+            # GenerateRooms fills one normal-queue entry per room
+            # (multiplayer removes one room).
+            num_rooms = act.num_rooms - (1 if len(self.players) > 1 else 0)
+            num_weak = act.num_weak_encounters
+
+            normal: list = []
+            weak_bag = _EncounterGrabBag(pools["weak"])
+            for _ in range(num_weak):
+                if not weak_bag.any():
+                    weak_bag = _EncounterGrabBag(pools["weak"])
+                add_without_repeating_tags(normal, weak_bag, rng)
+            regular_bag = _EncounterGrabBag(pools["normal"])
+            for _ in range(num_weak, num_rooms):
+                if not regular_bag.any():
+                    regular_bag = _EncounterGrabBag(pools["normal"])
+                add_without_repeating_tags(normal, regular_bag, rng)
+
+            elite: list = []
+            elite_bag = _EncounterGrabBag(pools["elite"])
+            for _ in range(15):
+                if not elite_bag.any():
+                    elite_bag = _EncounterGrabBag(pools["elite"])
+                add_without_repeating_tags(elite, elite_bag, rng)
+
+            boss = rng.choice(pools["boss"]) if pools["boss"] else None
+
+            second_boss = None
+            if act_index == len(self.acts) - 1 and self.has_double_boss and pools["boss"]:
+                others = [e for e in pools["boss"] if e != boss]
+                if others:
+                    second_boss = rng.choice(others)
+
+            self.act_rooms[act_index] = ActRoomSet(
+                normal_encounters=normal,
+                elite_encounters=elite,
+                boss=boss,
+                second_boss=second_boss,
+            )
+
+    def get_act_room_set(self, act_index: int) -> ActRoomSet:
+        room_set = self.act_rooms.get(act_index)
+        if room_set is None:
+            self._generate_encounter_rooms()
+            room_set = self.act_rooms[act_index]
+        return room_set
 
     def _apply_ascension_effects(self) -> None:
         """Apply all ascension effects matching AscensionManager.ApplyEffectsTo
@@ -1481,7 +1710,9 @@ class RunState:
           3 = Poverty          — Starting gold × 0.75
           4 = TightBelt        — -1 max potion slot
           5 = AscendersBane    — Add Ascender's Bane curse to deck
-          6 = Gloom            — Map gen effects (handled in generator.py)
+          6 = Inflation         — shop card-removal base cost 100 / +50 per
+                                  removal (handled in run/shop.py; C#
+                                  MerchantCardRemovalEntry)
           7 = Scarcity         — Card upgrade rate halved (0.125 instead of 0.25)
           8 = ToughEnemies     — Higher monster HP (handled per-monster)
           9 = DeadlyEnemies    — Higher monster damage (handled per-monster)
@@ -1638,9 +1869,26 @@ class RunState:
         last_point = self.map.get_point(last_coord)
         if last_point is None:
             return []
-        if any(getattr(modifier, "modifier_id", None) == "flight" for modifier in self.modifiers):
+        # C# MapTravel.GetTravelablePointsFrom (MapTravel.cs:14-21): when any
+        # hook listener allows free travel, every point in the next row is
+        # travelable instead of just the current point's children.
+        if self.should_allow_free_travel():
             return [point.coord for point in self.map.get_row(last_coord.row + 1)]
         return [c.coord for c in last_point.children]
+
+    def should_allow_free_travel(self) -> bool:
+        """C# Hook.ShouldAllowFreeTravel (Hook.cs:2485-2492): OR across all
+        hook listeners. The Flight modifier (Flight.cs:5) and WingedBoots
+        with charges remaining (WingedBoots.cs:52-55) allow ignoring map
+        paths when travelling."""
+        if any(getattr(modifier, "modifier_id", None) == "flight" for modifier in self.modifiers):
+            return True
+        for player in self.players:
+            for relic in player.get_relic_objects():
+                allows_free_travel = getattr(relic, "should_allow_free_travel", None)
+                if callable(allows_free_travel) and allows_free_travel():
+                    return True
+        return False
 
     def resolve_room_type(self, point_type: MapPointType, blacklist: set[RoomType] | None = None) -> RoomType:
         """Convert a MapPointType to a RoomType, rolling for Unknown rooms."""

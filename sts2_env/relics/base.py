@@ -330,6 +330,16 @@ class RelicId(Enum):
     # Rare (additions)
     CLOAK_CLASP = auto()
 
+    # Ancient (v0.107.1 Neow relic additions)
+    FISHING_ROD = auto()
+    HEFTY_TABLET = auto()
+    KALEIDOSCOPE = auto()
+    NEOWS_BONES = auto()
+    NEOWS_TALISMAN = auto()
+    PHIAL_HOLSTER = auto()
+    SILKEN_TRESS = auto()
+    WINGED_BOOTS = auto()
+
     # Special
     CIRCLET = auto()
     DEPRECATED_RELIC = auto()
@@ -359,6 +369,14 @@ class RelicInstance:
     rarity: RelicRarity = RelicRarity.COMMON
     pool: RelicPool = RelicPool.SHARED
     is_stackable: bool = False
+    has_upon_pickup_effect: bool = False
+    spawns_pets: bool = False
+    is_melted: bool = False
+    UNTRADABLE_RARITIES = frozenset({
+        RelicRarity.STARTER,
+        RelicRarity.EVENT,
+        RelicRarity.ANCIENT,
+    })
 
     def __init__(self, relic_id: RelicId):
         self.relic_id = relic_id
@@ -366,6 +384,20 @@ class RelicInstance:
 
     def is_allowed(self, run_state: RunState) -> bool:
         return True
+
+    @property
+    def is_used_up(self) -> bool:
+        return False
+
+    @property
+    def is_tradable(self) -> bool:
+        return (
+            not self.is_used_up
+            and not self.has_upon_pickup_effect
+            and not self.is_melted
+            and not self.spawns_pets
+            and self.rarity not in self.UNTRADABLE_RARITIES
+        )
 
     @staticmethod
     def is_before_act3_treasure_chest(run_state: RunState) -> bool:
@@ -750,6 +782,14 @@ class RelicInstance:
     def should_die_late(self, owner: Creature, combat: CombatState) -> bool | None:
         """Return False to prevent death. None = no opinion."""
         return None
+
+    # ─── Orb Hooks ──────────────────────────────────────────────────────
+
+    def modify_orb_value(self, owner: Creature, orb: object, value: int) -> int:
+        # C# RelicModel.ModifyOrbValue (AbstractModel.cs:1796): default no-op.
+        # Dispatched from OrbInstance for the orb owner's relics (see
+        # sts2_env/orbs/base.py), so `owner` already owns `orb`.
+        return value
 
     # ─── Energy Hooks ───────────────────────────────────────────────────
 

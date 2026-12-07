@@ -7,6 +7,7 @@ from sts2_env.cards.ironclad import create_ironclad_starter_deck
 from sts2_env.core.enums import CardId
 from sts2_env.cards.silent import make_backstab
 from sts2_env.cards.status import make_clumsy, make_decay, make_doubt, make_exterminate, make_greed, make_guilty, make_injury, make_lantern_key, make_metamorphosis, make_poor_sleep, make_regret, make_squash
+from sts2_env.relics.base import RelicId
 from sts2_env.run.run_manager import RunManager
 from sts2_env.run.reward_objects import UpgradeCardsReward
 from sts2_env.run.run_state import PlayerState, RunState
@@ -30,10 +31,14 @@ class _FixedIntRng:
 
 
 class _DarvRng:
+    def __init__(self) -> None:
+        self.shuffle_inputs = []
+
     def choice(self, seq):
         return seq[-1]
 
     def shuffle(self, seq) -> None:
+        self.shuffle_inputs.append(list(seq))
         seq.reverse()
 
     def next_int(self, low: int, high: int) -> int:
@@ -385,6 +390,43 @@ def test_event_specific_potion_rewards_are_rolled_before_reward_population():
     assert run_state.rng.rewards.choice_calls == 2
 
 
+def test_event_specific_potion_options_follow_unlocked_epoch_filtering():
+    locked_state = RunState(seed=1911, character_id="Ironclad")
+    locked_state.initialize_run()
+    locked_state.player.unlock_state["unlocked_epochs"] = []
+
+    locked_ids = [model.potion_id for model in _event_potion_options(locked_state)]
+
+    assert "BloodPotion" not in locked_ids
+    assert "SoldiersStew" not in locked_ids
+    assert "Ashwater" not in locked_ids
+    assert "BeetleJuice" not in locked_ids
+    assert "MazalethsGift" not in locked_ids
+    assert "DropletOfPrecognition" not in locked_ids
+    assert "PowderedDemise" not in locked_ids
+    assert "ShipInABottle" not in locked_ids
+    assert "TouchOfInsanity" not in locked_ids
+    assert "AttackPotion" in locked_ids
+
+    unlocked_state = RunState(seed=1912, character_id="Ironclad")
+    unlocked_state.initialize_run()
+    unlocked_state.player.unlock_state["unlocked_epochs"] = [
+        "IRONCLAD4_EPOCH",
+        "POTION1_EPOCH",
+        "POTION2_EPOCH",
+    ]
+
+    unlocked_ids = [model.potion_id for model in _event_potion_options(unlocked_state)]
+
+    assert unlocked_ids[:3] == ["BloodPotion", "SoldiersStew", "Ashwater"]
+    assert "BeetleJuice" in unlocked_ids
+    assert "MazalethsGift" in unlocked_ids
+    assert "DropletOfPrecognition" in unlocked_ids
+    assert "PowderedDemise" in unlocked_ids
+    assert "ShipInABottle" in unlocked_ids
+    assert "TouchOfInsanity" in unlocked_ids
+
+
 def test_battleworn_dummy_setting_two_uses_niche_rng_for_upgrade_selection():
     run_state = RunState(seed=1911, character_id="Ironclad")
     run_state.initialize_run()
@@ -602,6 +644,28 @@ def test_darv_uses_act_conditioned_boss_relic_pool():
     options = darv.generate_initial_options(run_state)
     labels = {option.label for option in options}
     assert any("VELVET" in label or "Velvet" in label for label in labels)
+
+
+def test_darv_preserves_csharp_boss_relic_set_order_before_shuffle():
+    run_state = RunState(seed=641, character_id="Ironclad")
+    run_state.initialize_run()
+    run_state.current_act_index = 1
+    rng = _DarvRng()
+    darv = Darv()
+    darv.rng = rng
+
+    darv.generate_initial_options(run_state)
+
+    assert rng.shuffle_inputs == [[
+        RelicId.ASTROLABE.name,
+        RelicId.BLACK_STAR.name,
+        RelicId.CALLING_BELL.name,
+        RelicId.EMPTY_CAGE.name,
+        RelicId.PANDORAS_BOX.name,
+        RelicId.RUNIC_PYRAMID.name,
+        RelicId.SNECKO_EYE.name,
+        RelicId.SOZU.name,
+    ]]
 
 
 def test_shared_reward_and_curse_events_apply_real_state_changes():

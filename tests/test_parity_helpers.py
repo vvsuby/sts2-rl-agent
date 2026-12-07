@@ -148,12 +148,25 @@ from sts2_env.core.creature import Creature
 from sts2_env.core.enums import CardId, CardRarity, CardType, CombatSide, PowerId, RoomType, TargetType, ValueProp
 from sts2_env.gym_env.action_space import get_action_mask
 from sts2_env.core.rng import Rng
-from sts2_env.monsters.act2 import apply_decimillipede_segment_room_setup
-from sts2_env.monsters.act2 import create_rocket
-from sts2_env.monsters.act2 import create_decimillipede_segment
+from sts2_env.monsters.act2 import (
+    WRIGGLER_MONSTER_ID,
+    WRIGGLER_NASTY_BITE_MOVE,
+    WRIGGLER_SPAWNED_MOVE,
+    apply_decimillipede_segment_room_setup,
+    create_decimillipede_segment,
+    create_rocket,
+)
 from sts2_env.monsters.act1 import create_eye_with_teeth, create_parafright
 from sts2_env.monsters.act3 import create_door
-from sts2_env.monsters.act3 import create_doormaker, create_fabricator, create_osty, create_test_subject
+from sts2_env.monsters.act3 import (
+    TEST_SUBJECT_MULTI_CLAW_MOVE,
+    TEST_SUBJECT_PHASE3_LACERATE_MOVE,
+    TEST_SUBJECT_RESPAWN_MOVE,
+    create_doormaker,
+    create_fabricator,
+    create_osty,
+    create_test_subject,
+)
 from sts2_env.monsters.act4 import create_waterfall_giant
 from sts2_env.monsters.act1_weak import create_shrinker_beetle, create_twig_slime_s
 from sts2_env.potions.base import create_potion
@@ -163,6 +176,8 @@ from sts2_env.powers.monster import CoveredPower, SuckPower, SurprisePower, Thie
 from sts2_env.powers.remaining_a import DampenPower
 from sts2_env.run.run_state import PlayerState
 from sts2_env.run.rooms import CombatRoom
+
+WRIGGLER_BITE_DAMAGE_A9 = 7
 
 
 def _make_combat(deck, character_id: str) -> CombatState:
@@ -580,7 +595,7 @@ class TestMonsterDeathBroadcast:
         combat.start_combat()
 
         assert combat.kill_creature(ally)
-        assert owner.get_power_amount(PowerId.STRENGTH) == 5
+        assert owner.get_power_amount(PowerId.STRENGTH) == 6  # Crusher.cs:118 PowerVar<StrengthPower>(6)
         assert owner.block == 99
         assert PowerId.CRAB_RAGE not in owner.powers
 
@@ -593,7 +608,7 @@ class TestMonsterDeathBroadcast:
         combat.start_combat()
 
         assert combat.kill_creature(door)
-        assert owner.get_power_amount(PowerId.STRENGTH) == 5
+        assert owner.get_power_amount(PowerId.STRENGTH) == 6  # Crusher.cs:118 PowerVar<StrengthPower>(6)
         assert owner.block == 99
         assert PowerId.CRAB_RAGE not in owner.powers
 
@@ -700,6 +715,7 @@ class TestMonsterDeathBroadcast:
 
     def test_infested_power_spawns_four_stunned_wrigglers(self):
         combat = _make_combat(create_ironclad_starter_deck(), "Ironclad")
+        combat.ascension_level = 9
         enemy = combat.enemies[0]
         from sts2_env.powers.monster import InfestedPower
 
@@ -707,12 +723,14 @@ class TestMonsterDeathBroadcast:
         combat.start_combat()
 
         assert combat.kill_creature(enemy)
-        wrigglers = [creature for creature in combat.enemies if creature.monster_id == "WRIGGLER"]
+        wrigglers = [creature for creature in combat.enemies if creature.monster_id == WRIGGLER_MONSTER_ID]
         assert len(wrigglers) == 4
         assert all(
-            combat.enemy_ais[creature.combat_id].current_move.state_id == "SPAWNED_MOVE"
+            combat.enemy_ais[creature.combat_id].current_move.state_id == WRIGGLER_SPAWNED_MOVE
             for creature in wrigglers
         )
+        spawned_ai = combat.enemy_ais[wrigglers[0].combat_id]
+        assert spawned_ai.states[WRIGGLER_NASTY_BITE_MOVE].intents[0].damage == WRIGGLER_BITE_DAMAGE_A9
 
     def test_covered_power_tracks_coverer_and_drops_when_coverer_dies(self):
         combat = _make_combat(create_ironclad_starter_deck(), "Ironclad")
@@ -953,6 +971,12 @@ class TestUntargetableReviveStates:
             character_id="Ironclad",
         )
         eye, eye_ai = create_eye_with_teeth(Rng(91))
+        # C# CombatManager.cs:192: combat is won once no *primary* enemy is
+        # alive.  EyeWithTeeth carries MinionPower (via Illusion), so it is a
+        # SECONDARY enemy — a solo secondary combat ends immediately, exactly
+        # like C#.  Pair it with a primary enemy to exercise the revive flow.
+        primary, primary_ai = create_shrinker_beetle(Rng(91))
+        combat.add_enemy(primary, primary_ai)
         combat.add_enemy(eye, eye_ai)
         combat.start_combat()
 
@@ -1086,27 +1110,30 @@ class TestUntargetableReviveStates:
         assert subject.get_power_amount(PowerId.ADAPTABLE) == 1
         assert subject.get_power_amount(PowerId.ENRAGE) == 2
         assert combat.kill_creature(subject)
-        assert subject_ai.current_move.state_id == "RESPAWN_MOVE"
+        assert subject_ai.current_move.state_id == TEST_SUBJECT_RESPAWN_MOVE
 
         combat._execute_enemy_turn()  # noqa: SLF001
 
         assert subject.current_hp == 200
         assert subject.max_hp == 200
         assert subject.get_power_amount(PowerId.PAINFUL_STABS) == 1
-        assert subject_ai.current_move.state_id == "MULTI_CLAW_MOVE"
+        assert subject_ai.current_move.state_id == TEST_SUBJECT_MULTI_CLAW_MOVE
         assert subject_ai.current_move.intents[0].hits == 3
 
         combat.player.current_hp = 200
         subject_ai.current_move.perform(combat)
         subject_ai.on_move_performed()
         subject_ai.roll_move(combat.rng)
-        assert subject_ai.current_move.state_id == "POUNCE_MOVE"
+        # C# TestSubject.cs:205: MULTI_CLAW FollowUpState is itself — while
+        # Respawns < 2 it repeats MULTI_CLAW every turn (hit count grows via
+        # ExtraMultiClawCount, TestSubject.cs:296).
+        assert subject_ai.current_move.state_id == TEST_SUBJECT_MULTI_CLAW_MOVE
 
         subject_ai.current_move.perform(combat)
         subject_ai.on_move_performed()
         subject_ai.roll_move(combat.rng)
-        assert subject_ai.current_move.state_id == "MULTI_CLAW_MOVE"
-        assert subject_ai.current_move.intents[0].hits == 4
+        assert subject_ai.current_move.state_id == TEST_SUBJECT_MULTI_CLAW_MOVE
+        assert subject_ai.current_move.intents[0].hits == 5
 
     def test_test_subject_second_respawn_removes_adaptable(self):
         combat = CombatState(
@@ -1130,7 +1157,7 @@ class TestUntargetableReviveStates:
         assert PowerId.ADAPTABLE not in subject.powers
         assert PowerId.PAINFUL_STABS not in subject.powers
         assert subject.get_power_amount(PowerId.NEMESIS) == 1
-        assert subject_ai.current_move.state_id == "PHASE3_LACERATE_MOVE"
+        assert subject_ai.current_move.state_id == TEST_SUBJECT_PHASE3_LACERATE_MOVE
 
     def test_waterfall_giant_transitions_into_about_to_blow_then_explodes(self):
         combat = CombatState(
@@ -1144,7 +1171,9 @@ class TestUntargetableReviveStates:
         combat.add_enemy(giant, giant_ai)
         combat.start_combat()
 
-        assert giant.max_hp == 250
+        # v0.107.1: WaterfallGiant base HP 240 (tough 250) —
+        # decompiled/MegaCrit.Sts2.Core.Models.Monsters/WaterfallGiant.cs MinInitialHp.
+        assert giant.max_hp == 240
         giant_ai.current_move.perform(combat)
         giant_ai.on_move_performed()
         giant_ai.roll_move(combat.rng)
@@ -1734,7 +1763,8 @@ class TestResolvedCardStubs:
 
         assert combat.play_card(0, 0)
 
-        assert enemy.current_hp == starting_hp - 8
+        # C# SolarStrike.cs:18: DamageVar(9).
+        assert enemy.current_hp == starting_hp - 9
         assert combat.stars == 1
 
     def test_bodyguard_summons_osty(self):
@@ -1769,7 +1799,8 @@ class TestResolvedCardStubs:
         combat.energy = 1
 
         assert combat.play_card(0)
-        assert combat.player.block == 7
+        # C# GatherLight.cs:17: BlockVar(8).
+        assert combat.player.block == 8
         assert combat.stars == 1
 
     def test_glow_gains_star_and_draws_cards(self):
@@ -1780,7 +1811,10 @@ class TestResolvedCardStubs:
 
         assert combat.play_card(0)
         assert combat.stars == 1
-        assert len(combat.hand) == 2
+        # C# Glow.cs:16,28-29: CardsVar(1) — draw one now, apply
+        # DrawCardsNextTurnPower(1) for the rest.
+        assert len(combat.hand) == 1
+        assert combat.player.get_power_amount(PowerId.DRAW_CARDS_NEXT_TURN) == 1
 
 
 class TestPendingChoiceFlow:
@@ -1948,7 +1982,9 @@ class TestPendingChoiceFlow:
 
         assert combat.play_card(0, 0)
         assert combat.pending_choice is None
-        assert any(card.card_id == make_minion_dive_bomb().card_id for card in combat.hand)
+        # Begone.cs (v0.107.1): the selected hand card becomes MinionStrike
+        # (the older decompile produced MinionDiveBomb); non-upgraded here.
+        assert any(card.card_id == make_minion_strike().card_id for card in combat.hand)
 
     def test_seance_auto_transforms_when_all_draw_cards_are_required(self):
         combat = _make_combat(create_necrobinder_starter_deck(), "Necrobinder")
@@ -2098,7 +2134,8 @@ class TestPendingChoiceFlow:
         combat.energy = 2
 
         assert combat.play_card(0)
-        assert combat.player.block == 13
+        # C# Bulwark.cs:18: BlockVar(12).
+        assert combat.player.block == 12
         assert any(c.card_id == CardId.SOVEREIGN_BLADE for c in combat.hand)
 
     def test_conqueror_applies_power_and_forges(self):
@@ -2176,6 +2213,7 @@ class TestPendingChoiceFlow:
         assert debris_count == 10
 
     def test_charge_transforms_exact_number_of_draw_cards(self):
+        # Charge.cs OnPlay: transforms into MinionDiveBomb (Charge.cs:30).
         combat = _make_combat(create_regent_starter_deck(), "Regent")
         card = make_charge()
         card_a = make_strike_ironclad()
@@ -2192,8 +2230,8 @@ class TestPendingChoiceFlow:
         assert combat.resolve_pending_choice(1)
         assert combat.resolve_pending_choice(None)
 
-        minion_strikes = [c for c in combat.draw_pile if c.card_id == make_minion_strike().card_id]
-        assert len(minion_strikes) == 2
+        dive_bombs = [c for c in combat.draw_pile if c.card_id == make_minion_dive_bomb().card_id]
+        assert len(dive_bombs) == 2
 
     def test_guards_can_transform_any_number_of_hand_cards(self):
         combat = _make_combat(create_regent_starter_deck(), "Regent")
@@ -2506,7 +2544,9 @@ class TestDynamicColorlessParity:
         assert combat.play_card(0, 0)
         ally_state = combat.combat_player_state_for(ally)
         assert ally_state is not None
-        assert ally_state.energy == 3
+        # BelieveInYou.cs:18 defines EnergyVar(2) and OnPlay grants it to
+        # cardPlay.Target.Player (the selected ally here).
+        assert ally_state.energy == 2
         assert combat.energy == 0
 
     def test_lift_grants_block_to_selected_ally(self):
@@ -2812,18 +2852,38 @@ class TestStatusParity:
         assert any(c.card_id == CardId.GIANT_ROCK for c in combat.hand)
         assert any(c.card_id == skill.card_id for c in combat.hand)
 
-    def test_stoke_exhausts_hand_then_draws_same_count(self):
+    def test_stoke_exhausts_hand_then_generates_random_character_cards(self):
         combat = _make_combat(create_ironclad_starter_deck(), "Ironclad")
         card = make_stoke()
         a = make_strike_ironclad()
         b = make_gather_light()
         combat.hand = [card, a, b]
-        combat.draw_pile = [make_venerate(), make_gather_light(), make_solar_strike()]
+        kept_draw = list(combat.draw_pile)
+        combat.energy = 1
+
+        assert combat.play_card(0)
+        # C# Stoke.cs OnPlay (lines 19-34): exhaust every card in hand, then
+        # CardFactory.GetForCombat generates one random character card per
+        # exhausted card into hand (random with replacement); the draw pile is
+        # untouched.
+        assert len(combat.hand) == 2
+        assert a in combat.exhaust_pile and b in combat.exhaust_pile
+        for generated in combat.hand:
+            assert generated not in kept_draw
+            assert generated is not a and generated is not b
+        assert combat.draw_pile == kept_draw
+
+    def test_stoke_upgraded_upgrades_generated_cards(self):
+        """Stoke.cs OnPlay: `if (base.IsUpgraded) CardCmd.Upgrade(cards, ...)` —
+        every generated card is upgraded."""
+        combat = _make_combat(create_ironclad_starter_deck(), "Ironclad")
+        card = make_stoke(upgraded=True)
+        combat.hand = [card, make_strike_ironclad(), make_defend_ironclad()]
         combat.energy = 1
 
         assert combat.play_card(0)
         assert len(combat.hand) == 2
-        assert a in combat.exhaust_pile and b in combat.exhaust_pile
+        assert all(generated.upgraded for generated in combat.hand)
 
     def test_juggling_applies_juggling_power(self):
         combat = _make_combat(create_ironclad_starter_deck(), "Ironclad")
@@ -3429,7 +3489,10 @@ class TestStatusParity:
 
         assert not combat.can_play_card(card)
 
-    def test_glimpse_beyond_has_no_effect_without_player_allies(self):
+    def test_glimpse_beyond_shuffles_souls_into_own_draw_pile_without_allies(self):
+        # GlimpseBeyond.cs OnPlay iterates CombatState.GetTeammatesOf(Owner.Creature)
+        # (CombatState.cs:397 returns the whole side), so in single-player the
+        # caster shuffles 3 Souls into their own draw pile (CardPilePosition.Random).
         combat = _make_combat(create_necrobinder_starter_deck(), "Necrobinder")
         card = CardInstance(
             card_id=CardId.GLIMPSE_BEYOND,
@@ -3443,8 +3506,7 @@ class TestStatusParity:
         combat.energy = 1
 
         assert combat.play_card(0)
-        assert not any(c.card_id == CardId.SOUL for c in combat.draw_pile)
-
+        assert len([c for c in combat.draw_pile if c.card_id == CardId.SOUL]) == 3
     def test_largesse_targets_ally_player_hand(self):
         combat = _make_combat(create_regent_starter_deck(), "Regent")
         ally = Creature(max_hp=50, current_hp=50, side=CombatSide.PLAYER, is_player=True)

@@ -21,7 +21,7 @@ from sts2_env.events.act2 import (
     Symbiote,
     WhisperingHollow,
 )
-from sts2_env.run.reward_objects import EnchantCardsReward, RemoveCardReward, TransformCardsReward
+from sts2_env.run.reward_objects import EnchantCardsReward, PotionReward, RemoveCardReward, TransformCardsReward
 from sts2_env.potions.base import create_potion
 from sts2_env.run.run_manager import RunManager
 from sts2_env.run.run_state import PlayerState, RunState
@@ -206,14 +206,56 @@ def test_ranwid_requires_all_players_to_have_gold_potion_and_tradable_relic():
 def test_whispering_hollow_requires_all_players_to_have_gold():
     run_state = RunState(seed=3101, character_id="Ironclad")
     run_state.initialize_run()
-    run_state.player.gold = 50
-    ally = run_state.add_player(PlayerState(player_id=2, character_id="Silent", gold=49))
+    run_state.player.gold = WhisperingHollow.GOLD_COST
+    ally = run_state.add_player(PlayerState(player_id=2, character_id="Silent", gold=WhisperingHollow.GOLD_COST - 1))
     event = WhisperingHollow()
 
     assert event.is_allowed(run_state) is False
 
-    ally.gold = 50
+    ally.gold = WhisperingHollow.GOLD_COST
     assert event.is_allowed(run_state) is True
+
+
+def test_whispering_hollow_options_and_effects_match_reference_vars():
+    run_state = RunState(seed=3102, character_id="Ironclad")
+    run_state.initialize_run()
+    run_state.player.deck = create_ironclad_starter_deck()
+    run_state.player.gold = 200
+    event = WhisperingHollow()
+
+    options = event.generate_initial_options(run_state)
+
+    assert [option.option_id for option in options] == [
+        WhisperingHollow.OPTION_GOLD,
+        WhisperingHollow.OPTION_HUG,
+    ]
+    assert options[0].label == f"Pay Gold ({WhisperingHollow.GOLD_COST}g)"
+    assert options[0].description == f"Gain {WhisperingHollow.GOLD_POTION_REWARD_COUNT} potions"
+    assert options[1].description == f"Take {WhisperingHollow.HUG_DAMAGE} damage, transform 1 card"
+
+    gold_before = run_state.player.gold
+    gold_result = event.choose(run_state, WhisperingHollow.OPTION_GOLD)
+    potion_rewards = gold_result.rewards["reward_objects"]
+
+    assert gold_result.finished
+    assert run_state.player.gold == gold_before - WhisperingHollow.GOLD_COST
+    assert len(potion_rewards) == WhisperingHollow.GOLD_POTION_REWARD_COUNT
+    assert all(isinstance(reward, PotionReward) for reward in potion_rewards)
+
+    deferred_state = RunState(seed=3103, character_id="Ironclad")
+    deferred_state.initialize_run()
+    deferred_state.player.deck = create_ironclad_starter_deck()
+    deferred_state.defer_followup_rewards = True
+    hp_before = deferred_state.player.current_hp
+    deferred_event = WhisperingHollow()
+
+    hug_result = deferred_event.choose(deferred_state, WhisperingHollow.OPTION_HUG)
+    transform_reward = hug_result.rewards["reward_objects"][0]
+
+    assert hug_result.finished
+    assert deferred_state.player.current_hp == hp_before
+    assert isinstance(transform_reward, TransformCardsReward)
+    assert transform_reward.count == 1
 
 
 def test_potion_courier_ransack_uses_event_specific_uncommon_pool_order():
@@ -282,6 +324,41 @@ def test_ranwid_uses_the_randomly_selected_potion_and_relic_targets():
     assert relic_event._relic_id == "VAJRA"
     relic_event.choose(relic_state, "relic")
     assert "VAJRA" not in relic_state.player.relics
+
+
+def test_ranwid_uses_reference_tradable_relic_rules():
+    blocked = RunState(seed=3107, character_id="Ironclad")
+    blocked.initialize_run()
+    blocked.current_act_index = 1
+    blocked.player.gold = 200
+    blocked.player.add_potion(create_potion("FirePotion"))
+    blocked.player.obtain_relic("PEAR")
+    blocked_event = RanwidTheElder()
+
+    assert blocked_event.is_allowed(blocked) is False
+
+    run_state = RunState(seed=3108, character_id="Ironclad")
+    run_state.initialize_run()
+    run_state.current_act_index = 1
+    run_state.player.gold = 200
+    run_state.player.add_potion(create_potion("FirePotion"))
+    for relic_id in ("PEAR", "LEES_WAFFLE", "ANCHOR", "LIZARD_TAIL"):
+        run_state.player.obtain_relic(relic_id)
+    lizard_tail = next(relic for relic in run_state.player.relic_objects if relic.relic_id.name == "LIZARD_TAIL")
+    lizard_tail._was_used = True  # noqa: SLF001
+    event = RanwidTheElder()
+    event.rng = _LastChoiceRng()
+
+    options = event.generate_initial_options(run_state)
+    result = event.choose(run_state, "relic")
+
+    assert [option.enabled for option in options] == [True, True, True]
+    assert event._relic_id == "ANCHOR"
+    assert result.finished
+    assert "ANCHOR" not in run_state.player.relics
+    assert "PEAR" in run_state.player.relics
+    assert "LEES_WAFFLE" in run_state.player.relics
+    assert "LIZARD_TAIL" in run_state.player.relics
 
 
 def test_ranwid_uses_event_rng_without_advancing_up_front_rng():
@@ -410,7 +487,9 @@ def test_jungle_maze_adventure_truncates_gold_gain_after_decimal_relic_hooks():
     result = event.choose(run_state, "join")
 
     assert result.finished
-    assert run_state.player.gold == 76
+    # BowlerHat.cs:29-34 ModifyGoldGained returns amount * 1.25m; the run
+    # truncates the final decimal once: int(64.5 * 1.25) == 80.
+    assert run_state.player.gold == 80
 
 
 def test_whispering_hollow_hug_uses_run_level_transform_reward_in_run_manager():
@@ -431,6 +510,32 @@ def test_whispering_hollow_hug_uses_run_level_transform_reward_in_run_manager():
 
     final = mgr.take_action({"action": "choose", "index": 0})
     assert final["phase"] == RunManager.PHASE_MAP_CHOICE
+
+
+def test_whispering_hollow_hug_transforms_before_damage_can_end_run():
+    mgr = RunManager(seed=4302, character_id="Ironclad")
+    target = create_card(CardId.STRIKE_IRONCLAD)
+    other = create_card(CardId.DEFEND_IRONCLAD)
+    mgr.run_state.player.deck = [target, other]
+    mgr.run_state.player.current_hp = WhisperingHollow.HUG_DAMAGE
+    mgr.run_state.player.gold = WhisperingHollow.GOLD_COST
+    mgr._phase = RunManager.PHASE_EVENT
+    event = WhisperingHollow()
+    mgr._event_model = event
+    mgr._event_options = event.generate_initial_options(mgr.run_state)
+    before_card_id = target.card_id
+
+    result = mgr._do_event_choice({"option_id": WhisperingHollow.OPTION_HUG})
+
+    assert result["phase"] == RunManager.PHASE_CARD_REWARD
+    assert isinstance(mgr._current_reward, TransformCardsReward)
+    assert mgr.run_state.player.current_hp == WhisperingHollow.HUG_DAMAGE
+
+    final = mgr.take_action({"action": "choose", "index": 0})
+
+    assert final["phase"] == RunManager.PHASE_RUN_OVER
+    assert mgr.run_state.player.current_hp == 0
+    assert target.card_id is not before_card_id
 
 
 def test_transform_events_only_offer_transformable_cards():
@@ -558,7 +663,7 @@ def test_doll_room_and_relic_trader_apply_real_relic_changes():
     assert result.finished
     assert len(run_state.player.relics) == starting_relics + 1
 
-    for relic_id in ("ANCHOR", "VAJRA", "PEAR", "JUZU_BRACELET", "LANTERN"):
+    for relic_id in ("ANCHOR", "VAJRA", "BONE_FLUTE", "JUZU_BRACELET", "LANTERN"):
         run_state.player.obtain_relic(relic_id)
     trader = RelicTrader()
     trader.rng = _NoopShuffleRng()

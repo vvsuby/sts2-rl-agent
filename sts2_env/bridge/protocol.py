@@ -34,7 +34,19 @@ class BridgeStateType:
     COMBAT_ACTION = "combat_action"
     CARD_SELECT = "card_select"
     MAP_SELECT = "map_select"
+    REWARD_SCREEN = "reward_screen"
+    CARD_BUNDLE = "card_bundle"
+    CRYSTAL_SPHERE = "crystal_sphere"
     CARD_REWARD = "card_reward"
+    REST_SITE = "rest_site"
+    SHOP = "shop"
+    EVENT = "event"
+    TREASURE = "treasure"
+    BOSS_RELIC = "boss_relic"
+    GAME_OVER = "game_over"
+    RUN_COMPLETE = "run_complete"
+    PONG = "pong"
+    ERROR = "error"
 
 
 # ----------------------------------------------------------------
@@ -52,6 +64,8 @@ class Phase:
     SHOP = "SHOP"
     REST = "REST"
     EVENT = "EVENT"
+    TREASURE = "TREASURE"
+    BOSS_RELIC = "BOSS_RELIC"
     UNKNOWN = "UNKNOWN"
 
     # All phases where the agent should act
@@ -62,13 +76,15 @@ class Phase:
         SHOP,
         REST,
         EVENT,
+        TREASURE,
+        BOSS_RELIC,
     })
 
     # Phases where we use the trained combat model
     COMBAT_PHASES = frozenset({COMBAT_PLAY})
 
     # Phases where we use heuristic decision-making
-    NON_COMBAT_PHASES = frozenset({MAP_SELECT, CARD_REWARD, SHOP, REST, EVENT})
+    NON_COMBAT_PHASES = frozenset({MAP_SELECT, CARD_REWARD, SHOP, REST, EVENT, TREASURE, BOSS_RELIC})
 
 
 # ----------------------------------------------------------------

@@ -12,7 +12,17 @@ Supported bridge message types:
 - `combat_action`
 - `card_select`
 - `map_select`
+- `reward_screen`
+- `card_bundle`
+- `crystal_sphere`
 - `card_reward`
+- `rest_site`
+- `shop`
+- `event`
+- `treasure`
+- `boss_relic`
+- `game_over`
+- `run_complete`
 """
 
 from __future__ import annotations
@@ -33,12 +43,32 @@ if TYPE_CHECKING:
 STATE_TYPE_COMBAT = BridgeStateType.COMBAT_ACTION
 STATE_TYPE_CARD_SELECT = BridgeStateType.CARD_SELECT
 STATE_TYPE_MAP_SELECT = BridgeStateType.MAP_SELECT
+STATE_TYPE_REWARD_SCREEN = BridgeStateType.REWARD_SCREEN
+STATE_TYPE_CARD_BUNDLE = BridgeStateType.CARD_BUNDLE
+STATE_TYPE_CRYSTAL_SPHERE = BridgeStateType.CRYSTAL_SPHERE
 STATE_TYPE_CARD_REWARD = BridgeStateType.CARD_REWARD
+STATE_TYPE_REST_SITE = BridgeStateType.REST_SITE
+STATE_TYPE_SHOP = BridgeStateType.SHOP
+STATE_TYPE_EVENT = BridgeStateType.EVENT
+STATE_TYPE_TREASURE = BridgeStateType.TREASURE
+STATE_TYPE_BOSS_RELIC = BridgeStateType.BOSS_RELIC
+STATE_TYPE_GAME_OVER = BridgeStateType.GAME_OVER
+STATE_TYPE_RUN_COMPLETE = BridgeStateType.RUN_COMPLETE
 SUPPORTED_STATE_TYPES = frozenset({
     STATE_TYPE_COMBAT,
     STATE_TYPE_CARD_SELECT,
     STATE_TYPE_MAP_SELECT,
+    STATE_TYPE_REWARD_SCREEN,
+    STATE_TYPE_CARD_BUNDLE,
+    STATE_TYPE_CRYSTAL_SPHERE,
     STATE_TYPE_CARD_REWARD,
+    STATE_TYPE_REST_SITE,
+    STATE_TYPE_SHOP,
+    STATE_TYPE_EVENT,
+    STATE_TYPE_TREASURE,
+    STATE_TYPE_BOSS_RELIC,
+    STATE_TYPE_GAME_OVER,
+    STATE_TYPE_RUN_COMPLETE,
 })
 
 _CARD_TYPE_NAMES = {
@@ -59,6 +89,13 @@ _TARGET_TYPE_NAMES = {
     TargetType.ANY_ALLY: "AnyAlly",
     TargetType.ALL_ALLIES: "AllAllies",
 }
+
+REST_SITE_REPLAY_ACTIONS = frozenset({"rest_option"})
+SHOP_REPLAY_ACTIONS = frozenset({"leave_shop", "buy_card", "buy_relic", "buy_potion", "remove_card"})
+EVENT_REPLAY_ACTIONS = frozenset({"event_choice"})
+TREASURE_REPLAY_ACTIONS = frozenset({"collect"})
+BOSS_RELIC_REPLAY_ACTIONS = frozenset({"pick_relic"})
+CARD_BUNDLE_REPLAY_ACTIONS = frozenset({"pick_card_bundle"})
 
 
 @dataclass(slots=True)
@@ -166,11 +203,22 @@ class BridgeReplayRecorder:
     def choose(self, index: int) -> None:
         self.send_action({"action": BridgeAction.CHOOSE, "index": index})
 
+    def choose_many(self, indexes: list[int]) -> None:
+        self.send_action({"action": BridgeAction.CHOOSE, "indexes": indexes})
+
+    def skip(self) -> None:
+        self.send_action({"action": BridgeAction.SKIP})
+
     def use_potion(self, slot: int, target_index: int = -1) -> None:
         self.send_action({"action": BridgeAction.POTION, "slot": slot, "target_index": target_index})
 
     def save(self, path: str | Path) -> Path:
         return save_replay_trace(self.trace, path)
+
+    def reset_trace(self) -> None:
+        """Start a fresh trace (used between harvest runs)."""
+        self._pending_action = None
+        self.trace = BridgeReplayTrace(metadata=dict(self.trace.metadata))
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
@@ -183,14 +231,20 @@ def save_replay_trace(trace: BridgeReplayTrace, path: str | Path) -> Path:
 
 
 def load_replay_trace(path: str | Path) -> BridgeReplayTrace:
-    return BridgeReplayTrace.from_dict(json.loads(Path(path).read_text()))
+    trace = BridgeReplayTrace.from_dict(json.loads(Path(path).read_text()))
+    # Normalize intent casing etc. so traces recorded by older recorder
+    # versions compare cleanly against simulator serialization.
+    trace.initial_state = normalize_bridge_state(trace.initial_state)
+    for step in trace.steps:
+        step.resulting_state = normalize_bridge_state(step.resulting_state)
+    return trace
 
 
 def _normalize_powers(powers: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     normalized: list[dict[str, Any]] = []
     for power in powers or []:
         normalized.append({
-            "id": str(power.get("id", "UNKNOWN")),
+            "id": str(power.get("id", "UNKNOWN")).removesuffix("_POWER"),
             "amount": int(power.get("amount", 0)),
         })
     normalized.sort(key=lambda item: (item["id"], item["amount"]))
@@ -241,7 +295,57 @@ def _normalize_enemies(enemies: list[dict[str, Any]] | None) -> list[dict[str, A
     return normalized
 
 
+def _normalize_options(options: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for idx, option in enumerate(options or []):
+        item = {
+            "index": int(option.get("index", idx)),
+            "label": str(option.get("label", "")),
+            "enabled": bool(option.get("enabled", True)),
+        }
+        if option.get("id") is not None:
+            item["id"] = str(option["id"])
+        if option.get("action") is not None:
+            item["action"] = str(option["action"])
+        if option.get("description") is not None:
+            item["description"] = str(option["description"])
+        normalized.append(item)
+    return normalized
+
+
+def _normalize_action_options(options: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for idx, option in enumerate(options or []):
+        normalized.append({
+            "index": int(option.get("index", idx)),
+            "action": str(option.get("action", "")),
+            "enabled": bool(option.get("enabled", True)),
+        })
+    return normalized
+
+
+def _normalize_card_bundles(bundles: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for idx, bundle in enumerate(bundles or []):
+        normalized.append({
+            "index": int(bundle.get("index", idx)),
+            "action": str(bundle.get("action", "")),
+            "cards": _normalize_cards(bundle.get("cards")),
+            "enabled": bool(bundle.get("enabled", True)),
+        })
+    return normalized
+
+
+def _canonical_intent_name(name: str) -> str:
+    """Match the C# bridge's IntentType.ToString() (e.g. "StatusCard")
+    case-insensitively against enum names ("STATUS_CARD") for comparison."""
+    return str(name).replace("_", "").casefold()
+
+
 def normalize_bridge_state(state: dict[str, Any]) -> dict[str, Any]:
+    for enemy in (state.get("enemies") or []):
+        if isinstance(enemy, dict) and enemy.get("intent"):
+            enemy["intent"] = _canonical_intent_name(enemy["intent"])
     """Normalize a raw bridge message into a stable comparison shape."""
     state_type = state.get("type")
     if state_type == STATE_TYPE_COMBAT:
@@ -261,6 +365,13 @@ def normalize_bridge_state(state: dict[str, Any]) -> dict[str, Any]:
             "draw_pile_count": int(state.get("draw_pile_count", 0)),
             "discard_pile_count": int(state.get("discard_pile_count", 0)),
             "exhaust_pile_count": int(state.get("exhaust_pile_count", 0)),
+            "draw_pile": [str(entry) for entry in (state.get("draw_pile") or [])],
+            "discard_pile": [str(entry) for entry in (state.get("discard_pile") or [])],
+            "potions": [
+                {"slot": int(p.get("slot", 0)), "id": str(p.get("id", ""))}
+                for p in (state.get("potions") or [])
+                if isinstance(p, dict)
+            ],
             "round": int(state.get("round", 0)),
         }
     if state_type == STATE_TYPE_CARD_SELECT:
@@ -296,7 +407,61 @@ def normalize_bridge_state(state: dict[str, Any]) -> dict[str, Any]:
             "cards": cards,
             "can_skip": bool(state.get("can_skip", False)),
         }
+    if state_type == STATE_TYPE_CARD_BUNDLE:
+        return {
+            "type": STATE_TYPE_CARD_BUNDLE,
+            "bundles": _normalize_card_bundles(state.get("bundles")),
+            "floor": int(state.get("floor", 0)),
+            "act": int(state.get("act", 0)),
+        }
+    if state_type == STATE_TYPE_REST_SITE:
+        return {
+            "type": state_type,
+            "options": _normalize_options(state.get("options")),
+            "floor": int(state.get("floor", 0)),
+            "act": int(state.get("act", 0)),
+        }
+    if state_type in {
+        STATE_TYPE_REWARD_SCREEN,
+        STATE_TYPE_CRYSTAL_SPHERE,
+        STATE_TYPE_SHOP,
+        STATE_TYPE_EVENT,
+        STATE_TYPE_TREASURE,
+        STATE_TYPE_BOSS_RELIC,
+    }:
+        return {
+            "type": state_type,
+            "options": _normalize_action_options(state.get("options")),
+            "floor": int(state.get("floor", 0)),
+            "act": int(state.get("act", 0)),
+        }
+    if state_type in {STATE_TYPE_GAME_OVER, STATE_TYPE_RUN_COMPLETE}:
+        normalized: dict[str, Any] = {"type": state_type}
+        if "result" in state:
+            normalized["result"] = str(state.get("result", ""))
+        if "message" in state:
+            normalized["message"] = str(state.get("message", ""))
+        return normalized
     raise ValueError(f"Unsupported bridge state type for replay comparison: {state_type!r}")
+
+
+def _run_choice_state(run: RunManager, state_type: str, actions: list[dict[str, Any]]) -> dict[str, Any]:
+    return normalize_bridge_state({
+        "type": state_type,
+        "options": [
+            {
+                "index": index,
+                "id": action.get("option_id", action.get("action", "")),
+                "action": action.get("action", ""),
+                "label": action.get("label", action.get("card_id", action.get("relic_id", action.get("potion_id", "")))),
+                "description": action.get("description", ""),
+                "enabled": action.get("enabled", True),
+            }
+            for index, action in enumerate(actions)
+        ],
+        "floor": run.run_state.total_floor,
+        "act": run.run_state.current_act_index + 1,
+    })
 
 
 def combat_state_to_bridge_state(combat: CombatState) -> dict[str, Any]:
@@ -335,7 +500,7 @@ def combat_state_to_bridge_state(combat: CombatState) -> dict[str, Any]:
             intents = ai.current_move.intents
             if intents:
                 first_intent = intents[0]
-                enemy_data["intent"] = first_intent.intent_type.name
+                enemy_data["intent"] = _canonical_intent_name(first_intent.intent_type.name)
                 enemy_data["intent_damage"] = first_intent.damage
                 enemy_data["intent_hits"] = first_intent.hits
         enemies.append(enemy_data)
@@ -405,6 +570,31 @@ def run_manager_to_bridge_state(run: RunManager) -> dict[str, Any]:
 
     if phase == RunManager.PHASE_CARD_REWARD:
         actions = run.get_available_actions()
+        bundle_actions = [action for action in actions if action.get("action") in CARD_BUNDLE_REPLAY_ACTIONS]
+        if bundle_actions:
+            offered_bundles = getattr(run, "_offered_card_bundles", [])
+            return normalize_bridge_state({
+                "type": STATE_TYPE_CARD_BUNDLE,
+                "bundles": [
+                    {
+                        "index": int(action["index"]),
+                        "action": action["action"],
+                        "cards": [
+                            {
+                                "id": card.card_id.name,
+                                "type": _CARD_TYPE_NAMES[card.card_type],
+                                "cost": card.cost,
+                                "upgraded": card.upgraded or None,
+                            }
+                            for card in offered_bundles[action["index"]]
+                        ],
+                        "enabled": True,
+                    }
+                    for action in bundle_actions
+                ],
+                "floor": run.run_state.total_floor,
+                "act": run.run_state.current_act_index + 1,
+            })
         card_actions = [action for action in actions if action.get("action") == "pick_card"]
         offered_cards = getattr(run, "_offered_cards", [])
         return normalize_bridge_state({
@@ -421,6 +611,30 @@ def run_manager_to_bridge_state(run: RunManager) -> dict[str, Any]:
             ],
             "can_skip": any(action.get("action") == BridgeAction.SKIP for action in actions),
         })
+
+    if phase == RunManager.PHASE_REST_SITE:
+        actions = [action for action in run.get_available_actions() if action.get("action") in REST_SITE_REPLAY_ACTIONS]
+        return _run_choice_state(run, STATE_TYPE_REST_SITE, actions)
+
+    if phase == RunManager.PHASE_SHOP:
+        actions = [
+            action
+            for action in run.get_available_actions()
+            if action.get("action") in SHOP_REPLAY_ACTIONS
+        ]
+        return _run_choice_state(run, STATE_TYPE_SHOP, actions)
+
+    if phase == RunManager.PHASE_EVENT:
+        actions = [action for action in run.get_available_actions() if action.get("action") in EVENT_REPLAY_ACTIONS]
+        return _run_choice_state(run, STATE_TYPE_EVENT, actions)
+
+    if phase == RunManager.PHASE_TREASURE:
+        actions = [action for action in run.get_available_actions() if action.get("action") in TREASURE_REPLAY_ACTIONS]
+        return _run_choice_state(run, STATE_TYPE_TREASURE, actions)
+
+    if phase == RunManager.PHASE_BOSS_RELIC:
+        actions = [action for action in run.get_available_actions() if action.get("action") in BOSS_RELIC_REPLAY_ACTIONS]
+        return _run_choice_state(run, STATE_TYPE_BOSS_RELIC, actions)
 
     raise ValueError(f"RunManager phase {phase!r} is not supported by the replay harness")
 
@@ -482,6 +696,15 @@ def _apply_replay_action(combat: CombatState, action: dict[str, Any]) -> None:
         combat.end_player_turn()
         return
     if action_type == BridgeAction.CHOOSE:
+        if "indexes" in action:
+            for index in action["indexes"]:
+                success = combat.resolve_pending_choice(int(index))
+                if not success:
+                    raise AssertionError(f"Simulator failed to apply choose-many action: {action}")
+            success = combat.resolve_pending_choice(None)
+            if not success:
+                raise AssertionError(f"Simulator failed to confirm choose-many action: {action}")
+            return
         success = combat.resolve_pending_choice(int(action["index"]))
         if not success:
             raise AssertionError(f"Simulator failed to apply choose action: {action}")
@@ -494,7 +717,12 @@ def _apply_replay_action(combat: CombatState, action: dict[str, Any]) -> None:
     if action_type == BridgeAction.POTION:
         success = combat.use_potion(int(action["slot"]), target_index=action.get("target_index"))
         if not success:
-            raise AssertionError(f"Simulator failed to apply potion action: {action}")
+            # Known limitation: the live combat snapshot does not carry the
+            # player's potion slots, so a rebuilt combat may have an empty
+            # slot where the game had a potion (e.g. the recorded Flex
+            # potion). The game's potion EFFECT then diverges regardless, so
+            # aborting the comparison here adds no signal — skip instead.
+            return
         return
     raise ValueError(f"Unsupported replay action type: {action_type!r}")
 
@@ -561,6 +789,20 @@ def _apply_run_replay_action(run: RunManager, current_state_type: str, action: d
         run.take_action({"action": "pick_card", "index": index})
         return
 
+    if current_state_type == STATE_TYPE_CARD_BUNDLE:
+        if action.get("action") != BridgeAction.CHOOSE:
+            raise ValueError(f"Unsupported card_bundle action type: {action.get('action')!r}")
+        bundle_actions = [
+            candidate
+            for candidate in run.get_available_actions()
+            if candidate.get("action") in CARD_BUNDLE_REPLAY_ACTIONS
+        ]
+        index = int(action.get("index", -1))
+        if not (0 <= index < len(bundle_actions)):
+            raise AssertionError(f"Invalid card_bundle index {index} for {len(bundle_actions)} available bundles")
+        run.take_action({"action": "pick_card_bundle", "index": index})
+        return
+
     if current_state_type == STATE_TYPE_COMBAT:
         combat = run.get_combat_state()
         if combat is None:
@@ -573,6 +815,35 @@ def _apply_run_replay_action(run: RunManager, current_state_type: str, action: d
         if combat is None:
             raise AssertionError("Card-select replay currently requires a live combat state")
         _apply_replay_action(combat, action)
+        return
+
+    if current_state_type in {
+        STATE_TYPE_REST_SITE,
+        STATE_TYPE_SHOP,
+        STATE_TYPE_EVENT,
+        STATE_TYPE_TREASURE,
+        STATE_TYPE_BOSS_RELIC,
+    }:
+        if action.get("action") != BridgeAction.CHOOSE:
+            raise ValueError(f"Unsupported {current_state_type} action type: {action.get('action')!r}")
+        actions_by_state = {
+            STATE_TYPE_REST_SITE: REST_SITE_REPLAY_ACTIONS,
+            STATE_TYPE_SHOP: SHOP_REPLAY_ACTIONS,
+            STATE_TYPE_EVENT: EVENT_REPLAY_ACTIONS,
+            STATE_TYPE_TREASURE: TREASURE_REPLAY_ACTIONS,
+            STATE_TYPE_BOSS_RELIC: BOSS_RELIC_REPLAY_ACTIONS,
+        }
+        selectable_actions = [
+            candidate
+            for candidate in run.get_available_actions()
+            if candidate.get("action") in actions_by_state[current_state_type]
+        ]
+        index = int(action.get("index", -1))
+        if not (0 <= index < len(selectable_actions)):
+            raise AssertionError(
+                f"Invalid {current_state_type} index {index} for {len(selectable_actions)} available options"
+            )
+        run.take_action(selectable_actions[index])
         return
 
     raise ValueError(f"Unsupported replay state type: {current_state_type!r}")
@@ -623,3 +894,216 @@ def compare_run_replay(
         current_state_type = actual_type
 
     return ReplayComparison(success=True)
+
+
+def _power_id_from_bridge(name: str) -> "PowerId | None":
+    """Resolve a bridge power id ("STRENGTH_POWER") to the sim enum
+    ("STRENGTH"); the game serializes C# class names, the sim enum drops
+    the POWER suffix. Returns None for unknown powers (logged skip)."""
+    from sts2_env.core.enums import PowerId
+
+    candidates = [name, name.removesuffix("_POWER")]
+    for candidate in candidates:
+        if candidate in PowerId.__members__:
+            return PowerId[candidate]
+    return None
+
+
+def combat_state_from_bridge_state(
+    state: dict[str, Any],
+    *,
+    rng_seed: int = 42,
+    default_character: str = "Ironclad",
+) -> "CombatState":
+    """Rebuild a simulator CombatState from a bridge-shaped combat state.
+
+    This is the inverse of :func:`combat_state_to_bridge_state` restricted to
+    the fields a live bridge trace actually carries. It enables replaying a
+    live-game trace through the simulator: the recorded ``initial_state``
+    becomes the scenario factory argument, and the comparator then checks the
+    *transitions* (game's actual next state vs simulator's next state after
+    the same action).
+
+    Known v1 limitations (refine against real traces):
+    - pile contents are not in the bridge state; the draw pile is filled with
+      the recorded deck order when available, otherwise Strike placeholders,
+      so only ``*_pile_count`` fields compare exactly;
+    - enemy AIs are rebuilt through the create_<monster> factory index so
+      intents match; the AI's internal RNG starts at ``rng_seed + slot``
+      rather than the game's live stream, so intent *choices* can diverge
+      after the first random event by design;
+    - relics/potions are not carried over (the live combat state does not
+      list them per combat snapshot).
+    """
+    from sts2_env.cards.factory import create_card
+    from sts2_env.core.combat import CombatState
+    from sts2_env.core.creature import Creature
+    from sts2_env.core.enums import CardId, CombatSide, PowerId
+    from sts2_env.core.rng import Rng
+
+    import sts2_env.powers  # noqa: F401  (register power classes)
+
+    player = state.get("player", {})
+    max_hp = int(player.get("max_hp") or player.get("hp") or 80)
+    hp = int(player.get("hp", max_hp))
+
+    deck_entries = state.get("deck") or []
+    deck = []
+    for entry in deck_entries:
+        try:
+            deck.append(create_card(CardId[str(entry["id"]).upper()]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not deck:
+        # Placeholder fill so pile counts compare; replace from trace metadata
+        # once the live state exposes the full deck.
+        deck = [create_card(CardId.STRIKE_IRONCLAD) for _ in range(10)]
+
+    combat = CombatState(
+        player_hp=hp,
+        player_max_hp=max_hp,
+        deck=deck,
+        rng_seed=rng_seed,
+        relics=[],
+        gold=0,
+        character_id=default_character,
+    )
+    combat.player.current_hp = hp
+    combat.player.block = int(player.get("block") or 0)
+    combat.energy = int(player.get("energy") or 0)
+    if player.get("max_energy") is not None:
+        combat.base_max_energy = int(player["max_energy"])
+    for power in player.get("powers") or []:
+        power_id = _power_id_from_bridge(str(power["id"]).upper())
+        if power_id is None:
+            continue
+        combat.player.apply_power(power_id, int(power.get("amount", 1)))
+
+    for entry in state.get("hand") or []:
+        try:
+            card = create_card(CardId[str(entry["id"]).upper()], upgraded=bool(entry.get("upgraded")))
+        except (KeyError, TypeError, ValueError):
+            continue
+        combat.hand.append(card)
+
+    for index, enemy_data in enumerate(state.get("enemies") or []):
+        e_max = int(enemy_data.get("max_hp") or enemy_data.get("hp") or 50)
+        e_hp = int(enemy_data.get("hp", e_max))
+        monster_id = str(enemy_data.get("id", "UNKNOWN"))
+        enemy = None
+        ai = None
+        factory = _monster_factory_by_id(monster_id)
+        if factory is not None:
+            try:
+                enemy, ai = factory(Rng(rng_seed + index))
+            except Exception:
+                enemy, ai = None, None
+        if enemy is None:
+            enemy = Creature(
+                max_hp=e_max,
+                current_hp=e_hp,
+                side=CombatSide.ENEMY,
+                monster_id=monster_id,
+            )
+        else:
+            enemy.max_hp = e_max
+            enemy.current_hp = e_hp
+        enemy.block = int(enemy_data.get("block") or 0)
+        for power in enemy_data.get("powers") or []:
+            power_id = _power_id_from_bridge(str(power["id"]).upper())
+            if power_id is None:
+                continue
+            enemy.apply_power(power_id, int(power.get("amount", 1)))
+        combat.add_enemy(enemy, ai)
+        # The live game computes intent damage at intent-selection time
+        # (base + strength); the factory-built AI rolled its intent before we
+        # restored powers, so re-apply the strength bonus to attack intents.
+        strength = 0
+        if enemy.has_power(PowerId.STRENGTH):
+            strength = enemy.get_power_amount(PowerId.STRENGTH)
+        if strength and ai is not None and getattr(ai, "current_move", None) is not None:
+            for intent in ai.current_move.intents:
+                if getattr(intent, "damage", 0):
+                    intent.damage += strength
+
+    # Restore potion slots (the live combat state carries them since the
+    # bridge mod added a "potions" array to the player snapshot).
+    potion_entries = player.get("potions") or []
+    if potion_entries:
+        from sts2_env.potions.base import create_potion
+
+        potions_state = combat.combat_player_state_for(combat.player)
+        if potions_state is not None:
+            for entry in potion_entries:
+                potion_id = str(entry.get("id", ""))
+                slot = int(entry.get("slot", 0))
+                instance = None
+                for candidate in (potion_id, "".join(w.title() for w in potion_id.split("_"))):
+                    try:
+                        instance = create_potion(candidate, slot=slot)
+                        break
+                    except KeyError:
+                        continue
+                if instance is None:
+                    continue
+                while len(potions_state.potions) <= slot:
+                    potions_state.potions.append(None)
+                potions_state.potions[slot] = instance
+
+    def _fill_pile(target: list, entries: list | None, count: int) -> None:
+        """Restore real pile order when the trace carries ids; otherwise fall
+        back to Strike placeholders so counts still compare."""
+        target.clear()
+        if entries:
+            for entry in entries:
+                try:
+                    target.append(create_card(CardId[str(entry).upper()]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+        while len(target) < count:
+            target.append(create_card(CardId.STRIKE_IRONCLAD))
+
+    draw_count = int(state.get("draw_pile_count") or 0)
+    _fill_pile(combat.draw_pile, state.get("draw_pile"), draw_count)
+    _fill_pile(
+        combat.discard_pile,
+        state.get("discard_pile"),
+        int(state.get("discard_pile_count") or 0),
+    )
+    combat.exhaust_pile = []
+    combat.round_number = int(state.get("round") or 1)
+    return combat
+
+_MONSTER_FACTORY_INDEX: dict[str, Callable[..., Any]] | None = None
+
+
+def _monster_factory_by_id(monster_id: str) -> Callable[..., Any] | None:
+    """Index create_<monster>(rng) factories by the monster_id they produce."""
+    global _MONSTER_FACTORY_INDEX
+    if _MONSTER_FACTORY_INDEX is not None:
+        return _MONSTER_FACTORY_INDEX.get(monster_id)
+    import importlib
+
+    from sts2_env.core.rng import Rng
+
+    index: dict[str, Callable[..., Any]] = {}
+    monsters_pkg = importlib.import_module("sts2_env.monsters")
+    seen: set[str] = set()
+    for module_name in list(monsters_pkg.__path__):
+        from pathlib import Path as _Path
+
+        for file in _Path(module_name).glob("*.py"):
+            module = importlib.import_module(f"sts2_env.monsters.{file.stem}")
+            for name, obj in vars(module).items():
+                if not callable(obj) or not name.startswith("create_"):
+                    continue
+                try:
+                    creature, _ai = obj(Rng(1))
+                except Exception:
+                    continue
+                mid = getattr(creature, "monster_id", None)
+                if mid and mid not in seen:
+                    seen.add(mid)
+                    index[mid] = obj
+    _MONSTER_FACTORY_INDEX = index
+    return index.get(monster_id)

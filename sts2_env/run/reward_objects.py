@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from sts2_env.cards.base import CardInstance
 from sts2_env.cards.factory import create_card
@@ -22,6 +22,7 @@ from sts2_env.run.rewards import (
     DEFAULT_CARD_REWARD_OPTION_COUNT,
     generate_combat_reward_cards,
     generate_noncombat_reward_cards,
+    generate_uniform_noncombat_reward_cards_with_options,
 )
 
 if TYPE_CHECKING:
@@ -55,6 +56,8 @@ RELIC_REWARD_SET_INDEX = 3
 SPECIAL_REWARD_SET_INDEX = 4
 CARD_REWARD_SET_INDEX = 5
 CARD_REMOVAL_REWARD_SET_INDEX = 7
+MAX_CARD_REWARD_ALTERNATIVES = 2
+CARD_REWARD_ALTERNATIVE_LIMIT_MESSAGE = "More than 2 card reward alternatives are not supported."
 
 
 @dataclass
@@ -72,6 +75,8 @@ class Reward:
         return {"description": f"Collected {self.reward_type.name.lower()} reward."}
 
     def skip(self, run_manager: RunManager) -> dict:
+        if not self.skippable:
+            return {"description": f"Cannot skip {self.reward_type.name.lower()} reward.", "success": False}
         return {"description": f"Skipped {self.reward_type.name.lower()} reward."}
 
 
@@ -164,8 +169,14 @@ class RelicReward(Reward):
         is_wax: bool = False,
         rng_stream: str = "rewards",
         setup_attrs: dict[str, object] | None = None,
+        skippable: bool = True,
     ):
-        super().__init__(player_id=player_id, reward_type=RewardType.RELIC, rewards_set_index=RELIC_REWARD_SET_INDEX)
+        super().__init__(
+            player_id=player_id,
+            reward_type=RewardType.RELIC,
+            rewards_set_index=RELIC_REWARD_SET_INDEX,
+            skippable=skippable,
+        )
         self.relic_id = relic_id
         self.rarity = rarity
         self.is_wax = is_wax
@@ -218,6 +229,8 @@ class CardReward(Reward):
     allow_hook_upgrades: bool = True
     has_custom_card_pool: bool = False
     custom_card_ids: tuple[CardId, ...] = field(default_factory=tuple)
+    card_pool_rarity_filter: CardRarity | None = None
+    use_uniform_noncombat_odds: bool = False
     upgrade_after_generation: bool = False
     cards: list[CardInstance] = field(default_factory=list)
     max_rerolls: int = 0
@@ -245,6 +258,8 @@ class CardReward(Reward):
         allow_hook_upgrades: bool = True,
         has_custom_card_pool: bool = False,
         custom_card_ids: tuple[CardId, ...] | None = None,
+        card_pool_rarity_filter: CardRarity | None = None,
+        use_uniform_noncombat_odds: bool = False,
         upgrade_after_generation: bool = False,
         cards: list[CardInstance] | None = None,
     ):
@@ -254,10 +269,16 @@ class CardReward(Reward):
             rewards_set_index=CARD_REWARD_SET_INDEX,
             skippable=skippable,
         )
+        cards_were_manually_set = cards is not None
         resolved_cards = list(cards or [])
         resolved_rarities = tuple(forced_rarities or ())
         self.context = context
-        self.option_count = option_count or len(resolved_rarities) or len(resolved_cards) or DEFAULT_CARD_REWARD_OPTION_COUNT
+        if option_count is not None:
+            self.option_count = option_count
+        elif cards_were_manually_set:
+            self.option_count = len(resolved_cards)
+        else:
+            self.option_count = len(resolved_rarities) or DEFAULT_CARD_REWARD_OPTION_COUNT
         self.cards_to_pick = max(1, cards_to_pick)
         self.cards_picked = 0
         self.generation_context = generation_context
@@ -270,19 +291,31 @@ class CardReward(Reward):
         self.card_creation_source = card_creation_source or (
             CARD_CREATION_SOURCE_OTHER if generation_context is None else CARD_CREATION_SOURCE_ENCOUNTER
         )
-        self.allow_card_pool_modifications = allow_card_pool_modifications
+        self.allow_card_pool_modifications = allow_card_pool_modifications and not cards_were_manually_set
         self.allow_rarity_modifications = allow_rarity_modifications
         self.allow_hook_upgrades = allow_hook_upgrades
         self.has_custom_card_pool = has_custom_card_pool
         self.custom_card_ids = tuple(custom_card_ids or ())
+        self.card_pool_rarity_filter = card_pool_rarity_filter
+        self.use_uniform_noncombat_odds = use_uniform_noncombat_odds
         self.upgrade_after_generation = upgrade_after_generation
         self.cards = resolved_cards
         self.max_rerolls = 0
         self.rerolls_used = 0
-        self._can_regenerate = cards is None
+        self._can_regenerate = not cards_were_manually_set
+        self._populated_room: Room | None = None
+
+    def _register_active_reward(self, run_state: RunState) -> None:
+        if self not in run_state.active_card_rewards:
+            run_state.active_card_rewards.append(self)
+
+    def _unregister_active_reward(self, run_state: RunState) -> None:
+        if self in run_state.active_card_rewards:
+            run_state.active_card_rewards.remove(self)
 
     def populate(self, run_state: RunState, room: Room | None) -> None:
         player = run_state.get_player(self.player_id)
+        self._populated_room = room
         options = CardRewardGenerationOptions(
             context=self.context,
             num_cards=self.option_count,
@@ -299,27 +332,34 @@ class CardReward(Reward):
             allow_hook_upgrades=self.allow_hook_upgrades,
             has_custom_card_pool=self.has_custom_card_pool,
             custom_card_ids=self.custom_card_ids,
-            card_pool_rarity_filter=None,
+            card_pool_rarity_filter=self.card_pool_rarity_filter,
         )
-        for relic in player.get_relic_objects():
-            options = relic.modify_card_reward_creation_options(
-                player,
-                options,
-                self,
-                room,
-                run_state,
-            )
-        for modifier in run_state.modifiers:
-            options = modifier.modify_card_reward_creation_options(
-                player,
-                options,
-                self,
-                room,
-                run_state,
-            )
-        if not self.cards:
+        if self._can_regenerate:
+            for relic in player.get_relic_objects():
+                options = relic.modify_card_reward_creation_options(
+                    player,
+                    options,
+                    self,
+                    room,
+                    run_state,
+                )
+            for modifier in run_state.modifiers:
+                options = modifier.modify_card_reward_creation_options(
+                    player,
+                    options,
+                    self,
+                    room,
+                    run_state,
+                )
+        if self._can_regenerate and not self.cards:
             character_ids = None if options.use_default_character_pool and not options.character_ids else options.character_ids
-            if options.card_creation_source == CARD_CREATION_SOURCE_OTHER:
+            if options.card_creation_source == CARD_CREATION_SOURCE_OTHER and self.use_uniform_noncombat_odds:
+                self.cards = generate_uniform_noncombat_reward_cards_with_options(
+                    run_state,
+                    options,
+                    default_character_id=player.character_id,
+                )
+            elif options.card_creation_source == CARD_CREATION_SOURCE_OTHER:
                 self.cards = generate_noncombat_reward_cards(
                     run_state,
                     num_cards=options.num_cards,
@@ -355,6 +395,7 @@ class CardReward(Reward):
         self.allow_hook_upgrades = options.allow_hook_upgrades
         self.has_custom_card_pool = options.has_custom_card_pool
         self.custom_card_ids = options.custom_card_ids
+        self.card_pool_rarity_filter = options.card_pool_rarity_filter
         listeners = [*player.get_relic_objects(), *run_state.modifiers]
         for listener in listeners:
             modify_card_reward_options = getattr(listener, "modify_card_reward_options", None)
@@ -381,12 +422,37 @@ class CardReward(Reward):
         if self.upgrade_after_generation:
             for card in self.cards:
                 player.upgrade_card_instance(card)
-        if self.max_rerolls == 0 and self._can_regenerate:
-            for relic in player.get_relic_objects():
-                if relic.allow_card_reward_reroll(player, self, room, run_state):
-                    self.max_rerolls = max(self.max_rerolls, 1)
+        alternatives = int(self.skippable) + int(self.rerolls_remaining > 0)
+        if any(callable(getattr(relic, "sacrifice_card_reward", None)) for relic in player.get_relic_objects()):
+            alternatives += 1
+        if alternatives > MAX_CARD_REWARD_ALTERNATIVES:
+            raise ValueError(CARD_REWARD_ALTERNATIVE_LIMIT_MESSAGE)
         self.option_count = len(self.cards)
         self.is_populated = True
+        if self._can_regenerate:
+            self._register_active_reward(run_state)
+
+    def on_relic_obtained(self, relic: object, run_state: RunState) -> None:
+        player = run_state.get_player(self.player_id)
+        modify_card_reward_options = getattr(relic, "modify_card_reward_options", None)
+        if callable(modify_card_reward_options):
+            self.cards = modify_card_reward_options(
+                player,
+                self.cards,
+                self,
+                self._populated_room,
+                run_state,
+            )
+        modify_card_reward_options_late = getattr(relic, "modify_card_reward_options_late", None)
+        if callable(modify_card_reward_options_late):
+            self.cards = modify_card_reward_options_late(
+                player,
+                self.cards,
+                self,
+                self._populated_room,
+                run_state,
+            )
+        self.option_count = len(self.cards)
 
     @property
     def rerolls_remaining(self) -> int:
@@ -408,8 +474,14 @@ class CardReward(Reward):
             if self.cards_picked < self.cards_to_pick and self.cards:
                 info["pending_more_picks"] = True
                 info["remaining_picks"] = self.cards_to_pick - self.cards_picked
+            else:
+                self._unregister_active_reward(run_manager.run_state)
             return info
         return {"description": "Invalid card index."}
+
+    def skip(self, run_manager: RunManager) -> dict:
+        self._unregister_active_reward(run_manager.run_state)
+        return super().skip(run_manager)
 
     def reroll(self, run_manager: RunManager) -> dict:
         if self.rerolls_remaining <= 0 or not self._can_regenerate:
@@ -701,6 +773,8 @@ class TransformCardsReward(Reward):
     cards: list[CardInstance] | None = None
     mapping: dict[CardId, CardId] | None = None
     rng_stream: str = "niche"
+    rng_override: object | None = None
+    after_selected: Callable[[], None] | None = None
 
     def __init__(
         self,
@@ -711,6 +785,8 @@ class TransformCardsReward(Reward):
         cards: list[CardInstance] | None = None,
         mapping: dict[CardId, CardId] | None = None,
         rng_stream: str = "niche",
+        rng_override: object | None = None,
+        after_selected: Callable[[], None] | None = None,
     ):
         super().__init__(
             player_id=player_id,
@@ -723,24 +799,37 @@ class TransformCardsReward(Reward):
         self.cards = cards
         self.mapping = mapping
         self.rng_stream = rng_stream
+        self.rng_override = rng_override
+        self.after_selected = after_selected
 
     def select(self, run_manager: RunManager, **_: object) -> dict:
         player = run_manager.run_state.get_player(self.player_id)
-        transform_rng = getattr(run_manager.run_state.rng, self.rng_stream, run_manager.run_state.rng.niche)
+        transform_rng = self.rng_override or getattr(
+            run_manager.run_state.rng,
+            self.rng_stream,
+            run_manager.run_state.rng.niche,
+        )
         if self.mapping is not None:
             candidates = list(self.cards or [])
             required = min(self.count, len(candidates))
+
+            def transform_with_mapping(selected: list[CardInstance]) -> int:
+                transformed = player.transform_specific_cards_with_mapping(selected, self.mapping or {})
+                if self.after_selected is not None:
+                    self.after_selected()
+                return transformed
+
             if required > 0 and player._can_auto_resolve_deck_choice(
                 candidates,
                 allow_skip=False,
                 min_count=required,
                 max_count=required,
             ):
-                transformed = player.transform_specific_cards_with_mapping(candidates[:required], self.mapping or {})
+                transformed = transform_with_mapping(candidates[:required])
             elif required > 0 and player.request_deck_choice(
                 prompt=f"Choose {required} card(s) to transform",
                 cards=candidates,
-                resolver=lambda selected: player.transform_specific_cards_with_mapping(selected, self.mapping or {}),
+                resolver=transform_with_mapping,
                 allow_skip=False,
                 min_count=required,
                 max_count=required,
@@ -750,12 +839,22 @@ class TransformCardsReward(Reward):
                     "pending_choice": True,
                 }
             else:
-                transformed = player.transform_specific_cards_with_mapping(candidates[:required], self.mapping)
+                transformed = transform_with_mapping(candidates[:required])
         else:
             transformed = (
-                player.transform_and_upgrade_cards(self.count, cards=self.cards, rng=transform_rng)
+                player.transform_and_upgrade_cards(
+                    self.count,
+                    cards=self.cards,
+                    rng=transform_rng,
+                    after_selected=self.after_selected,
+                )
                 if self.upgrade
-                else player.transform_cards(self.count, cards=self.cards, rng=transform_rng)
+                else player.transform_cards(
+                    self.count,
+                    cards=self.cards,
+                    rng=transform_rng,
+                    after_selected=self.after_selected,
+                )
             )
         if run_manager.run_state.pending_choice is not None:
             verb = "transform and upgrade" if self.upgrade else "transform"
@@ -862,6 +961,28 @@ ENCOUNTER_GOLD_REWARD_RANGES: dict[RoomType, tuple[int, int]] = {
     RoomType.ELITE: (35, 45),
     RoomType.BOSS: (100, 100),
 }
+
+
+def calculate_gold_proportion(combat_state: Any) -> float:
+    """Proportion of gold granted when a combat ends.
+
+    Matches C# EncounterModel.CalculateGoldProportion (EncounterModel.cs
+    L373-376): ``1f - EscapedCreatures.Count / SpawnedEnemies.Count``.
+    Escaped creatures are ones that fled combat (removed while still alive);
+    creatures that died are not counted as escaped (C# only adds to
+    EscapedCreatures via CreatureEscaped). The Python engine flags both
+    deaths and flees with ``escaped`` on the Creature, so a fled creature is
+    identified by ``escaped`` with HP still above zero.
+    """
+    spawned = list(getattr(combat_state, "enemies", None) or [])
+    if not spawned:
+        return 1.0
+    escaped = sum(
+        1
+        for creature in spawned
+        if getattr(creature, "escaped", False) and creature.current_hp > 0
+    )
+    return 1.0 - escaped / len(spawned)
 POVERTY_ASCENSION_LEVEL = 3
 POVERTY_ASCENSION_GOLD_MULTIPLIER = 0.75
 TUTORIAL_FIRST_RUN_COUNT = 0
@@ -940,8 +1061,10 @@ class RewardsSet:
         elif room.room_type in ENCOUNTER_GOLD_REWARD_RANGES:
             low, high = ENCOUNTER_GOLD_REWARD_RANGES[room.room_type]
             if run_state.ascension_level >= POVERTY_ASCENSION_LEVEL:
-                low = round(low * POVERTY_ASCENSION_GOLD_MULTIPLIER)
-                high = round(high * POVERTY_ASCENSION_GOLD_MULTIPLIER)
+                # C# EncounterModel.Min/MaxGoldReward: num *= 0.75 then
+                # `return (int)num` -- truncation, not rounding.
+                low = int(low * POVERTY_ASCENSION_GOLD_MULTIPLIER)
+                high = int(high * POVERTY_ASCENSION_GOLD_MULTIPLIER)
             gold_proportion = getattr(room, "gold_proportion", 1.0) if room.room_type == RoomType.MONSTER else 1.0
             if gold_proportion > 0:
                 self.rewards.append(

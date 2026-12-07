@@ -9,6 +9,7 @@ from sts2_env.cards.status import make_bad_luck, make_spore_mind
 from sts2_env.core.enums import CardId
 from sts2_env.events.act2 import RelicTrader, SlipperyBridge, Symbiote
 from sts2_env.events.shared import LostWisp, Reflections
+from sts2_env.run.run_manager import RunManager
 from sts2_env.run.run_state import PlayerState, RunState
 
 
@@ -45,7 +46,7 @@ class _LastChoiceRng:
 def test_relic_trader_excludes_starter_relics_and_swaps_selected_relic():
     run_state = _make_run_state(91)
     run_state.current_act_index = 1
-    for relic_id in ("ANCHOR", "VAJRA", "PEAR", "JUZU_BRACELET", "LANTERN"):
+    for relic_id in ("ANCHOR", "VAJRA", "BONE_FLUTE", "JUZU_BRACELET", "LANTERN"):
         run_state.player.obtain_relic(relic_id)
 
     event = RelicTrader()
@@ -69,7 +70,7 @@ def test_relic_trader_excludes_starter_relics_and_swaps_selected_relic():
 def test_relic_trader_uses_event_rng_without_advancing_up_front_rng():
     run_state = _make_run_state(911)
     run_state.current_act_index = 1
-    for relic_id in ("ANCHOR", "VAJRA", "PEAR", "JUZU_BRACELET", "LANTERN"):
+    for relic_id in ("ANCHOR", "VAJRA", "BONE_FLUTE", "JUZU_BRACELET", "LANTERN"):
         run_state.player.obtain_relic(relic_id)
     event = RelicTrader()
     up_front_counter = run_state.rng.up_front.counter
@@ -83,7 +84,7 @@ def test_relic_trader_uses_event_rng_without_advancing_up_front_rng():
 def test_relic_trader_requires_all_players_to_have_five_tradable_relics():
     run_state = _make_run_state(912)
     run_state.current_act_index = 1
-    for relic_id in ("ANCHOR", "VAJRA", "PEAR", "JUZU_BRACELET", "LANTERN"):
+    for relic_id in ("ANCHOR", "VAJRA", "BONE_FLUTE", "JUZU_BRACELET", "LANTERN"):
         run_state.player.obtain_relic(relic_id)
     ally = run_state.add_player(PlayerState(player_id=2, character_id="Silent"))
     for relic_id in ("BAG_OF_PREPARATION", "AKABEKO", "ART_OF_WAR", "BAG_OF_MARBLES"):
@@ -96,6 +97,51 @@ def test_relic_trader_requires_all_players_to_have_five_tradable_relics():
     ally.obtain_relic("CENTENNIAL_PUZZLE")
 
     assert event.is_allowed(run_state) is True
+
+
+def test_relic_trader_uses_reference_tradable_relic_rules():
+    run_state = _make_run_state(913)
+    run_state.current_act_index = 1
+    for relic_id in (
+        "ANCHOR",
+        "VAJRA",
+        "BONE_FLUTE",
+        "JUZU_BRACELET",
+        "LANTERN",
+        "PEAR",
+        "BYRDPIP",
+        "SEA_GLASS",
+        "LEES_WAFFLE",
+        "LIZARD_TAIL",
+    ):
+        run_state.player.obtain_relic(relic_id)
+    lizard_tail = next(relic for relic in run_state.player.relic_objects if relic.relic_id.name == "LIZARD_TAIL")
+    lizard_tail._was_used = True  # noqa: SLF001
+
+    event = RelicTrader()
+    event.rng = _NoopShuffleRng()
+    options = event.generate_initial_options(run_state)
+
+    assert len(options) == 3
+    assert event._owned_relic_choices == ["ANCHOR", "BONE_FLUTE", "JUZU_BRACELET"]  # noqa: SLF001
+    assert "PEAR" not in event._owned_relic_choices  # noqa: SLF001
+    assert "BYRDPIP" not in event._owned_relic_choices  # noqa: SLF001
+    assert "SEA_GLASS" not in event._owned_relic_choices  # noqa: SLF001
+    assert "LEES_WAFFLE" not in event._owned_relic_choices  # noqa: SLF001
+    assert "LIZARD_TAIL" not in event._owned_relic_choices  # noqa: SLF001
+
+
+def test_relic_trader_sorts_tradable_relics_before_shuffling_like_stable_shuffle():
+    run_state = _make_run_state(914)
+    run_state.current_act_index = 1
+    for relic_id in ("VAJRA", "LANTERN", "ANCHOR", "JUZU_BRACELET", "BONE_FLUTE"):
+        run_state.player.obtain_relic(relic_id)
+    event = RelicTrader()
+    event.rng = _NoopShuffleRng()
+
+    event.generate_initial_options(run_state)
+
+    assert event._owned_relic_choices == ["ANCHOR", "BONE_FLUTE", "JUZU_BRACELET"]  # noqa: SLF001
 
 
 def test_slippery_bridge_hold_on_escalates_damage_and_overcome_removes_card():
@@ -169,6 +215,25 @@ def test_slippery_bridge_hold_on_rerolls_away_from_previous_card_type():
     assert event._random_card_to_lose is bash  # noqa: SLF001
 
 
+def test_slippery_bridge_hold_on_damage_can_end_run_before_next_options():
+    mgr = RunManager(seed=9221, character_id="Ironclad")
+    mgr.run_state.total_floor = 7
+    mgr.run_state.player.deck = [create_card(CardId.STRIKE_IRONCLAD)]
+    mgr.run_state.player.current_hp = 3
+    mgr._phase = RunManager.PHASE_EVENT
+    event = SlipperyBridge()
+    mgr._event_model = event
+    mgr._event_started = True
+    mgr._event_options = event.generate_initial_options(mgr.run_state)
+
+    result = mgr._do_event_choice({"option_id": "hold_on"})
+
+    assert result["phase"] == RunManager.PHASE_RUN_OVER
+    assert mgr.run_state.is_over
+    assert mgr.run_state.player.current_hp == 0
+    assert mgr._event_options[1].description == "Take 3 damage, reroll card"
+
+
 def test_slippery_bridge_requires_all_players_to_have_removable_cards():
     run_state = _make_run_state(923)
     run_state.total_floor = 7
@@ -209,6 +274,33 @@ def test_symbiote_kill_fire_transforms_selected_card_via_pending_choice():
     assert resolved.finished
     assert event.pending_choice is None
     assert target_card.card_id != original_id
+
+
+def test_symbiote_deferred_kill_fire_uses_event_rng_for_transform_result():
+    mgr = RunManager(seed=932, character_id="Ironclad")
+    first = create_card(CardId.STRIKE_IRONCLAD)
+    second = create_card(CardId.DEFEND_IRONCLAD)
+    mgr.run_state.player.deck = [first, second]
+    mgr._phase = RunManager.PHASE_EVENT
+    event = Symbiote()
+    event.rng = _LastChoiceRng()
+    mgr._event_model = event
+    mgr._event_options = event.generate_initial_options(mgr.run_state)
+    niche_counter = mgr.run_state.rng.niche.counter
+
+    result = mgr._do_event_choice({"option_id": "kill_fire"})
+
+    assert result["phase"] == RunManager.PHASE_CARD_REWARD
+    assert event.rng.choice_calls == 0
+    assert mgr.run_state.pending_choice is not None
+
+    final = mgr.take_action({"action": "choose", "index": 0})
+
+    assert final["phase"] == RunManager.PHASE_MAP_CHOICE
+    assert event.rng.choice_calls == 1
+    assert mgr.run_state.rng.niche.counter == niche_counter
+    assert first.card_id != CardId.STRIKE_IRONCLAD
+    assert second.card_id == CardId.DEFEND_IRONCLAD
 
 
 def test_lost_wisp_search_grants_the_rolled_gold_amount():

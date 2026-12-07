@@ -7,9 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sts2_env.core.constants import VULNERABLE_MULTIPLIER
 from sts2_env.core.enums import (
-    RelicRarity, CombatSide, CardType, OrbType, PowerId, RoomType, ValueProp,
+    RelicRarity, CombatSide, CardType, MapPointType, OrbType, PowerId, RoomType, ValueProp,
 )
 from sts2_env.relics.base import RelicId, RelicPool, RelicInstance
 from sts2_env.relics.registry import register_relic
@@ -62,7 +61,8 @@ class BagOfMarbles(RelicInstance):
 class Bellows(RelicInstance):
     """Round 1: upgrade all cards in hand."""
     relic_id = RelicId.BELLOWS
-    rarity = RelicRarity.UNCOMMON
+    # C# Bellows.cs:13 Rarity => RelicRarity.Rare
+    rarity = RelicRarity.RARE
     pool = RelicPool.SHARED
 
     def after_player_turn_start(self, owner: Creature, combat: CombatState) -> None:
@@ -99,14 +99,16 @@ class BookRepairKnife(RelicInstance):
 
 @register_relic
 class BowlerHat(RelicInstance):
-    """Gain 20% bonus gold on gold gains."""
+    """Gold gained is multiplied by 1.25."""
     relic_id = RelicId.BOWLER_HAT
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
 
     def is_allowed(self, run_state: RunState) -> bool:
         return self.is_before_act3_treasure_chest(run_state)
-    MULTIPLIER = 0.2
+    # C# BowlerHat.cs:18 CanonicalVars: DynamicVar("GoldIncrease", 1.25m);
+    # BowlerHat.cs:29-34 ModifyGoldGained returns amount * 1.25.
+    MULTIPLIER = 1.25
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -116,7 +118,12 @@ class BowlerHat(RelicInstance):
     def should_gain_gold(self, owner: Creature, amount: int) -> bool | None:
         if self._is_applying_bonus:
             return True
-        self._pending_bonus_gold = int(amount * self.MULTIPLIER)
+        # C# BowlerHat.cs:29-34 returns amount * 1.25m and the caller
+        # truncates the FINAL decimal once (int(64.5 * 1.25) == 80). Compute
+        # the bonus off the granted integer base (int(a * 1.25) - int(a));
+        # truncating the product against the decimal base instead
+        # (int(a * 1.25) - a) loses 1 gold on every decimal gain.
+        self._pending_bonus_gold = int(amount * self.MULTIPLIER) - int(amount)
         return True
 
     def on_gold_gained(self, owner: Creature, amount: int) -> None:
@@ -138,9 +145,10 @@ class Candelabra(RelicInstance):
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
     ENERGY = 2
+    ENERGY_ROUND = 2
 
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        if side == CombatSide.PLAYER and combat.round_number == 2:
+        if side == CombatSide.PLAYER and combat.round_number == self.ENERGY_ROUND:
             combat.gain_energy(owner, self.ENERGY)
 
 
@@ -251,9 +259,10 @@ class HornCleat(RelicInstance):
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
     BLOCK = 14
+    TRIGGER_ROUND = 2
 
     def after_block_cleared(self, owner: Creature, creature: Creature, combat: CombatState) -> None:
-        if creature is owner and combat.round_number == 2:
+        if creature is owner and combat.round_number == self.TRIGGER_ROUND:
             _gain_unpowered_block(owner, self.BLOCK, combat)
 
 
@@ -511,33 +520,20 @@ class Pantograph(RelicInstance):
 
 @register_relic
 class PaperPhrog(RelicInstance):
-    """Enemies take +25% more damage from Vulnerable."""
+    """Enemies take +25% more damage from Vulnerable.
+
+    v0.107.1 parity: the +0.25 is folded into VulnerablePower's own
+    multiplier BEFORE Debilitate doubles the excess (C# VulnerablePower.cs
+    calls PaperPhrog.ModifyVulnerableMultiplier from inside
+    ModifyDamageMultiplicative), so it is applied in
+    sts2_env/powers/common.py::VulnerablePower — not via a separate
+    multiplicative listener here.
+    """
+
     relic_id = RelicId.PAPER_PHROG
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.IRONCLAD
     EXTRA_VULNERABLE = 0.25
-
-    def modify_damage_multiplicative(
-        self,
-        owner: Creature,
-        dealer: Creature | None,
-        target: Creature,
-        props: ValueProp,
-        card: object | None = None,
-    ) -> float:
-        if dealer is not owner or target is None or target is owner or not props.is_powered_attack():
-            return 1.0
-        if target.get_power_amount(PowerId.VULNERABLE) <= 0:
-            return 1.0
-
-        vulnerable_multiplier = VULNERABLE_MULTIPLIER
-        cruelty = dealer.powers.get(PowerId.CRUELTY)
-        if cruelty is not None:
-            vulnerable_multiplier += cruelty.amount / 100.0
-        if target.has_power(PowerId.DEBILITATE):
-            vulnerable_multiplier += vulnerable_multiplier - 1.0
-
-        return (vulnerable_multiplier + self.EXTRA_VULNERABLE) / vulnerable_multiplier
 
 
 @register_relic
@@ -562,6 +558,7 @@ class Pear(RelicInstance):
     relic_id = RelicId.PEAR
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
     MAX_HP = 10
 
     def after_obtained(self, owner: Creature) -> None:
@@ -575,6 +572,7 @@ class PenNib(RelicInstance):
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
     THRESHOLD = 10
+    DAMAGE_MULTIPLIER = 2.0
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -601,7 +599,7 @@ class PenNib(RelicInstance):
             and (dealer is owner or owner_osty)
             and props.is_powered_attack()
         ):
-            return 2.0
+            return self.DAMAGE_MULTIPLIER
         return 1.0
 
     def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
@@ -628,14 +626,15 @@ class PetrifiedToad(RelicInstance):
 
 @register_relic
 class Planisphere(RelicInstance):
-    """Heal 4 at unknown rooms."""
+    """Heal 5 at unknown rooms."""
     relic_id = RelicId.PLANISPHERE
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
 
     def is_allowed(self, run_state: RunState) -> bool:
         return self.is_before_act3_treasure_chest(run_state)
-    HEAL = 4
+    # C# Planisphere.cs:16 CanonicalVars: new HealVar(5m)
+    HEAL = 5
 
     def after_room_entered(self, owner: Creature, room_type: object) -> None:
         if owner.current_hp <= 0:
@@ -649,7 +648,7 @@ class Planisphere(RelicInstance):
         if act_map is None or not visited:
             return
         current = act_map.get_point(visited[-1])
-        if current is not None and getattr(getattr(current, "point_type", None), "name", None) == "UNKNOWN":
+        if current is not None and getattr(current, "point_type", None) == MapPointType.UNKNOWN:
             owner.heal(self.HEAL)
 
 
@@ -669,25 +668,25 @@ class RedMask(RelicInstance):
 
 @register_relic
 class Regalite(RelicInstance):
-    """When colorless card enters combat, gain 2 block."""
+    """When the owner generates a card for combat, gain 2 block."""
     relic_id = RelicId.REGALITE
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.REGENT
     BLOCK = 2
 
-    def after_card_entered_combat(self, owner: Creature, card: object, combat: CombatState) -> None:
+    def after_card_generated_for_combat(
+        self,
+        owner: Creature,
+        card: object,
+        added_by_player: bool,
+        combat: CombatState,
+    ) -> None:
+        # C# Regalite.cs:17-25 AfterCardGeneratedForCombat(card, creator):
+        # any combat card generated by the owner grants 2 unpowered block.
+        # There is no colorless filter in C#.
         if getattr(card, "owner", None) is not owner:
             return
-        visual_card_pool = getattr(card, "visual_card_pool", None)
-        is_visual_colorless = getattr(card, "is_visual_colorless", None)
-        is_colorless = bool(
-            getattr(card, "is_colorless", False)
-            or getattr(card, "visual_card_pool_is_colorless", False)
-            or (callable(is_visual_colorless) and is_visual_colorless())
-            or getattr(visual_card_pool, "is_colorless", False)
-        )
-        if is_colorless:
-            _gain_unpowered_block(owner, self.BLOCK, combat)
+        _gain_unpowered_block(owner, self.BLOCK, combat)
 
 
 @register_relic
@@ -750,24 +749,30 @@ class SparklingRouge(RelicInstance):
     pool = RelicPool.SHARED
     STRENGTH = 1
     DEXTERITY = 1
+    TRIGGER_ROUND = 3
 
     def after_block_cleared(self, owner: Creature, creature: Creature, combat: CombatState) -> None:
-        if creature is owner and combat.round_number == 3:
+        if creature is owner and combat.round_number == self.TRIGGER_ROUND:
             owner.apply_power(PowerId.STRENGTH, self.STRENGTH)
             owner.apply_power(PowerId.DEXTERITY, self.DEXTERITY)
 
 
 @register_relic
 class StoneCracker(RelicInstance):
-    """Boss room: upgrade 3 random cards in draw pile."""
+    """At the start of any combat room, upgrade 2 random cards in draw pile."""
     relic_id = RelicId.STONE_CRACKER
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
-    CARDS = 3
+    # C# StoneCracker.cs:18 CanonicalVars: new CardsVar(2)
+    CARDS = 2
 
     def before_combat_start(self, owner: Creature, combat: CombatState) -> None:
+        # C# StoneCracker.cs:20-23 AfterRoomEntered(room): triggers for any
+        # CombatRoom (Monster, Elite, and Boss alike), upgrading CardsVar(2)
+        # upgradable cards from the draw pile.
         room = getattr(combat, "room", None)
-        if not (getattr(room, "is_boss", False) or getattr(room, "room_type", None) == RoomType.BOSS):
+        room_type = getattr(room, "room_type", None)
+        if room_type not in (RoomType.MONSTER, RoomType.ELITE, RoomType.BOSS):
             return
         state = combat.combat_player_state_for(owner)
         if state is None:
@@ -820,6 +825,7 @@ class Vambrace(RelicInstance):
     relic_id = RelicId.VAMBRACE
     rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
+    MULTIPLIER = 2.0
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -837,7 +843,7 @@ class Vambrace(RelicInstance):
                 and not self._block_gained_this_combat
                 and card_source is not None
                 and props.is_card_or_monster_move()):
-            return 2.0
+            return self.MULTIPLIER
         return 1.0
 
     def after_modifying_block_amount(
@@ -875,7 +881,7 @@ class SymbioticVirus(RelicInstance):
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side == CombatSide.PLAYER and combat.round_number == 1:
             for _ in range(self.DARK_ORBS):
-                combat.channel_orb(owner, "Dark")
+                combat.channel_orb(owner, OrbType.DARK)
 
 
 @register_relic

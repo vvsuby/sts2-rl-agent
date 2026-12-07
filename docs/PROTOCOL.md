@@ -195,6 +195,75 @@ Sent when the player must select cards (upgrade, transform, etc.).
 }
 ```
 
+### card_bundle
+
+Sent when the player must choose one whole bundle of cards.
+
+```json
+{
+  "type": "card_bundle",
+  "bundles": [
+    {
+      "index": 0,
+      "action": "pick_card_bundle",
+      "cards": [
+        {"id": "STRIKE_IRONCLAD", "type": "Attack", "cost": 1},
+        {"id": "DEFEND_IRONCLAD", "type": "Skill", "cost": 1}
+      ],
+      "enabled": true
+    }
+  ],
+  "floor": 1,
+  "act": 1
+}
+```
+
+### crystal_sphere
+
+Sent when the Crystal Sphere minigame needs a cell click or final proceed.
+
+```json
+{
+  "type": "crystal_sphere",
+  "options": [
+    {"index": 0, "action": "divine_cell", "x": 4, "y": 5, "enabled": true},
+    {"index": 1, "action": "proceed", "enabled": true}
+  ],
+  "floor": 20,
+  "act": 2
+}
+```
+
+### choice option states
+
+These state types use a shared option-list shape and expect a `choose` response:
+
+- `rest_site`
+- `shop`
+- `event`
+- `crystal_sphere`
+- `treasure`
+- `boss_relic`
+- `reward_screen`
+
+Example:
+
+```json
+{
+  "type": "boss_relic",
+  "options": [
+    {"index": 0, "id": "BLACK_STAR", "action": "pick_relic", "label": "Black Star", "enabled": true},
+    {"index": 1, "id": "SOZU", "action": "pick_relic", "label": "Sozu", "enabled": true}
+  ],
+  "floor": 17,
+  "act": 1
+}
+```
+
+For `treasure`, the option action is `collect`. For `boss_relic`, the option action is `pick_relic`.
+For `reward_screen`, reward options use `pick_reward`, and the exit option uses `proceed`.
+For `crystal_sphere`, hidden-cell options use `divine_cell`, and the exit option uses `proceed`.
+
 ### game_over
 
 Sent when the run ends.
@@ -300,6 +369,8 @@ For multi-card `card_select` prompts, the client may send:
 ```
 
 `request_id` should be echoed back on all non-ping actions when present in the state.
+
+For `card_bundle`, `index` maps to the `bundles` array and selects the whole bundle.
 
 ### skip
 

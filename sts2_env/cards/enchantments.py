@@ -13,6 +13,16 @@ if TYPE_CHECKING:
     from sts2_env.core.combat import CombatState
 
 
+ATTACK_ONLY_ENCHANTMENTS = frozenset({
+    "Sharp",
+    "Momentum",
+    "Corrupted",
+    "Favored",
+    "Vigorous",
+    "Instinct",
+})
+
+
 def _used_key(name: str) -> str:
     return f"_enchant_used_{name.lower()}"
 
@@ -49,6 +59,16 @@ def apply_static_enchantment(card: CardInstance, name: str, amount: int = 1) -> 
         card.keywords = frozenset(set(card.keywords) | {"exhaust"})
 
 
+def should_start_at_bottom_of_draw_pile(card: CardInstance) -> bool:
+    """C# EnchantmentModel.ShouldStartAtBottomOfDrawPile (EnchantmentModel.cs:125).
+
+    On turn 1 the draw pile is ordered so enchanted cards with this flag sit at
+    the bottom before Innate cards are moved to the top (CombatManager.cs:659-664).
+    Only Imbued overrides it to true in v0.107.1 (Imbued.cs:11).
+    """
+    return card.has_enchantment("Imbued")
+
+
 def can_enchant_card(card: CardInstance, name: str) -> bool:
     if card.card_type in {CardType.STATUS, CardType.CURSE, CardType.QUEST}:
         return False
@@ -57,7 +77,7 @@ def can_enchant_card(card: CardInstance, name: str) -> bool:
     if card.is_enchanted and name not in card.enchantments:
         return False
 
-    if name in {"Sharp", "Momentum", "Corrupted", "Favored", "Vigorous", "Instinct"}:
+    if name in ATTACK_ONLY_ENCHANTMENTS:
         return card.card_type == CardType.ATTACK
     if name == "RoyallyApproved":
         return card.card_type in {CardType.ATTACK, CardType.SKILL}
@@ -67,21 +87,17 @@ def can_enchant_card(card: CardInstance, name: str) -> bool:
         return card.rarity == CardRarity.BASIC and (
             CardTag.STRIKE in card.tags
             or CardTag.DEFEND in card.tags
-            or "STRIKE" in card.card_id.name
-            or "DEFEND" in card.card_id.name
         )
     if name == "Nimble":
         return card.gains_block
     if name == "Goopy":
-        return CardTag.DEFEND in card.tags or "DEFEND" in card.card_id.name
+        return CardTag.DEFEND in card.tags
     if name == "SoulsPower":
         return card.exhausts
     if name == "Slither":
         return not card.has_energy_cost_x
     if name == "TezcatarasEmber":
-        return card.rarity == CardRarity.BASIC and (
-            CardTag.STRIKE in card.tags or "STRIKE" in card.card_id.name
-        )
+        return card.rarity == CardRarity.BASIC and CardTag.STRIKE in card.tags
     return True
 
 
@@ -120,6 +136,18 @@ def enchant_block_additive(card: CardInstance, props: ValueProp) -> int:
     if card.has_enchantment("Goopy"):
         total += max(0, card.enchantments.get("Goopy", 1) - 1)
     return total
+
+
+def enchant_block_multiplicative(card: CardInstance, props: ValueProp) -> float:
+    """C# EnchantmentModel.EnchantBlockMultiplicative (EnchantmentModel.cs:418).
+
+    No v0.107.1 enchantment overrides it (all return the 1m default), so this
+    stays 1.0 until one is added; it must be applied together with the
+    additive enchantment pass BEFORE the listener passes (Hook.cs:1316-1322).
+    """
+    if not props.is_powered_card_or_monster_move_block():
+        return 1.0
+    return 1.0
 
 
 def enchant_play_count_bonus(card: CardInstance) -> int:

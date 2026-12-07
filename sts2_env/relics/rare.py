@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sts2_env.core.constants import WEAK_MULTIPLIER
+from sts2_env.core.constants import PERCENT_DENOMINATOR
 from sts2_env.core.creature import _power_type_for_amount, get_power_class
 from sts2_env.core.enums import (
     RelicRarity, CombatSide, CardType, PowerId, PowerType, RoomType, ValueProp,
@@ -141,7 +141,7 @@ class BigHat(RelicInstance):
 
 @register_relic
 class Bookmark(RelicInstance):
-    """End of turn: reduce cost of random Retained card by 1."""
+    """End of turn: a random Retained card costs 1 less until it is played."""
     relic_id = RelicId.BOOKMARK
     rarity = RelicRarity.RARE
     pool = RelicPool.NECROBINDER
@@ -149,6 +149,13 @@ class Bookmark(RelicInstance):
     def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side == CombatSide.PLAYER:
             combat.reduce_retained_card_cost(owner)
+
+    def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
+        # C# Bookmark.cs:30 EnergyCost.AddUntilPlayed(-1): the cost modifier
+        # expires when the card is played, restoring its printed cost.
+        restore = getattr(combat, "restore_until_played_cost", None)
+        if callable(restore):
+            restore(card)
 
 
 @register_relic
@@ -158,9 +165,10 @@ class CaptainsWheel(RelicInstance):
     rarity = RelicRarity.RARE
     pool = RelicPool.SHARED
     BLOCK = 18
+    TRIGGER_ROUND = 3
 
     def after_block_cleared(self, owner: Creature, creature: Creature, combat: CombatState) -> None:
-        if creature is owner and combat.round_number == 3:
+        if creature is owner and combat.round_number == self.TRIGGER_ROUND:
             _gain_unpowered_block(owner, self.BLOCK, combat)
 
 
@@ -171,9 +179,10 @@ class Chandelier(RelicInstance):
     rarity = RelicRarity.RARE
     pool = RelicPool.SHARED
     ENERGY = 3
+    TRIGGER_ROUND = 3
 
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        if side == CombatSide.PLAYER and combat.round_number == 3:
+        if side == CombatSide.PLAYER and combat.round_number == self.TRIGGER_ROUND:
             combat.gain_energy(owner, self.ENERGY)
 
 
@@ -386,7 +395,7 @@ class Girya(RelicInstance):
 
         if self._times_lifted >= self.MAX_LIFTS:
             return options
-        if not any(getattr(option, "option_id", "") == "LIFT" for option in options):
+        if not any(getattr(option, "option_id", "") == LiftOption.OPTION_ID for option in options):
             options = [*options, LiftOption(self._times_lifted)]
         return options
 
@@ -476,8 +485,11 @@ class Kunai(RelicInstance):
 class LastingCandy(RelicInstance):
     """Every 2nd combat: extra Power in card rewards."""
     relic_id = RelicId.LASTING_CANDY
-    rarity = RelicRarity.RARE
+    # C# LastingCandy.cs:24 Rarity => RelicRarity.Uncommon
+    rarity = RelicRarity.UNCOMMON
     pool = RelicPool.SHARED
+    COMBATS = 2
+    CARDS = 1
 
     def is_allowed(self, run_state: RunState) -> bool:
         return self.is_before_act3_treasure_chest(run_state)
@@ -496,7 +508,7 @@ class LastingCandy(RelicInstance):
     ) -> list[CardInstance]:
         from sts2_env.run.rewards import generate_combat_reward_cards
 
-        if self._combats_seen <= 0 or self._combats_seen % 2 != 0:
+        if self._combats_seen <= 0 or self._combats_seen % self.COMBATS != 0:
             return cards
         if getattr(reward, "card_creation_source", CARD_CREATION_SOURCE_ENCOUNTER) != CARD_CREATION_SOURCE_ENCOUNTER:
             return cards
@@ -546,7 +558,7 @@ class LastingCandy(RelicInstance):
         generated = generate_combat_reward_cards(
             run_state,
             context=getattr(reward, "context", "regular"),
-            num_cards=1,
+            num_cards=self.CARDS,
             character_ids=character_ids,
             generation_context=getattr(reward, "generation_context", CARD_GENERATION_CONTEXT_COMBAT),
             roll_upgrade=True,
@@ -575,10 +587,14 @@ class LizardTail(RelicInstance):
         super().__init__(relic_id)
         self._was_used: bool = False
 
+    @property
+    def is_used_up(self) -> bool:
+        return self._was_used
+
     def should_die_late(self, owner: Creature, combat: CombatState) -> bool | None:
         if not self._was_used:
             self._was_used = True
-            heal_amount = owner.max_hp * self.HEAL_PCT // 100
+            heal_amount = owner.max_hp * self.HEAL_PCT // PERCENT_DENOMINATOR
             if owner.is_dead:
                 owner.current_hp = min(owner.max_hp, heal_amount)
             else:
@@ -606,6 +622,7 @@ class Mango(RelicInstance):
     relic_id = RelicId.MANGO
     rarity = RelicRarity.RARE
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
     MAX_HP = 14
 
     def after_obtained(self, owner: Creature) -> None:
@@ -622,7 +639,7 @@ class MeatOnTheBone(RelicInstance):
     HEAL = 12
 
     def after_combat_victory_early(self, owner: Creature, combat: CombatState) -> None:
-        if owner.current_hp <= (owner.max_hp * self.HP_THRESHOLD_PCT // 100):
+        if owner.current_hp <= (owner.max_hp * self.HP_THRESHOLD_PCT // PERCENT_DENOMINATOR):
             owner.heal(self.HEAL)
 
 
@@ -754,6 +771,7 @@ class OldCoin(RelicInstance):
     relic_id = RelicId.OLD_COIN
     rarity = RelicRarity.RARE
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
     GOLD = 300
 
     def is_allowed(self, run_state: RunState) -> bool:
@@ -920,7 +938,7 @@ class Shovel(RelicInstance):
     def modify_rest_site_options(self, owner: Creature, options: list[object], run_state: RunState) -> list[object]:
         from sts2_env.run.rest_site import DigOption
 
-        if not any(getattr(option, "option_id", "") == "DIG" for option in options):
+        if not any(getattr(option, "option_id", "") == DigOption.OPTION_ID for option in options):
             options = [*options, DigOption()]
         return options
 
@@ -1007,7 +1025,7 @@ class TheCourier(RelicInstance):
         item: object,
         run_state: RunState,
     ) -> int:
-        return max(0, int(round(price * (100 - self.DISCOUNT) / 100)))
+        return max(0, int(round(price * (PERCENT_DENOMINATOR - self.DISCOUNT) / PERCENT_DENOMINATOR)))
 
     def should_refill_merchant_entry(
         self,
@@ -1109,6 +1127,7 @@ class UnsettlingLamp(RelicInstance):
     relic_id = RelicId.UNSETTLING_LAMP
     rarity = RelicRarity.RARE
     pool = RelicPool.SHARED
+    MULTIPLIER = 2
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -1160,7 +1179,7 @@ class UnsettlingLamp(RelicInstance):
         internal_power_id = temporary_internal_power_ids.get(power_id)
         if internal_power_id is not None:
             self._doubled_temporary_internal_power_ids.add(internal_power_id)
-        return amount * 2
+        return amount * self.MULTIPLIER
 
     def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
         if card is self._triggering_card:
@@ -1178,6 +1197,7 @@ class RuinedHelmet(RelicInstance):
     relic_id = RelicId.RUINED_HELMET
     rarity = RelicRarity.RARE
     pool = RelicPool.IRONCLAD
+    MULTIPLIER = 2
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -1197,7 +1217,7 @@ class RuinedHelmet(RelicInstance):
         combat: CombatState,
     ) -> int:
         if target is owner and power_id == PowerId.STRENGTH and amount > 0 and not self._used_this_combat:
-            return amount * 2
+            return amount * self.MULTIPLIER
         return amount
 
     def after_modifying_power_amount_received(
@@ -1277,30 +1297,19 @@ class WhiteStar(RelicInstance):
 
 @register_relic
 class PaperKrane(RelicInstance):
-    """Reduce Weak damage multiplier by 15%."""
+    """Reduce Weak damage multiplier by 15%.
+
+    v0.107.1 parity: the -0.15 is folded into WeakPower's own multiplier
+    BEFORE Debilitate widens the shortfall (C# WeakPower.cs calls
+    PaperKrane.ModifyWeakMultiplier from inside ModifyDamageMultiplicative),
+    so it is applied in sts2_env/powers/common.py::WeakPower — not via a
+    separate multiplicative listener here.
+    """
+
     relic_id = RelicId.PAPER_KRANE
     rarity = RelicRarity.RARE
     pool = RelicPool.SILENT
     EXTRA_WEAK = 0.15
-
-    def modify_damage_multiplicative(
-        self,
-        owner: Creature,
-        dealer: Creature | None,
-        target: Creature,
-        props: ValueProp,
-        card: object | None = None,
-    ) -> float:
-        if target is not owner or dealer is None or not props.is_powered_attack():
-            return 1.0
-        if dealer.get_power_amount(PowerId.WEAK) <= 0:
-            return 1.0
-
-        weak_multiplier = WEAK_MULTIPLIER
-        if dealer.has_power(PowerId.DEBILITATE):
-            weak_multiplier -= 1.0 - weak_multiplier
-
-        return max(0.0, round((weak_multiplier - self.EXTRA_WEAK) / weak_multiplier, 10))
 
 
 @register_relic

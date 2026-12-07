@@ -6,12 +6,15 @@ All Shop-rarity, Event-rarity, and Ancient-rarity relics, plus special relics
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from sts2_env.cards.base import new_card_instance_id, new_card_instance_id_after
 from sts2_env.cards.enchantments import can_enchant_card
+from sts2_env.cards.factory import reference_card_entry
 from sts2_env.characters.all import ALL_CHARACTERS
 from sts2_env.core.card_pools import CardPoolId
+from sts2_env.core.constants import PERCENT_DENOMINATOR
 from sts2_env.core.enums import (
     CardId, CardRarity, RelicRarity, CombatSide, CardTag, CardType, MapPointType, PowerId, RoomType, TargetType,
     ValueProp,
@@ -26,7 +29,14 @@ if TYPE_CHECKING:
     from sts2_env.run.reward_objects import CardReward, Reward
     from sts2_env.run.rewards import CardRewardGenerationOptions
     from sts2_env.run.rooms import Room
-    from sts2_env.run.run_state import RunState
+    from sts2_env.run.run_state import PlayerState, RunState
+
+from sts2_env.run.run_state import (
+    SCROLL_BOXES_BUNDLE_COUNT,
+    SCROLL_BOXES_COMMON_CARDS_PER_BUNDLE,
+    SCROLL_BOXES_UNCOMMON_CARDS_PER_BUNDLE,
+)
+from sts2_env.run.rest_site import RestSiteOption
 
 
 def _gain_unpowered_block(owner: Creature, amount: int, combat: CombatState) -> int:
@@ -38,6 +48,32 @@ def _gain_unpowered_block(owner: Creature, amount: int, combat: CombatState) -> 
 
         fire_after_block_gained(owner, gained, combat)
     return gained
+
+
+@lru_cache(maxsize=1)
+def _reference_entry_by_card_id() -> dict[CardId, str]:
+    """C# ModelId.Entry (ModelDb.GetEntry, ModelDb.cs:497-499) is
+    StringHelper.Slugify of the card model class name (StringHelper.cs:90-95):
+    the upper snake case of the decompiled class file stem, e.g. Thunder ->
+    "THUNDER" (not the CardId enum text "THUNDER_CARD")."""
+    from sts2_env.cards.reference_static_metadata import (
+        REFERENCE_CARD_DIR,
+        REPO_ROOT,
+        card_id_for_reference_class,
+        snake_case,
+    )
+
+    entries: dict[CardId, str] = {}
+    for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs")):
+        try:
+            entries[card_id_for_reference_class(path.stem)] = snake_case(path.stem).upper()
+        except KeyError:
+            continue
+    return entries
+
+
+def _reference_entry(card_id: CardId) -> str:
+    return _reference_entry_by_card_id().get(card_id, reference_card_entry(card_id))
 
 
 def _build_named_cards(owner: Creature, *names: str) -> list[CardInstance]:
@@ -207,6 +243,7 @@ class Cauldron(RelicInstance):
     relic_id = RelicId.CAULDRON
     rarity = RelicRarity.SHOP
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
     POTIONS = 5
 
     def after_obtained(self, owner: Creature) -> None:
@@ -316,6 +353,7 @@ class DollysMirror(RelicInstance):
     relic_id = RelicId.DOLLYS_MIRROR
     rarity = RelicRarity.SHOP
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = owner.duplicable_deck_cards()
@@ -360,8 +398,8 @@ class GhostSeed(RelicInstance):
         return (
             hasattr(card, "rarity")
             and getattr(card, "rarity", None) == CardRarity.BASIC
-            and hasattr(card, "card_id")
-            and ("STRIKE" in card.card_id.name or "DEFEND" in card.card_id.name)
+            and hasattr(card, "tags")
+            and (CardTag.STRIKE in card.tags or CardTag.DEFEND in card.tags)
             and not getattr(card, "is_ethereal", False)
         )
 
@@ -408,14 +446,16 @@ class Kifuda(RelicInstance):
     relic_id = RelicId.KIFUDA
     rarity = RelicRarity.SHOP
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
     CARDS = 3
+    ADROIT = 3
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = [card for card in owner.deck if can_enchant_card(card, "Adroit")]
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            owner.offer_enchant_cards_reward("Adroit", 3, self.CARDS, cards=candidates, min_count=0)
+            owner.offer_enchant_cards_reward("Adroit", self.ADROIT, self.CARDS, cards=candidates, min_count=0)
             return
-        owner.enchant_selected_cards("Adroit", 3, self.CARDS, cards=candidates, min_count=0)
+        owner.enchant_selected_cards("Adroit", self.ADROIT, self.CARDS, cards=candidates, min_count=0)
 
 
 @register_relic
@@ -463,6 +503,7 @@ class LeesWaffle(RelicInstance):
     relic_id = RelicId.LEES_WAFFLE
     rarity = RelicRarity.SHOP
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
     MAX_HP = 7
 
     def after_obtained(self, owner: Creature) -> None:
@@ -487,7 +528,7 @@ class MembershipCard(RelicInstance):
         item: object,
         run_state: RunState,
     ) -> int:
-        return max(0, int(round(price * (100 - self.DISCOUNT) / 100)))
+        return max(0, int(round(price * (PERCENT_DENOMINATOR - self.DISCOUNT) / PERCENT_DENOMINATOR)))
 
 
 @register_relic
@@ -550,6 +591,7 @@ class Orrery(RelicInstance):
     relic_id = RelicId.ORRERY
     rarity = RelicRarity.SHOP
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
     CARDS = 5
 
     def after_obtained(self, owner: Creature) -> None:
@@ -563,14 +605,16 @@ class PunchDagger(RelicInstance):
     relic_id = RelicId.PUNCH_DAGGER
     rarity = RelicRarity.SHOP
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
+    CARDS = 1
     MOMENTUM = 5
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = [card for card in owner.deck if can_enchant_card(card, "Momentum")]
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            owner.offer_enchant_cards_reward("Momentum", self.MOMENTUM, 1, cards=candidates)
+            owner.offer_enchant_cards_reward("Momentum", self.MOMENTUM, self.CARDS, cards=candidates)
             return
-        owner.enchant_selected_cards("Momentum", self.MOMENTUM, 1, cards=candidates)
+        owner.enchant_selected_cards("Momentum", self.MOMENTUM, self.CARDS, cards=candidates)
 
 
 @register_relic
@@ -592,14 +636,17 @@ class RoyalStamp(RelicInstance):
     relic_id = RelicId.ROYAL_STAMP
     rarity = RelicRarity.SHOP
     pool = RelicPool.SHARED
+    has_upon_pickup_effect = True
+    CARDS = 1
+    ROYALLY_APPROVED = 1
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = [card for card in owner.deck if can_enchant_card(card, "RoyallyApproved")]
         owner.run_state.rng.niche.shuffle(candidates)
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            owner.offer_enchant_cards_reward("RoyallyApproved", 1, 1, cards=candidates)
+            owner.offer_enchant_cards_reward("RoyallyApproved", self.ROYALLY_APPROVED, self.CARDS, cards=candidates)
             return
-        owner.enchant_selected_cards("RoyallyApproved", 1, 1, cards=candidates)
+        owner.enchant_selected_cards("RoyallyApproved", self.ROYALLY_APPROVED, self.CARDS, cards=candidates)
 
 
 @register_relic
@@ -799,6 +846,7 @@ class AlchemicalCoffer(RelicInstance):
     relic_id = RelicId.ALCHEMICAL_COFFER
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     POTION_SLOTS = 4
 
     def _can_procure_potion(self, owner: Creature, combat: CombatState | None) -> bool:
@@ -984,6 +1032,7 @@ class Astrolabe(RelicInstance):
     relic_id = RelicId.ASTROLABE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     CARDS = 3
 
     def after_obtained(self, owner: Creature) -> None:
@@ -1017,6 +1066,7 @@ class BigMushroom(RelicInstance):
     relic_id = RelicId.BIG_MUSHROOM
     rarity = RelicRarity.EVENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     MAX_HP = 20
     DRAW_PENALTY = 2
 
@@ -1123,6 +1173,7 @@ class BloodSoakedRose(RelicInstance):
     relic_id = RelicId.BLOOD_SOAKED_ROSE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     ENERGY = 1
 
     def modify_max_energy(self, owner: Creature, energy: int) -> int:
@@ -1151,6 +1202,10 @@ class BoneTea(RelicInstance):
         super().__init__(relic_id)
         self._combats_left: int = self.COMBATS
 
+    @property
+    def is_used_up(self) -> bool:
+        return self._combats_left <= 0
+
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if (side == CombatSide.PLAYER and combat.round_number == 1
                 and self._combats_left > 0):
@@ -1164,16 +1219,27 @@ class BoneTea(RelicInstance):
 
 @register_relic
 class BoomingConch(RelicInstance):
-    """Round 1 in elite: draw +2."""
+    """Round 1 in elite: draw +2 and gain 1 energy."""
     relic_id = RelicId.BOOMING_CONCH
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    # C# BoomingConch.cs:22-26 CanonicalVars: CardsVar(2), EnergyVar(1)
     EXTRA_CARDS = 2
+    ENERGY = 1
 
     def modify_hand_draw(self, owner: Creature, draw: int, combat: CombatState) -> int:
         if combat.round_number == 1 and getattr(combat, "is_elite", False):
             return draw + self.EXTRA_CARDS
         return draw
+
+    def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
+        # C# BoomingConch.cs:45-55 AfterSideTurnStart: on turn <= 1 of an elite
+        # combat, the owner's side gains EnergyVar(1) energy.
+        if side != owner.side:
+            return
+        if combat.round_number > 1 or not getattr(combat, "is_elite", False):
+            return
+        combat.gain_energy(owner, self.ENERGY)
 
 
 @register_relic
@@ -1230,6 +1296,8 @@ class Byrdpip(RelicInstance):
     relic_id = RelicId.BYRDPIP
     rarity = RelicRarity.EVENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    spawns_pets = True
 
     def after_obtained(self, owner: Creature) -> None:
         from sts2_env.cards.status import (
@@ -1257,10 +1325,10 @@ class Byrdpip(RelicInstance):
                     seen.add(marker)
                     if is_byrdonis_egg(card):
                         combat.transform_card(card, make_byrd_swoop_from_byrdonis_egg(card))
-        combat.summon_event_pet(creature, "BYRDPIP")
+        combat.summon_event_pet(creature, RelicId.BYRDPIP)
 
     def before_combat_start(self, owner: Creature, combat: CombatState) -> None:
-        combat.summon_event_pet(owner, "BYRDPIP")
+        combat.summon_event_pet(owner, RelicId.BYRDPIP)
 
 
 @register_relic
@@ -1269,6 +1337,7 @@ class CallingBell(RelicInstance):
     relic_id = RelicId.CALLING_BELL
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     RELICS = 3
 
     def after_obtained(self, owner: Creature) -> None:
@@ -1487,6 +1556,7 @@ class DistinguishedCape(RelicInstance):
     relic_id = RelicId.DISTINGUISHED_CAPE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     HP_LOSS = 9
     CARDS = 3
 
@@ -1543,16 +1613,6 @@ class Driftwood(RelicInstance):
             if isinstance(reward, CardReward) and reward._can_regenerate:
                 reward.max_rerolls = max(reward.max_rerolls, 1)
         return rewards
-
-    def allow_card_reward_reroll(
-        self,
-        owner: Creature,
-        reward: CardReward,
-        room: Room | None,
-        run_state: RunState,
-    ) -> bool:
-        return True
-
 
 @register_relic
 class DustyTome(RelicInstance):
@@ -1621,13 +1681,16 @@ class ElectricShrymp(RelicInstance):
     relic_id = RelicId.ELECTRIC_SHRYMP
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    CARDS = 1
+    IMBUED = 1
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = [card for card in owner.deck if can_enchant_card(card, "Imbued")]
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            owner.offer_enchant_cards_reward("Imbued", 1, 1, cards=candidates)
+            owner.offer_enchant_cards_reward("Imbued", self.IMBUED, self.CARDS, cards=candidates)
             return
-        owner.enchant_selected_cards("Imbued", 1, 1, cards=candidates)
+        owner.enchant_selected_cards("Imbued", self.IMBUED, self.CARDS, cards=candidates)
 
 
 @register_relic
@@ -1643,6 +1706,10 @@ class EmberTea(RelicInstance):
         super().__init__(relic_id)
         self._combats_left: int = self.COMBATS
 
+    @property
+    def is_used_up(self) -> bool:
+        return self._combats_left <= 0
+
     def before_combat_start(self, owner: Creature, combat: CombatState) -> None:
         if self._combats_left > 0:
             self._combats_left -= 1
@@ -1655,6 +1722,7 @@ class EmptyCage(RelicInstance):
     relic_id = RelicId.EMPTY_CAGE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     CARDS = 2
 
     def after_obtained(self, owner: Creature) -> None:
@@ -1716,9 +1784,11 @@ class FakeLeesWaffle(RelicInstance):
     relic_id = RelicId.FAKE_LEES_WAFFLE
     rarity = RelicRarity.EVENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    HEAL_PCT = 10
 
     def after_obtained(self, owner: Creature) -> None:
-        owner.heal(owner.max_hp // 10)
+        owner.heal(owner.max_hp * self.HEAL_PCT // PERCENT_DENOMINATOR)
 
 
 @register_relic
@@ -1727,6 +1797,7 @@ class FakeMango(RelicInstance):
     relic_id = RelicId.FAKE_MANGO
     rarity = RelicRarity.EVENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     MAX_HP = 3
 
     def after_obtained(self, owner: Creature) -> None:
@@ -1862,6 +1933,7 @@ class FragrantMushroom(RelicInstance):
     relic_id = RelicId.FRAGRANT_MUSHROOM
     rarity = RelicRarity.EVENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     DAMAGE = 15
     CARDS = 3
 
@@ -1980,6 +2052,25 @@ class FurCoat(RelicInstance):
         for enemy in combat.hittable_enemies:
             enemy.current_hp = min(enemy.current_hp, 1)
 
+    def after_creature_added_to_combat(
+        self,
+        owner: Creature,
+        creature: Creature,
+        combat: CombatState,
+    ) -> None:
+        # C# FurCoat.cs:130-142 AfterCreatureAddedToCombat: enemies added to a
+        # marked combat mid-fight are also set to 1 HP.
+        if getattr(creature, "side", None) != CombatSide.ENEMY:
+            return
+        state = combat.combat_player_state_for(owner)
+        run_state = getattr(getattr(state, "player_state", None), "run_state", None)
+        if run_state is None:
+            return
+        current_coord = run_state.visited_map_coords[-1] if run_state.visited_map_coords else None
+        if current_coord not in self._marked_map_coords():
+            return
+        creature.current_hp = min(creature.current_hp, 1)
+
 
 @register_relic
 class GlassEye(RelicInstance):
@@ -1987,9 +2078,11 @@ class GlassEye(RelicInstance):
     relic_id = RelicId.GLASS_EYE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    OPTIONS_PER_REWARD = 3
 
     def after_obtained(self, owner: Creature) -> None:
         from sts2_env.run.reward_objects import CardReward
+        from sts2_env.run.rewards import CARD_CREATION_SOURCE_OTHER
 
         for rarity in (
             CardRarity.COMMON,
@@ -2001,10 +2094,13 @@ class GlassEye(RelicInstance):
             owner.run_state.pending_rewards.append(
                 CardReward(
                     owner.player_id,
-                    option_count=3,
-                    forced_rarities=(rarity, rarity, rarity),
+                    option_count=self.OPTIONS_PER_REWARD,
                     generation_context=None,
                     roll_upgrade=False,
+                    card_creation_source=CARD_CREATION_SOURCE_OTHER,
+                    allow_rarity_modifications=False,
+                    card_pool_rarity_filter=rarity,
+                    use_uniform_noncombat_odds=True,
                 )
             )
 
@@ -2036,6 +2132,7 @@ class GoldenCompass(RelicInstance):
     relic_id = RelicId.GOLDEN_COMPASS
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -2074,6 +2171,7 @@ class GoldenPearl(RelicInstance):
     relic_id = RelicId.GOLDEN_PEARL
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     GOLD = 150
 
     def after_obtained(self, owner: Creature) -> None:
@@ -2129,6 +2227,7 @@ class IronClub(RelicInstance):
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     CARD_THRESHOLD = 4
+    CARDS = 1
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -2139,7 +2238,7 @@ class IronClub(RelicInstance):
             return
         self._cards_played += 1
         if self._cards_played % self.CARD_THRESHOLD == 0:
-            combat.draw_cards(owner, 1)
+            combat.draw_cards(owner, self.CARDS)
 
 
 @register_relic
@@ -2169,6 +2268,7 @@ class JewelryBox(RelicInstance):
     relic_id = RelicId.JEWELRY_BOX
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
 
     def after_obtained(self, owner: Creature) -> None:
         if getattr(owner.run_state, "defer_followup_rewards", False):
@@ -2249,23 +2349,26 @@ class LeadPaperweight(RelicInstance):
     relic_id = RelicId.LEAD_PAPERWEIGHT
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    CARDS = 2
 
     def after_obtained(self, owner: Creature) -> None:
-        owner.offer_colorless_cards(2)
+        owner.offer_colorless_cards(self.CARDS)
 
 
 @register_relic
 class LeafyPoultice(RelicInstance):
-    """Lose 10 max HP, transform 1 Strike and 1 Defend."""
+    """Lose 12 max HP, transform 1 Strike and 1 Defend."""
     relic_id = RelicId.LEAFY_POULTICE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
-    MAX_HP_LOSS = 10
+    # C# LeafyPoultice.cs:17 CanonicalVars: new MaxHpVar(12m)
+    MAX_HP_LOSS = 12
 
     def after_obtained(self, owner: Creature) -> None:
         owner.lose_max_hp(self.MAX_HP_LOSS)
-        strike = next((card for card in owner.basic_strike_defend_cards() if "STRIKE" in card.card_id.name), None)
-        defend = next((card for card in owner.basic_strike_defend_cards() if "DEFEND" in card.card_id.name), None)
+        basic_cards = owner.basic_strike_defend_cards()
+        strike = next((card for card in basic_cards if CardTag.STRIKE in card.tags), None)
+        defend = next((card for card in basic_cards if CardTag.DEFEND in card.tags), None)
         cards = [card for card in (strike, defend) if card is not None]
         if getattr(owner.run_state, "defer_followup_rewards", False):
             owner.offer_transform_cards_reward(len(cards), cards=cards, rng_stream="transformations")
@@ -2280,6 +2383,7 @@ class LoomingFruit(RelicInstance):
     relic_id = RelicId.LOOMING_FRUIT
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     MAX_HP = 31
 
     def after_obtained(self, owner: Creature) -> None:
@@ -2307,6 +2411,7 @@ class LostCoffer(RelicInstance):
     relic_id = RelicId.LOST_COFFER
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
 
     def after_obtained(self, owner: Creature) -> None:
         owner.offer_card_reward()
@@ -2338,9 +2443,14 @@ class MassiveScroll(RelicInstance):
     relic_id = RelicId.MASSIVE_SCROLL
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    CARDS = 3
+
+    def is_allowed(self, run_state: RunState) -> bool:
+        # C# MassiveScroll.cs:19-20 IsAllowed: runState.Players.Count > 1.
+        return len(getattr(run_state, "players", ()) or ()) > 1
 
     def after_obtained(self, owner: Creature) -> None:
-        owner.offer_multiplayer_cards(3)
+        owner.offer_multiplayer_cards(self.CARDS)
 
 
 @register_relic
@@ -2354,6 +2464,10 @@ class MawBank(RelicInstance):
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
         self._purchased: bool = False
+
+    @property
+    def is_used_up(self) -> bool:
+        return self._purchased
 
     def after_room_entered(self, owner: Creature, room_type: object) -> None:
         if not self._purchased:
@@ -2383,8 +2497,8 @@ class MeatCleaver(RelicInstance):
         from sts2_env.run.rest_site import CookOption
 
         removable_count = len(owner.removable_deck_cards())
-        if not any(getattr(option, "option_id", "") == "COOK" for option in options):
-            options = [*options, CookOption(has_enough_removable=removable_count >= 2)]
+        if not any(getattr(option, "option_id", "") == CookOption.OPTION_ID for option in options):
+            options = [*options, CookOption(has_enough_removable=removable_count >= CookOption.CARD_COUNT)]
         return options
 
 
@@ -2444,6 +2558,7 @@ class NeowsTorment(RelicInstance):
     relic_id = RelicId.NEOWS_TORMENT
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
 
     def after_obtained(self, owner: Creature) -> None:
         if getattr(owner.run_state, "defer_followup_rewards", False):
@@ -2459,6 +2574,7 @@ class NewLeaf(RelicInstance):
     relic_id = RelicId.NEW_LEAF
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = owner.transformable_deck_cards()
@@ -2474,6 +2590,7 @@ class NutritiousOyster(RelicInstance):
     relic_id = RelicId.NUTRITIOUS_OYSTER
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     MAX_HP = 11
 
     def after_obtained(self, owner: Creature) -> None:
@@ -2567,9 +2684,10 @@ class PaelsFlesh(RelicInstance):
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     ENERGY = 1
+    START_ROUND = 3
 
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        if side == CombatSide.PLAYER and combat.round_number >= 3:
+        if side == CombatSide.PLAYER and combat.round_number >= self.START_ROUND:
             combat.gain_energy(owner, self.ENERGY)
 
 
@@ -2579,18 +2697,20 @@ class PaelsGrowth(RelicInstance):
     relic_id = RelicId.PAELS_GROWTH
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    CARDS = 1
+    CLONE = 4
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = [card for card in owner.deck if can_enchant_card(card, "Clone")]
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            owner.offer_enchant_cards_reward("Clone", 4, 1, cards=candidates)
+            owner.offer_enchant_cards_reward("Clone", self.CLONE, self.CARDS, cards=candidates)
             return
-        owner.enchant_selected_cards("Clone", 4, 1, cards=candidates)
+        owner.enchant_selected_cards("Clone", self.CLONE, self.CARDS, cards=candidates)
 
     def modify_rest_site_options(self, owner: Creature, options: list[object], run_state: RunState) -> list[object]:
         from sts2_env.run.rest_site import CloneOption
 
-        if not any(getattr(option, "option_id", "") == "CLONE" for option in options):
+        if not any(getattr(option, "option_id", "") == CloneOption.OPTION_ID for option in options):
             options = [*options, CloneOption()]
         return options
 
@@ -2601,13 +2721,14 @@ class PaelsHorn(RelicInstance):
     relic_id = RelicId.PAELS_HORN
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    CARDS = 2
 
     def after_obtained(self, owner: Creature) -> None:
         if getattr(owner.run_state, "defer_followup_rewards", False):
             from sts2_env.cards.factory import create_card
-            owner.offer_add_cards_reward([create_card(CardId.RELAX), create_card(CardId.RELAX)])
+            owner.offer_add_cards_reward([create_card(CardId.RELAX) for _ in range(self.CARDS)])
             return
-        for _ in range(2):
+        for _ in range(self.CARDS):
             owner.add_card_to_deck("Relax")
 
 
@@ -2617,6 +2738,8 @@ class PaelsLegion(RelicInstance):
     relic_id = RelicId.PAELS_LEGION
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    BLOCK_MULTIPLIER = 2.0
+    COOLDOWN_TURNS = 2
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -2626,12 +2749,12 @@ class PaelsLegion(RelicInstance):
     def before_combat_start(self, owner: Creature, combat: CombatState) -> None:
         self._cooldown = 0
         self._affected_card = None
-        combat.summon_event_pet(owner, "PAELS_LEGION")
+        combat.summon_event_pet(owner, RelicId.PAELS_LEGION)
 
     def after_obtained(self, owner: Creature) -> None:
         combat, creature = _active_combat_creature(owner)
         if combat is not None and creature is not None:
-            combat.summon_event_pet(creature, "PAELS_LEGION")
+            combat.summon_event_pet(creature, RelicId.PAELS_LEGION)
 
     def modify_block_multiplicative(
         self,
@@ -2648,7 +2771,7 @@ class PaelsLegion(RelicInstance):
             and card_source is not None
             and props.is_card_or_monster_move()
         ):
-            return 2.0
+            return self.BLOCK_MULTIPLIER
         return 1.0
 
     def after_modifying_block_amount(
@@ -2667,7 +2790,7 @@ class PaelsLegion(RelicInstance):
     def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
         if card is self._affected_card:
             self._affected_card = None
-            self._cooldown = 2
+            self._cooldown = self.COOLDOWN_TURNS
 
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side == owner.side and self._cooldown > 0:
@@ -2708,6 +2831,7 @@ class PaelsTooth(RelicInstance):
     relic_id = RelicId.PAELS_TOOTH
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     CARDS = 5
 
     def __init__(self, relic_id: RelicId):
@@ -2715,7 +2839,8 @@ class PaelsTooth(RelicInstance):
         self._stored_cards: list[CardInstance] = []
 
     def _store_and_remove_cards(self, owner: Creature, cards: list[CardInstance]) -> int:
-        selected = sorted(cards[:self.CARDS], key=lambda card: card.card_id.name)
+        # PaelsTooth.cs AfterObtained: OrderBy((c) => c.Id.Entry, StringComparer.Ordinal).
+        selected = sorted(cards[:self.CARDS], key=lambda card: _reference_entry(card.card_id))
         stored_cards: list[CardInstance] = []
         for card in selected:
             stored_cards.append(card.clone(new_card_instance_id_after([*owner.deck, *stored_cards])))
@@ -2782,6 +2907,7 @@ class PandorasBox(RelicInstance):
     relic_id = RelicId.PANDORAS_BOX
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
 
     def after_obtained(self, owner: Creature) -> None:
         cards = owner.basic_strike_defend_cards()
@@ -2860,12 +2986,14 @@ class Pomander(RelicInstance):
 
 @register_relic
 class PrecariousShears(RelicInstance):
-    """Remove 2 cards, take 13 damage."""
+    """Remove 2 cards, take 16 damage."""
     relic_id = RelicId.PRECARIOUS_SHEARS
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     CARDS = 2
-    DAMAGE = 13
+    # C# PrecariousShears.cs:21 CanonicalVars: new DamageVar(16m, ValueProp.Unpowered)
+    DAMAGE = 16
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = owner.removable_deck_cards()
@@ -2882,6 +3010,7 @@ class PreciseScissors(RelicInstance):
     relic_id = RelicId.PRECISE_SCISSORS
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = owner.removable_deck_cards()
@@ -2893,11 +3022,12 @@ class PreciseScissors(RelicInstance):
 
 @register_relic
 class PreservedFog(RelicInstance):
-    """Remove 5 cards, add Folly curse."""
+    """Remove 3 cards, add Folly curse."""
     relic_id = RelicId.PRESERVED_FOG
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
-    CARDS = 5
+    # C# PreservedFog.cs:18 CanonicalVars: new CardsVar(3)
+    CARDS = 3
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = owner.removable_deck_cards()
@@ -2970,38 +3100,87 @@ class PrismaticGem(RelicInstance):
         )
 
 
+class _KindleRestSiteOption(RestSiteOption):
+    """Rest-site Rekindle option added by PumpkinCandle.
+
+    C# KindleRestSiteOption.cs: OptionId "KINDLE", OnSelect calls
+    PumpkinCandle.Rekindle() (+5 charges) and consumes the rest action.
+    """
+
+    OPTION_ID = "KINDLE"
+
+    def __init__(self) -> None:
+        super().__init__(
+            option_id=self.OPTION_ID,
+            label="Kindle",
+            description=f"Rekindle the Pumpkin Candle (+{PumpkinCandle.KINDLE_AMOUNT} combats of +1 energy)",
+        )
+
+    def execute(self, player: PlayerState, **kwargs: object) -> str:
+        for relic in player.get_relic_objects():
+            if isinstance(relic, PumpkinCandle):
+                relic.rekindle()
+                return f"Rekindled: +{PumpkinCandle.KINDLE_AMOUNT} combats of +1 energy"
+        return "No Pumpkin Candle to rekindle"
+
+
 @register_relic
 class PumpkinCandle(RelicInstance):
-    """+1 max energy in act obtained."""
+    """+1 max energy while Kindle charges remain; loses 1 charge per combat.
+
+    Starts with 5 charges on obtain (C# PumpkinCandle.cs:52-55 AfterObtained ->
+    Rekindle, :87-90 KindleCount += 5). Rest sites offer a Rekindle option that
+    restores 5 charges (C# PumpkinCandle.cs:77-85 TryModifyRestSiteOptions,
+    KindleRestSiteOption.cs:24-28 OnSelect -> Rekindle).
+    """
     relic_id = RelicId.PUMPKIN_CANDLE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    # C# PumpkinCandle.cs:15 kindleAmount = 5
+    KINDLE_AMOUNT = 5
+    # C# PumpkinCandle.cs:29-32 CanonicalVars: CombatCount(5), EnergyVar(1)
     ENERGY = 1
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
-        self._active_act: int = -1
+        # C# PumpkinCandle.cs:35 [SavedProperty] KindleCount. Note: the sim
+        # keeps the counter on the relic instance, so (unlike C#) it resets if
+        # the relic object cache is rebuilt (e.g. when another relic is added).
+        self._kindle_count: int = 0
 
-    @staticmethod
-    def _current_act_index(owner: Creature) -> int | None:
-        run_state = getattr(owner, "run_state", None)
-        if run_state is None:
-            combat = getattr(owner, "combat_state", None)
-            state = combat.combat_player_state_for(owner) if combat is not None else None
-            run_state = getattr(getattr(state, "player_state", None), "run_state", None)
-        return getattr(run_state, "current_act_index", None)
+    @property
+    def kindle_count(self) -> int:
+        return self._kindle_count
+
+    def rekindle(self) -> None:
+        # C# PumpkinCandle.cs:87-90 Rekindle: KindleCount += 5.
+        self._kindle_count += self.KINDLE_AMOUNT
 
     def after_obtained(self, owner: Creature) -> None:
-        current_act = self._current_act_index(owner)
-        self._active_act = 0 if current_act is None else current_act
+        # C# PumpkinCandle.cs:52-55 AfterObtained -> Rekindle().
+        self.rekindle()
 
     def modify_max_energy(self, owner: Creature, energy: int) -> int:
-        current_act = self._current_act_index(owner)
-        if current_act is None and self._active_act < 0:
-            return energy + self.ENERGY
-        if current_act == self._active_act:
-            return energy + self.ENERGY
-        return energy
+        # C# PumpkinCandle.cs:58-68 ModifyMaxEnergy: +EnergyVar(1) while
+        # KindleCount > 0.
+        if self._kindle_count <= 0:
+            return energy
+        return energy + self.ENERGY
+
+    def after_combat_end(self, owner: Creature, combat: CombatState) -> None:
+        # C# PumpkinCandle.cs:71-75 AfterCombatEnd: KindleCount = max(-1, 0).
+        self._kindle_count = max(self._kindle_count - 1, 0)
+
+    def modify_rest_site_options(
+        self,
+        owner: Creature,
+        options: list[object],
+        run_state: RunState,
+    ) -> list[object]:
+        # C# PumpkinCandle.cs:77-85 TryModifyRestSiteOptions adds
+        # KindleRestSiteOption (Rekindle: +5 charges).
+        return [*options, _KindleRestSiteOption()]
 
 
 @register_relic
@@ -3061,6 +3240,7 @@ class SandCastle(RelicInstance):
     relic_id = RelicId.SAND_CASTLE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     CARDS = 6
 
     def after_obtained(self, owner: Creature) -> None:
@@ -3072,10 +3252,12 @@ class SandCastle(RelicInstance):
 
 @register_relic
 class ScrollBoxes(RelicInstance):
-    """Lose all gold, choose from 2 bundles of cards."""
+    """Choose from 2 bundles of cards."""
     relic_id = RelicId.SCROLL_BOXES
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    COMMON_CARDS_NEEDED = SCROLL_BOXES_BUNDLE_COUNT * SCROLL_BOXES_COMMON_CARDS_PER_BUNDLE
+    UNCOMMON_CARDS_NEEDED = SCROLL_BOXES_BUNDLE_COUNT * SCROLL_BOXES_UNCOMMON_CARDS_PER_BUNDLE
 
     @staticmethod
     def can_generate_bundles(owner: Creature) -> bool:
@@ -3083,10 +3265,14 @@ class ScrollBoxes(RelicInstance):
 
         common_cards = eligible_character_cards(owner.character_id, rarity="common", generation_context="combat")
         uncommon_cards = eligible_character_cards(owner.character_id, rarity="uncommon", generation_context="combat")
-        return len(common_cards) >= 4 and len(uncommon_cards) >= 2
+        return (
+            len(common_cards) >= ScrollBoxes.COMMON_CARDS_NEEDED
+            and len(uncommon_cards) >= ScrollBoxes.UNCOMMON_CARDS_NEEDED
+        )
 
     def after_obtained(self, owner: Creature) -> None:
-        owner.lose_all_gold()
+        # C# ScrollBoxes.cs:34-46 AfterObtained only offers the bundle choice;
+        # there is no gold loss.
         owner.offer_card_bundles()
 
 
@@ -3096,28 +3282,56 @@ class SeaGlass(RelicInstance):
     relic_id = RelicId.SEA_GLASS
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     CARDS = 15
+    RARITY_GROUPS = 3
+    DEFAULT_CHARACTER_ID = "Ironclad"
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
         self._character_id: str | None = None
 
     def after_obtained(self, owner: Creature) -> None:
+        from sts2_env.run.rewards import (
+            CARD_CREATION_SOURCE_OTHER,
+            CardRewardGenerationOptions,
+            generate_uniform_noncombat_reward_cards_with_options,
+        )
+
         if self._character_id is None:
-            self._character_id = "Ironclad"
+            self._character_id = self.DEFAULT_CHARACTER_ID
+        cards_per_rarity = self.CARDS // self.RARITY_GROUPS
+        cards = []
+        for rarity in (CardRarity.COMMON, CardRarity.UNCOMMON, CardRarity.RARE):
+            options = CardRewardGenerationOptions(
+                num_cards=cards_per_rarity,
+                character_ids=(self._character_id,),
+                use_default_character_pool=False,
+                generation_context=None,
+                roll_upgrade=False,
+                card_creation_source=CARD_CREATION_SOURCE_OTHER,
+                allow_card_pool_modifications=False,
+                allow_rarity_modifications=False,
+                card_pool_rarity_filter=rarity,
+            )
+            cards.extend(
+                generate_uniform_noncombat_reward_cards_with_options(
+                    owner.run_state,
+                    options,
+                    default_character_id=owner.character_id,
+                    num_cards=cards_per_rarity,
+                )
+            )
         owner.offer_custom_card_reward(
             option_count=self.CARDS,
             cards_to_pick=self.CARDS,
             character_ids=(self._character_id,),
-            forced_rarities=(
-                (CardRarity.COMMON,) * 5
-                + (CardRarity.UNCOMMON,) * 5
-                + (CardRarity.RARE,) * 5
-            ),
             generation_context=None,
             roll_upgrade=False,
-            card_creation_source="other",
+            card_creation_source=CARD_CREATION_SOURCE_OTHER,
             allow_card_pool_modifications=False,
+            allow_rarity_modifications=False,
+            cards=cards,
         )
 
 
@@ -3145,25 +3359,28 @@ class SereTalon(RelicInstance):
     relic_id = RelicId.SERE_TALON
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    CURSES = 2
+    WISHES = 3
 
     def after_obtained(self, owner: Creature) -> None:
         if getattr(owner.run_state, "defer_followup_rewards", False):
             from sts2_env.cards.factory import create_card, eligible_registered_cards
 
             curse_ids = eligible_registered_cards(card_pool=CardPoolId.CURSE, generation_context="modifier")
-            chosen_curses = owner.run_state.rng.niche.sample(curse_ids, min(2, len(curse_ids)))
+            chosen_curses = owner.run_state.rng.niche.sample(curse_ids, min(self.CURSES, len(curse_ids)))
             generated = [
                 create_card(card_id)
                 for card_id in chosen_curses
             ]
             wish_id = owner._coerce_card_id("Wish")
             if wish_id is not None:
-                generated.extend(create_card(wish_id) for _ in range(3))
+                generated.extend(create_card(wish_id) for _ in range(self.WISHES))
             if generated:
                 owner.offer_add_cards_reward(generated)
                 return
-        owner.add_random_curses(2, rng=owner.run_state.rng.niche)
-        for _ in range(3):
+        owner.add_random_curses(self.CURSES, rng=owner.run_state.rng.niche)
+        for _ in range(self.WISHES):
             owner.add_card_to_deck("Wish")
 
 
@@ -3192,12 +3409,21 @@ class SilverCrucible(RelicInstance):
         self._times_used: int = 0
         self._treasure_rooms_entered: int = 0
 
+    @property
+    def is_used_up(self) -> bool:
+        return self._times_used >= self.CARD_REWARDS and self._treasure_rooms_entered > 0
+
+    def is_allowed(self, run_state: RunState) -> bool:
+        # C# SilverCrucible.cs:81-82 IsAllowed: runState.Players.Count == 1.
+        return len(getattr(run_state, "players", ()) or ()) == 1
+
     def _refresh_enabled(self) -> None:
-        if self._times_used >= self.CARD_REWARDS and self._treasure_rooms_entered > 0:
+        if self.is_used_up:
             self.enabled = False
 
     def after_room_entered(self, owner: Creature, room_type: object) -> None:
-        if hasattr(room_type, "room_type") and room_type.room_type.name == "TREASURE":
+        visit_room_type = getattr(room_type, "room_type", room_type)
+        if visit_room_type == RoomType.TREASURE:
             self._treasure_rooms_entered += 1
             self._refresh_enabled()
 
@@ -3214,13 +3440,12 @@ class SilverCrucible(RelicInstance):
     ) -> list[CardInstance]:
         if not self.enabled:
             return cards
-        if getattr(reward, "_silver_crucible_upgraded", False) or self._times_used < self.CARD_REWARDS:
-            if not getattr(reward, "_silver_crucible_upgraded", False):
-                reward._silver_crucible_upgraded = True
-                self._times_used += 1
-                self._refresh_enabled()
-            for card in cards:
-                owner.upgrade_card_instance(card)
+        if self._times_used >= self.CARD_REWARDS:
+            return cards
+        self._times_used += 1
+        self._refresh_enabled()
+        for card in cards:
+            owner.upgrade_card_instance(card)
         return cards
 
 
@@ -3408,6 +3633,10 @@ class TeaOfDiscourtesy(RelicInstance):
         super().__init__(relic_id)
         self._combats_left: int = self.COMBATS
 
+    @property
+    def is_used_up(self) -> bool:
+        return self._combats_left <= 0
+
     def before_combat_start(self, owner: Creature, combat: CombatState) -> None:
         from sts2_env.cards.factory import create_card
 
@@ -3423,7 +3652,7 @@ class TeaOfDiscourtesy(RelicInstance):
 
 @register_relic
 class TheBoot(RelicInstance):
-    """Owner's powered attacks deal min 5 damage."""
+    """Owner's (or owner's Osty's) powered attacks deal min 5 damage."""
     relic_id = RelicId.THE_BOOT
     rarity = RelicRarity.EVENT
     pool = RelicPool.EVENT
@@ -3433,9 +3662,17 @@ class TheBoot(RelicInstance):
         self, owner: Creature, target: Creature, amount: float,
         dealer: Creature | None, props: ValueProp
     ) -> float:
-        if (dealer is owner
-                and props.is_powered_attack()
-                and 0 < amount < self.DAMAGE_MINIMUM):
+        # C# TheBoot.cs:28-29: dealer must be the owner's Creature or the
+        # owner's Osty pet.
+        osty = None
+        combat_state = getattr(owner, "combat_state", None)
+        if combat_state is not None and hasattr(combat_state, "get_osty"):
+            osty = combat_state.get_osty(owner)
+        if dealer is not owner and dealer is not osty:
+            return amount
+        if not props.is_powered_attack():
+            return amount
+        if 0 < amount < self.DAMAGE_MINIMUM:
             return float(self.DAMAGE_MINIMUM)
         return amount
 
@@ -3537,12 +3774,17 @@ class ToyBox(RelicInstance):
     relic_id = RelicId.TOY_BOX
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     RELICS = 4
     COMBATS_PER_MELT = 3
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
         self._combats_seen: int = 0
+
+    @property
+    def is_used_up(self) -> bool:
+        return self._combats_seen >= self.COMBATS_PER_MELT * self.RELICS
 
     def after_obtained(self, owner: Creature) -> None:
         from sts2_env.run.reward_objects import RelicReward
@@ -3566,7 +3808,7 @@ class ToyBox(RelicInstance):
                 relic.is_melted = True
                 relic.enabled = False
                 break
-        if self._combats_seen >= self.COMBATS_PER_MELT * self.RELICS:
+        if self.is_used_up:
             self.enabled = False
 
 
@@ -3577,13 +3819,14 @@ class TriBoomerang(RelicInstance):
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     CARDS = 3
+    INSTINCT = 1
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = [card for card in owner.deck if can_enchant_card(card, "Instinct")]
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            owner.offer_enchant_cards_reward("Instinct", 1, self.CARDS, cards=candidates)
+            owner.offer_enchant_cards_reward("Instinct", self.INSTINCT, self.CARDS, cards=candidates)
             return
-        owner.enchant_selected_cards("Instinct", 1, self.CARDS, cards=candidates)
+        owner.enchant_selected_cards("Instinct", self.INSTINCT, self.CARDS, cards=candidates)
 
 
 @register_relic
@@ -3744,6 +3987,10 @@ class WongosMysteryTicket(RelicInstance):
         self._combats_finished: int = 0
         self._gave_relic: bool = False
 
+    @property
+    def is_used_up(self) -> bool:
+        return self._gave_relic
+
     def modify_rewards(
         self,
         owner: Creature,
@@ -3774,6 +4021,7 @@ class YummyCookie(RelicInstance):
     relic_id = RelicId.YUMMY_COOKIE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
     CARDS = 4
 
     def after_obtained(self, owner: Creature) -> None:
@@ -3805,3 +4053,519 @@ class DeprecatedRelic(RelicInstance):
     rarity = RelicRarity.COMMON
     pool = RelicPool.DEPRECATED
     is_stackable = True
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# ANCIENT RELICS (v0.107.1 Neow relic additions)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _relic_owner_player_state(owner: object, combat: CombatState | None = None) -> object | None:
+    """Resolve the persistent PlayerState behind a hook owner.
+
+    Combat relic hooks receive the combat Creature; run-level hooks receive
+    the PlayerState itself. PlayerState owns `deck` and the upgrade helpers.
+    """
+    if hasattr(owner, "upgrade_card_instance") and hasattr(owner, "deck"):
+        return owner
+    if combat is not None:
+        state = combat.combat_player_state_for(owner)
+        if state is not None and getattr(state, "player_state", None) is not None:
+            return state.player_state
+    return getattr(owner, "player_state", None)
+
+
+def _run_state_for_relic_owner(owner: object, combat: CombatState | None = None) -> object | None:
+    run_state = getattr(owner, "run_state", None)
+    if run_state is not None:
+        return run_state
+    player_state = _relic_owner_player_state(owner, combat)
+    return getattr(player_state, "run_state", None)
+
+
+@register_relic
+class FishingRod(RelicInstance):
+    """Every 3 normal combats, upgrade a random upgradable card in the deck.
+
+    C# FishingRod.cs: AfterCombatEnd counts only Monster-room encounters
+    (`room.Encounter.RoomType != RoomType.Monster` bails out), increments the
+    persisted CombatsSeen counter, and on every 3rd combat upgrades a random
+    upgradable deck card drawn with Rng.Niche.
+    """
+    relic_id = RelicId.FISHING_ROD
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    COMBATS = 3
+
+    def __init__(self, relic_id: RelicId):
+        super().__init__(relic_id)
+        self._combats_seen: int = 0
+
+    @property
+    def combats_seen(self) -> int:
+        return self._combats_seen
+
+    def after_combat_end(self, owner: Creature, combat: CombatState) -> None:
+        from sts2_env.core.enums import RoomType
+
+        room = getattr(combat, "room", None)
+        room_type = getattr(room, "room_type", None)
+        if room_type is not None and room_type is not RoomType.MONSTER:
+            return
+        self._combats_seen += 1
+        if self._combats_seen % self.COMBATS != 0:
+            return
+        player_state = _relic_owner_player_state(owner, combat)
+        if player_state is None or not hasattr(player_state, "upgradable_deck_cards"):
+            return
+        candidates = player_state.upgradable_deck_cards()
+        if not candidates:
+            return
+        run_state = _run_state_for_relic_owner(owner, combat)
+        rng = getattr(getattr(run_state, "rng", None), "niche", None)
+        if rng is None:
+            rng = getattr(combat, "rng", None)
+        chosen = rng.choice(candidates) if rng is not None else candidates[0]
+        player_state.upgrade_card_instance(chosen)
+
+
+@register_relic
+class HeftyTablet(RelicInstance):
+    """Upon pickup choose 1 of 3 Rare cards, then add 1 Injury to the deck.
+
+    C# HeftyTablet.cs: AfterObtained creates 3 uniform-odds Rare cards from
+    the owner's card pool with CardCreationFlags.NoUpgradeRoll, shows a
+    choose-a-card screen with canSkip=true, then adds [chosen, Injury] to the
+    deck (Injury always).
+    """
+    relic_id = RelicId.HEFTY_TABLET
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    CARDS = 3
+
+    def after_obtained(self, owner: Creature) -> None:
+        from sts2_env.cards.factory import create_card
+        from sts2_env.run.rewards import (
+            CARD_CREATION_SOURCE_OTHER,
+            CardRewardGenerationOptions,
+            generate_uniform_noncombat_reward_cards_with_options,
+        )
+
+        options = CardRewardGenerationOptions(
+            num_cards=self.CARDS,
+            card_creation_source=CARD_CREATION_SOURCE_OTHER,
+            generation_context=None,
+            roll_upgrade=False,
+            card_pool_rarity_filter=CardRarity.RARE,
+        )
+        for relic in owner.get_relic_objects():
+            options = relic.modify_card_reward_creation_options(
+                owner,
+                options,
+                None,
+                None,
+                owner.run_state,
+            )
+        for modifier in owner.run_state.modifiers:
+            options = modifier.modify_card_reward_creation_options(
+                owner,
+                options,
+                None,
+                None,
+                owner.run_state,
+            )
+        cards = generate_uniform_noncombat_reward_cards_with_options(
+            owner.run_state,
+            options,
+            default_character_id=owner.character_id,
+            num_cards=self.CARDS,
+        )
+        if cards:
+            owner.offer_custom_card_reward(
+                cards=cards,
+                skippable=True,
+                generation_context=None,
+                card_creation_source="other",
+                roll_upgrade=False,
+                use_default_character_pool=False,
+            )
+        injury = create_card(CardId.INJURY)
+        if getattr(owner.run_state, "defer_followup_rewards", False):
+            owner.offer_add_cards_reward([injury])
+            return
+        owner.add_card_instance_to_deck(injury)
+
+
+@register_relic
+class Kaleidoscope(RelicInstance):
+    """Upon pickup obtain 2 card rewards drawn from other characters.
+
+    C# Kaleidoscope.cs: AfterObtained builds CardsVar(2) card rewards; each
+    reward contains one card from each of 3 other character card pools
+    (StableShuffle with Rng.Niche), rolled with CardRarityOddsType.RegularEncounter
+    and CardCreationFlags.NoCardPoolModifications. IsAllowedAtNeow requires
+    every character's card pool to be unlocked; the simulator assumes all
+    characters are unlocked.
+    """
+    relic_id = RelicId.KALEIDOSCOPE
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    CARDS = 2
+    POOLS_PER_REWARD = 3
+
+    def is_allowed(self, run_state: RunState) -> bool:
+        return True
+
+    def after_obtained(self, owner: Creature) -> None:
+        from sts2_env.characters.all import ALL_CHARACTERS
+        from sts2_env.run.rewards import generate_noncombat_reward_cards
+
+        other_character_ids = [
+            config.character_id
+            for config in ALL_CHARACTERS
+            if config.character_id != owner.character_id
+        ]
+        rng = owner.run_state.rng.niche
+        rng.shuffle(other_character_ids)
+        chosen_pools = other_character_ids[: self.POOLS_PER_REWARD]
+        for _ in range(self.CARDS):
+            cards: list[CardInstance] = []
+            for character_id in chosen_pools:
+                cards.extend(
+                    generate_noncombat_reward_cards(
+                        owner.run_state,
+                        num_cards=1,
+                        character_ids=(character_id,),
+                        roll_upgrade=True,
+                    )
+                )
+            if not cards:
+                continue
+            owner.offer_custom_card_reward(
+                cards=cards,
+                skippable=True,
+                generation_context=None,
+                card_creation_source="other",
+                roll_upgrade=False,
+                use_default_character_pool=False,
+            )
+
+
+@register_relic
+class NeowsBones(RelicInstance):
+    """Upon pickup gain 2 random Neow relics and add 1 random curse.
+
+    C# NeowsBones.cs: GetValidRelics draws from the Neow event's
+    AllPossibleOptions (relic-bearing options, IsAllowedAtNeow, excluding
+    NeowsBones itself). PlayerRng.Rewards shuffles the list, the first
+    RelicsVar(2) entries are offered with skipping disallowed, then
+    CursesVar(1) random curses (CanBeGeneratedByModifiers, ordered by card Id)
+    are drawn with Rng.Niche and added to the deck.
+    """
+    relic_id = RelicId.NEOWS_BONES
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    RELICS = 2
+    CURSES = 1
+
+    # Neow.AllPossibleOptions relic set (Neow.cs) minus NeowsBones itself.
+    NEOW_RELIC_IDS: tuple[str, ...] = (
+        # PositiveOptions
+        "ARCANE_SCROLL",
+        "BOOMING_CONCH",
+        "FISHING_ROD",
+        "GOLDEN_PEARL",
+        "KALEIDOSCOPE",
+        "LEAD_PAPERWEIGHT",
+        "LOST_COFFER",
+        "MASSIVE_SCROLL",
+        "NEOWS_TORMENT",
+        "NEW_LEAF",
+        "PHIAL_HOLSTER",
+        "PRECISE_SCISSORS",
+        "SCROLL_BOXES",
+        "WINGED_BOOTS",
+        # LavaRock / NeowsTalisman / NutritiousOyster / Pomander /
+        # SmallCapsule / StoneHumidifier options
+        "LAVA_ROCK",
+        "NEOWS_TALISMAN",
+        "NUTRITIOUS_OYSTER",
+        "POMANDER",
+        "SMALL_CAPSULE",
+        "STONE_HUMIDIFIER",
+        # CurseOptions
+        "CURSED_PEARL",
+        "HEFTY_TABLET",
+        "LARGE_CAPSULE",
+        "LEAFY_POULTICE",
+        "PRECARIOUS_SHEARS",
+        "SILKEN_TRESS",
+        "SILVER_CRUCIBLE",
+    )
+
+    def after_obtained(self, owner: Creature) -> None:
+        from sts2_env.relics.registry import create_relic_by_name
+        from sts2_env.run.reward_objects import RelicReward
+
+        candidates: list[str] = []
+        for relic_id_name in self.NEOW_RELIC_IDS:
+            if relic_id_name == self.relic_id.name:
+                continue
+            try:
+                relic = create_relic_by_name(relic_id_name)
+            except KeyError:
+                continue
+            if not relic.is_allowed(owner.run_state):
+                continue
+            candidates.append(relic_id_name)
+        rng = owner.run_state.rng.rewards
+        rng.shuffle(candidates)
+        for chosen in candidates[: self.RELICS]:
+            owner.run_state.pending_rewards.append(
+                RelicReward(owner.player_id, relic_id=chosen, skippable=False)
+            )
+
+        from sts2_env.cards.factory import create_card
+        from sts2_env.core.card_pools import CURSE_CARD_POOL
+
+        available_curses = sorted(
+            (
+                card_id
+                for card_id in CURSE_CARD_POOL
+                if create_card(card_id).can_be_generated_by_modifiers
+            ),
+            key=lambda card_id: card_id.name,
+        )
+        niche_rng = owner.run_state.rng.niche
+        for _ in range(self.CURSES):
+            if not available_curses:
+                break
+            curse_id = niche_rng.choice(available_curses)
+            available_curses.remove(curse_id)
+            curse_card = create_card(curse_id)
+            if getattr(owner.run_state, "defer_followup_rewards", False):
+                owner.offer_add_cards_reward([curse_card])
+                continue
+            owner.add_card_instance_to_deck(curse_card)
+
+
+@register_relic
+class NeowsTalisman(RelicInstance):
+    """Upon pickup upgrade 1 Strike and 1 Defend.
+
+    C# NeowsTalisman.cs: AfterObtained collects the deck's Basic-rarity cards
+    and upgrades the last Strike-tagged and last Defend-tagged card
+    (LastOrDefault over deck order).
+    """
+    relic_id = RelicId.NEOWS_TALISMAN
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+
+    def after_obtained(self, owner: Creature) -> None:
+        basics = [card for card in owner.deck if card.rarity == CardRarity.BASIC]
+        strike = next(
+            (card for card in reversed(basics) if CardTag.STRIKE in card.tags),
+            None,
+        )
+        defend = next(
+            (card for card in reversed(basics) if CardTag.DEFEND in card.tags),
+            None,
+        )
+        for card in (strike, defend):
+            if card is not None:
+                owner.upgrade_card_instance(card)
+
+
+@register_relic
+class PhialHolster(RelicInstance):
+    """Upon pickup gain 1 potion slot and procure 2 random potions.
+
+    C# PhialHolster.cs: AfterObtained calls PlayerCmd.GainMaxPotionCount(1)
+    then PotionFactory.CreateRandomPotionsOutOfCombat(2) with the
+    CombatPotionGeneration RNG stream, procuring each via PotionCmd.TryToProcure
+    (silently skipped when no empty slot remains).
+    """
+    relic_id = RelicId.PHIAL_HOLSTER
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+    POTION_SLOTS = 1
+    POTIONS = 2
+
+    def _can_procure_potion(self, owner: Creature, combat: CombatState | None) -> bool:
+        if combat is not None:
+            relics = combat.relics_for_creature(owner)
+        else:
+            get_relic_objects = getattr(owner, "get_relic_objects", None)
+            relics = get_relic_objects() if callable(get_relic_objects) else []
+        for relic in relics:
+            should_procure = getattr(relic, "should_procure_potion", None)
+            if callable(should_procure) and should_procure(owner) is False:
+                return False
+        return True
+
+    def _add_potion_to_first_empty_slot(
+        self, owner: Creature, potion: object, combat: CombatState | None
+    ) -> bool:
+        if combat is not None:
+            state = combat.combat_player_state_for(owner)
+            if state is None:
+                return False
+            for slot in range(state.max_potion_slots):
+                while len(state.potions) <= slot:
+                    state.potions.append(None)
+                if state.potions[slot] is not None:
+                    continue
+                potion.slot_index = slot
+                potion.owner = state.creature
+                state.potions[slot] = potion
+                from sts2_env.core.hooks import fire_after_potion_procured
+
+                fire_after_potion_procured(potion, combat)
+                return True
+            return False
+        potions = getattr(owner, "potions", None)
+        if potions is None:
+            return False
+        for slot in range(getattr(owner, "max_potion_slots", len(potions))):
+            while len(potions) <= slot:
+                potions.append(None)
+            if potions[slot] is not None:
+                continue
+            potion.slot_index = slot
+            potions[slot] = potion
+            return True
+        return False
+
+    def after_obtained(self, owner: Creature) -> None:
+        from sts2_env.potions.base import create_potion, roll_random_potion_model
+
+        combat = getattr(owner, "combat_state", None)
+        owner.gain_potion_slots(self.POTION_SLOTS)
+        if combat is not None:
+            state = combat.combat_player_state_for(owner)
+            character_id = state.character_id if state is not None else owner.character_id
+            rng = combat.combat_potion_generation_rng
+        else:
+            character_id = owner.character_id
+            rng = owner.run_state.rng.combat_potion_generation
+        for _ in range(self.POTIONS):
+            model = roll_random_potion_model(rng, character_id=character_id, in_combat=False)
+            if model is None:
+                continue
+            if not self._can_procure_potion(owner, combat):
+                continue
+            potion = create_potion(model.potion_id)
+            self._add_potion_to_first_empty_slot(owner, potion, combat)
+
+
+@register_relic
+class SilkenTress(RelicInstance):
+    """Upon pickup lose all gold; the first card reward is enchanted with Glam.
+
+    C# SilkenTress.cs: AfterObtained calls PlayerCmd.LoseGold(Owner.Gold).
+    TryModifyCardRewardOptionsLate enchants every reward card that Glam can
+    enchant whenever IsCardReward is set and the relic is unused, returning
+    true; AfterModifyingCardRewardOptions then sets IsUsed (SavedProperty),
+    making IsUsedUp true for the rest of the run.
+    """
+    relic_id = RelicId.SILKEN_TRESS
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+
+    def __init__(self, relic_id: RelicId):
+        super().__init__(relic_id)
+        self._is_used: bool = False
+
+    @property
+    def is_used_up(self) -> bool:
+        return self._is_used
+
+    def after_obtained(self, owner: Creature) -> None:
+        lose_all_gold = getattr(owner, "lose_all_gold", None)
+        if callable(lose_all_gold):
+            lose_all_gold()
+            return
+        lose_gold = getattr(owner, "lose_gold", None)
+        if callable(lose_gold):
+            lose_gold(getattr(owner, "gold", 0))
+
+    def modify_card_reward_options_late(
+        self,
+        owner: Creature,
+        cards: list[CardInstance],
+        reward: CardReward,
+        room: Room | None,
+        run_state: RunState,
+    ) -> list[CardInstance]:
+        if self._is_used:
+            return cards
+        for card in cards:
+            if can_enchant_card(card, "Glam"):
+                card.add_enchantment("Glam", 1)
+        # C# returns true here, so Hook.AfterModifyingCardRewardOptions marks
+        # the relic used even when no card qualified for Glam.
+        self._is_used = True
+        return cards
+
+
+@register_relic
+class WingedBoots(RelicInstance):
+    """Ignore map paths when travelling, 3 times (single player only).
+
+    C# WingedBoots.cs: IsAllowed requires runState.Players.Count == 1.
+    ShouldAllowFreeTravel is true until TimesUsed reaches 3. AfterRoomEntered
+    consumes one charge when the previous VisitedMapCoords entry's map point
+    does not list the current map point among its children (i.e. the player
+    ignored paths); the CurrentRoomCount > 1 nested-room guard has no
+    simulator equivalent because the sim has no room stack.
+    """
+    relic_id = RelicId.WINGED_BOOTS
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    ROOMS = 3
+
+    def __init__(self, relic_id: RelicId):
+        super().__init__(relic_id)
+        self._times_used: int = 0
+
+    @property
+    def times_used(self) -> int:
+        return self._times_used
+
+    @property
+    def is_used_up(self) -> bool:
+        return self._times_used >= self.ROOMS
+
+    def is_allowed(self, run_state: RunState) -> bool:
+        return len(getattr(run_state, "players", []) or []) == 1
+
+    def should_allow_free_travel(self) -> bool:
+        return not self.is_used_up
+
+    def after_room_entered(self, owner: Creature, room_type: object) -> None:
+        if self.is_used_up:
+            return
+        run_state = _run_state_for_relic_owner(owner)
+        if run_state is None:
+            run_manager = getattr(room_type, "run_manager", None)
+            run_state = getattr(run_manager, "_run_state", None)
+        if run_state is None:
+            return
+        visited = list(getattr(run_state, "visited_map_coords", []) or [])
+        if len(visited) <= 1:
+            return
+        act_map = getattr(run_state, "map", None)
+        if act_map is None:
+            return
+        previous_point = act_map.get_point(visited[-2])
+        current_point = act_map.get_point(visited[-1])
+        if previous_point is None or current_point is None:
+            return
+        if current_point in previous_point.children:
+            return
+        self._times_used += 1

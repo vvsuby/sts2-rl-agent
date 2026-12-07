@@ -70,12 +70,14 @@ from sts2_env.encounters.act2 import (
     setup_hunter_killer_normal,
     setup_knowledge_demon_boss,
     setup_louse_progenitor_normal,
+    setup_mytes_normal,
     setup_ovicopter_normal,
     setup_slumbering_beetle_normal,
     setup_spiny_toad_normal,
     setup_the_insatiable_boss,
     setup_the_obscura_normal,
     setup_thieving_hopper_weak,
+    setup_tunneler_normal,
     setup_tunneler_weak,
 )
 
@@ -118,6 +120,65 @@ def _make_combat(rng_seed: int = 42) -> CombatState:
     """Create a fresh CombatState for encounter testing."""
     deck = create_ironclad_starter_deck()
     return CombatState(player_hp=80, player_max_hp=80, deck=deck, rng_seed=rng_seed)
+
+
+RUBY_RAIDER_TOUGH_HP_RANGES = {
+    "ASSASSIN_RUBY_RAIDER": (19, 24),
+    "AXE_RUBY_RAIDER": (21, 23),
+    "BRUTE_RUBY_RAIDER": (31, 34),
+    "CROSSBOW_RUBY_RAIDER": (19, 22),
+    "TRACKER_RUBY_RAIDER": (22, 26),
+}
+BYGONE_EFFIGY_TOUGH_HP = 132
+BYRDONIS_TOUGH_HP = 90
+PHROG_PARASITE_TOUGH_MIN_HP = 66
+PHROG_PARASITE_TOUGH_MAX_HP = 68
+VANTOM_TOUGH_HP = 183
+CEREMONIAL_BEAST_TOUGH_HP = 262
+KIN_FOLLOWER_TOUGH_MIN_HP = 62
+KIN_FOLLOWER_TOUGH_MAX_HP = 63
+KIN_PRIEST_TOUGH_HP = 199
+THIEVING_HOPPER_MONSTER_ID = "THIEVING_HOPPER"
+THIEVING_HOPPER_TOUGH_HP = 84
+TUNNELER_MONSTER_ID = "TUNNELER"
+TUNNELER_TOUGH_HP = 92
+BOWLBUG_EGG_MONSTER_ID = "BOWLBUG_EGG"
+BOWLBUG_EGG_TOUGH_MIN_HP = 23
+BOWLBUG_EGG_TOUGH_MAX_HP = 24
+BOWLBUG_NECTAR_MONSTER_ID = "BOWLBUG_NECTAR"
+BOWLBUG_NECTAR_TOUGH_MIN_HP = 36
+BOWLBUG_NECTAR_TOUGH_MAX_HP = 39
+BOWLBUG_ROCK_MONSTER_ID = "BOWLBUG_ROCK"
+BOWLBUG_ROCK_TOUGH_MIN_HP = 46
+BOWLBUG_ROCK_TOUGH_MAX_HP = 49
+BOWLBUG_SILK_MONSTER_ID = "BOWLBUG_SILK"
+BOWLBUG_SILK_TOUGH_MIN_HP = 41
+BOWLBUG_SILK_TOUGH_MAX_HP = 44
+EXOSKELETON_MONSTER_ID = "EXOSKELETON"
+EXOSKELETON_TOUGH_MIN_HP = 25
+EXOSKELETON_TOUGH_MAX_HP = 29
+CHOMPER_MONSTER_ID = "CHOMPER"
+CHOMPER_TOUGH_MIN_HP = 63
+CHOMPER_TOUGH_MAX_HP = 67
+HUNTER_KILLER_MONSTER_ID = "HUNTER_KILLER"
+HUNTER_KILLER_TOUGH_HP = 126
+LOUSE_PROGENITOR_MONSTER_ID = "LOUSE_PROGENITOR"
+LOUSE_PROGENITOR_TOUGH_MIN_HP = 138
+LOUSE_PROGENITOR_TOUGH_MAX_HP = 141
+MYTE_MONSTER_ID = "MYTE"
+MYTE_TOUGH_MIN_HP = 64
+MYTE_TOUGH_MAX_HP = 69
+OVICOPTER_MONSTER_ID = "OVICOPTER"
+OVICOPTER_TOUGH_MIN_HP = 126
+OVICOPTER_TOUGH_MAX_HP = 132
+SLUMBERING_BEETLE_MONSTER_ID = "SLUMBERING_BEETLE"
+SLUMBERING_BEETLE_TOUGH_HP = 89
+SLUMBERING_BEETLE_TOUGH_PLATING = 18
+SPINY_TOAD_MONSTER_ID = "SPINY_TOAD"
+SPINY_TOAD_TOUGH_MIN_HP = 121
+SPINY_TOAD_TOUGH_MAX_HP = 124
+THE_OBSCURA_MONSTER_ID = "THE_OBSCURA"
+THE_OBSCURA_TOUGH_HP = 129
 
 
 class _ExclusiveHighRng:
@@ -203,6 +264,16 @@ class TestAct1WeakEncounters:
             assert 38 <= e.max_hp <= 40
             assert e.monster_id == "SHRINKER_BEETLE"
 
+    def test_shrinker_beetle_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+            rng = Rng(seed)
+            setup_shrinker_beetle_weak(combat, rng)
+            e = combat.enemies[0]
+            assert 40 <= e.max_hp <= 42
+            assert e.monster_id == "SHRINKER_BEETLE"
+
     def test_fuzzy_wurm_crawler_count_and_hp(self):
         for seed in range(5):
             combat = _make_combat(seed)
@@ -211,6 +282,16 @@ class TestAct1WeakEncounters:
             assert len(combat.enemies) == 1
             e = combat.enemies[0]
             assert 55 <= e.max_hp <= 57
+            assert e.monster_id == "FUZZY_WURM_CRAWLER"
+
+    def test_fuzzy_wurm_crawler_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+            rng = Rng(seed)
+            setup_fuzzy_wurm_crawler_weak(combat, rng)
+            e = combat.enemies[0]
+            assert 58 <= e.max_hp <= 59
             assert e.monster_id == "FUZZY_WURM_CRAWLER"
 
     def test_nibbits_weak_count_and_hp(self):
@@ -223,6 +304,16 @@ class TestAct1WeakEncounters:
             assert 42 <= e.max_hp <= 46
             assert e.monster_id == "NIBBIT"
 
+    def test_nibbits_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+            rng = Rng(seed)
+            setup_nibbits_weak(combat, rng)
+            e = combat.enemies[0]
+            assert 44 <= e.max_hp <= 48
+            assert e.monster_id == "NIBBIT"
+
     def test_slimes_weak_count(self):
         for seed in range(5):
             combat = _make_combat(seed)
@@ -231,6 +322,22 @@ class TestAct1WeakEncounters:
             assert len(combat.enemies) == 3  # 2 small + 1 medium
             for e in combat.enemies:
                 assert e.max_hp > 0
+
+    def test_slimes_weak_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+            rng = Rng(seed)
+            setup_slimes_weak(combat, rng)
+            ranges_by_id = {
+                "LEAF_SLIME_S": (12, 16),
+                "TWIG_SLIME_S": (8, 12),
+                "LEAF_SLIME_M": (33, 36),
+                "TWIG_SLIME_M": (27, 29),
+            }
+            for enemy in combat.enemies:
+                min_hp, max_hp = ranges_by_id[enemy.monster_id]
+                assert min_hp <= enemy.max_hp <= max_hp
 
 
 # ========================================================================
@@ -244,6 +351,13 @@ class TestAct1NormalEncounters:
         assert len(combat.enemies) == 1
         assert combat.enemies[0].max_hp == 65
 
+    def test_cubex_construct_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+        setup_cubex_construct_normal(combat, Rng(42))
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].max_hp == 70
+
     def test_flyconid_count_and_hp(self):
         for seed in range(5):
             combat = _make_combat(seed)
@@ -256,10 +370,25 @@ class TestAct1NormalEncounters:
                 "SMASH_MOVE",
             }
 
+    def test_flyconid_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+            setup_flyconid_normal(combat, Rng(seed))
+            assert combat.enemies[1].monster_id == "FLYCONID"
+            assert 51 <= combat.enemies[1].max_hp <= 53
+
     def test_fogmog_count(self):
         combat = _make_combat()
         setup_fogmog_normal(combat, Rng(42))
         assert len(combat.enemies) == 1
+
+    def test_fogmog_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+        setup_fogmog_normal(combat, Rng(42))
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].max_hp == 78
 
     def test_inklets_count(self):
         combat = _make_combat()
@@ -273,10 +402,26 @@ class TestAct1NormalEncounters:
         assert all(11 <= enemy.max_hp <= 17 for enemy in combat.enemies)
         assert all(enemy.get_power_amount(PowerId.SLIPPERY) == 1 for enemy in combat.enemies)
 
+    def test_inklets_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+        setup_inklets_normal(combat, Rng(42))
+        assert [enemy.monster_id for enemy in combat.enemies] == ["INKLET", "INKLET", "INKLET"]
+        assert all(12 <= enemy.max_hp <= 18 for enemy in combat.enemies)
+        assert all(enemy.get_power_amount(PowerId.SLIPPERY) == 1 for enemy in combat.enemies)
+
     def test_mawler_count(self):
         combat = _make_combat()
         setup_mawler_normal(combat, Rng(42))
         assert len(combat.enemies) == 1
+
+    def test_mawler_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+        setup_mawler_normal(combat, Rng(42))
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].monster_id == "MAWLER"
+        assert combat.enemies[0].max_hp == 76
 
     def test_nibbits_normal_count(self):
         combat = _make_combat()
@@ -310,6 +455,22 @@ class TestAct1NormalEncounters:
 
         assert [enemy.monster_id for enemy in combat.enemies] == expected_raiders_for_seed
         assert len(set(enemy.monster_id for enemy in combat.enemies)) == len(expected_raiders_for_seed)
+
+    def test_ruby_raiders_tough_ascension_hp_matches_csharp(self):
+        seen_raiders = set()
+        for seed in range(30):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_ruby_raiders_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 3
+            for enemy in combat.enemies:
+                min_hp, max_hp = RUBY_RAIDER_TOUGH_HP_RANGES[enemy.monster_id]
+                assert min_hp <= enemy.max_hp <= max_hp
+                seen_raiders.add(enemy.monster_id)
+
+        assert seen_raiders == set(RUBY_RAIDER_TOUGH_HP_RANGES)
 
     def test_slimes_normal_count(self):
         seen_small_orders = set()
@@ -361,6 +522,17 @@ class TestAct1NormalEncounters:
             for monster_id in secondary_shape
         }
 
+    def test_slithering_strangler_tough_ascension_hp_matches_csharp(self):
+        for seed in range(30):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_slithering_strangler_normal(combat, Rng(seed))
+
+            strangler = combat.enemies[-1]
+            assert strangler.monster_id == "SLITHERING_STRANGLER"
+            assert 54 <= strangler.max_hp <= 56
+
     def test_snapping_jaxfruit_count(self):
         combat = _make_combat()
         setup_snapping_jaxfruit_normal(combat, Rng(42))
@@ -371,12 +543,32 @@ class TestAct1NormalEncounters:
         assert 31 <= combat.enemies[0].max_hp <= 33
         assert combat.enemy_ais[combat.enemies[0].combat_id].current_move.state_id == "ENERGY_ORB_MOVE"
 
+    def test_snapping_jaxfruit_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+        setup_snapping_jaxfruit_normal(combat, Rng(42))
+        assert [enemy.monster_id for enemy in combat.enemies] == [
+            "SNAPPING_JAXFRUIT",
+            "FLYCONID",
+        ]
+        assert 34 <= combat.enemies[0].max_hp <= 36
+        assert combat.enemy_ais[combat.enemies[0].combat_id].current_move.state_id == "ENERGY_ORB_MOVE"
+
     def test_vine_shambler_count(self):
         combat = _make_combat()
         setup_vine_shambler_normal(combat, Rng(42))
         assert len(combat.enemies) == 1
         assert combat.enemies[0].monster_id == "VINE_SHAMBLER"
         assert combat.enemies[0].max_hp == 61
+        assert combat.enemy_ais[combat.enemies[0].combat_id].current_move.state_id == "SWIPE_MOVE"
+
+    def test_vine_shambler_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+        setup_vine_shambler_normal(combat, Rng(42))
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].monster_id == "VINE_SHAMBLER"
+        assert combat.enemies[0].max_hp == 64
         assert combat.enemy_ais[combat.enemies[0].combat_id].current_move.state_id == "SWIPE_MOVE"
 
 
@@ -390,15 +582,43 @@ class TestAct1EliteEncounters:
         setup_bygone_effigy_elite(combat, Rng(42))
         assert len(combat.enemies) == 1
 
+    def test_bygone_effigy_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+
+        setup_bygone_effigy_elite(combat, Rng(42))
+
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].max_hp == BYGONE_EFFIGY_TOUGH_HP
+
     def test_byrdonis_count(self):
         combat = _make_combat()
         setup_byrdonis_elite(combat, Rng(42))
         assert len(combat.enemies) == 1
 
+    def test_byrdonis_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+
+        setup_byrdonis_elite(combat, Rng(42))
+
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].max_hp == BYRDONIS_TOUGH_HP
+
     def test_phrog_parasite_count(self):
         combat = _make_combat()
         setup_phrog_parasite_elite(combat, Rng(42))
         assert len(combat.enemies) == 1
+
+    def test_phrog_parasite_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_phrog_parasite_elite(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert PHROG_PARASITE_TOUGH_MIN_HP <= combat.enemies[0].max_hp <= PHROG_PARASITE_TOUGH_MAX_HP
 
 
 # ========================================================================
@@ -411,15 +631,49 @@ class TestAct1BossEncounters:
         setup_vantom_boss(combat, Rng(42))
         assert len(combat.enemies) == 1
 
+    def test_vantom_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+
+        setup_vantom_boss(combat, Rng(42))
+
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].max_hp == VANTOM_TOUGH_HP
+
     def test_ceremonial_beast_count(self):
         combat = _make_combat()
         setup_ceremonial_beast_boss(combat, Rng(42))
         assert len(combat.enemies) == 1
 
+    def test_ceremonial_beast_tough_ascension_hp_matches_csharp(self):
+        combat = _make_combat()
+        combat.ascension_level = 8
+
+        setup_ceremonial_beast_boss(combat, Rng(42))
+
+        assert len(combat.enemies) == 1
+        assert combat.enemies[0].max_hp == CEREMONIAL_BEAST_TOUGH_HP
+
     def test_the_kin_count(self):
         combat = _make_combat()
         setup_the_kin_boss(combat, Rng(42))
         assert len(combat.enemies) == 3  # priest + 2 followers
+
+    def test_the_kin_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_the_kin_boss(combat, Rng(seed))
+
+            assert [enemy.monster_id for enemy in combat.enemies] == [
+                "KIN_FOLLOWER",
+                "KIN_FOLLOWER",
+                "KIN_PRIEST",
+            ]
+            for follower in combat.enemies[:2]:
+                assert KIN_FOLLOWER_TOUGH_MIN_HP <= follower.max_hp <= KIN_FOLLOWER_TOUGH_MAX_HP
+            assert combat.enemies[2].max_hp == KIN_PRIEST_TOUGH_HP
 
     def test_the_kin_followers_start_on_original_moves(self):
         combat = _make_combat()
@@ -482,11 +736,174 @@ class TestAct2Pools:
         ]
         assert [combat.enemy_ais[enemy.combat_id].current_move.state_id for enemy in combat.enemies] == expected_openers
 
+    def test_act2_weak_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_thieving_hopper_weak(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == THIEVING_HOPPER_MONSTER_ID
+            assert combat.enemies[0].max_hp == THIEVING_HOPPER_TOUGH_HP
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_tunneler_weak(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == TUNNELER_MONSTER_ID
+            assert combat.enemies[0].max_hp == TUNNELER_TOUGH_HP
+
+    def test_exoskeletons_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_exoskeletons_weak(combat, Rng(seed))
+
+            assert [enemy.monster_id for enemy in combat.enemies] == [
+                EXOSKELETON_MONSTER_ID,
+                EXOSKELETON_MONSTER_ID,
+            ]
+            assert all(EXOSKELETON_TOUGH_MIN_HP <= enemy.max_hp <= EXOSKELETON_TOUGH_MAX_HP for enemy in combat.enemies)
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_exoskeletons_normal(combat, Rng(seed))
+
+            assert [enemy.monster_id for enemy in combat.enemies] == [
+                EXOSKELETON_MONSTER_ID,
+                EXOSKELETON_MONSTER_ID,
+                EXOSKELETON_MONSTER_ID,
+            ]
+            assert all(EXOSKELETON_TOUGH_MIN_HP <= enemy.max_hp <= EXOSKELETON_TOUGH_MAX_HP for enemy in combat.enemies)
+
+    def test_bowlbugs_weak_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_bowlbugs_weak(combat, Rng(seed))
+
+            assert [enemy.monster_id for enemy in combat.enemies] == [
+                BOWLBUG_EGG_MONSTER_ID,
+                BOWLBUG_NECTAR_MONSTER_ID,
+            ]
+            egg, nectar = combat.enemies
+            assert BOWLBUG_EGG_TOUGH_MIN_HP <= egg.max_hp <= BOWLBUG_EGG_TOUGH_MAX_HP
+            assert BOWLBUG_NECTAR_TOUGH_MIN_HP <= nectar.max_hp <= BOWLBUG_NECTAR_TOUGH_MAX_HP
+
+    def test_bowlbugs_normal_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_bowlbugs_normal(combat, Rng(seed))
+
+            assert [enemy.monster_id for enemy in combat.enemies] == [
+                BOWLBUG_EGG_MONSTER_ID,
+                BOWLBUG_ROCK_MONSTER_ID,
+                BOWLBUG_SILK_MONSTER_ID,
+            ]
+            egg, rock, silk = combat.enemies
+            assert BOWLBUG_EGG_TOUGH_MIN_HP <= egg.max_hp <= BOWLBUG_EGG_TOUGH_MAX_HP
+            assert BOWLBUG_ROCK_TOUGH_MIN_HP <= rock.max_hp <= BOWLBUG_ROCK_TOUGH_MAX_HP
+            assert BOWLBUG_SILK_TOUGH_MIN_HP <= silk.max_hp <= BOWLBUG_SILK_TOUGH_MAX_HP
+
+    def test_tunneler_normal_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_tunneler_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 2
+            assert combat.enemies[1].monster_id == TUNNELER_MONSTER_ID
+            assert combat.enemies[1].max_hp == TUNNELER_TOUGH_HP
+
+    def test_act2_normal_tough_ascension_hp_matches_csharp(self):
+        for seed in range(5):
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_chompers_normal(combat, Rng(seed))
+
+            assert [enemy.monster_id for enemy in combat.enemies] == [CHOMPER_MONSTER_ID, CHOMPER_MONSTER_ID]
+            assert all(CHOMPER_TOUGH_MIN_HP <= enemy.max_hp <= CHOMPER_TOUGH_MAX_HP for enemy in combat.enemies)
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_hunter_killer_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == HUNTER_KILLER_MONSTER_ID
+            assert combat.enemies[0].max_hp == HUNTER_KILLER_TOUGH_HP
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_louse_progenitor_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == LOUSE_PROGENITOR_MONSTER_ID
+            assert LOUSE_PROGENITOR_TOUGH_MIN_HP <= combat.enemies[0].max_hp <= LOUSE_PROGENITOR_TOUGH_MAX_HP
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_mytes_normal(combat, Rng(seed))
+
+            assert [enemy.monster_id for enemy in combat.enemies] == [MYTE_MONSTER_ID, MYTE_MONSTER_ID]
+            assert all(MYTE_TOUGH_MIN_HP <= enemy.max_hp <= MYTE_TOUGH_MAX_HP for enemy in combat.enemies)
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_ovicopter_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == OVICOPTER_MONSTER_ID
+            assert OVICOPTER_TOUGH_MIN_HP <= combat.enemies[0].max_hp <= OVICOPTER_TOUGH_MAX_HP
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_slumbering_beetle_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == SLUMBERING_BEETLE_MONSTER_ID
+            assert combat.enemies[0].max_hp == SLUMBERING_BEETLE_TOUGH_HP
+            assert combat.enemies[0].get_power_amount(PowerId.PLATING) == SLUMBERING_BEETLE_TOUGH_PLATING
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_spiny_toad_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == SPINY_TOAD_MONSTER_ID
+            assert SPINY_TOAD_TOUGH_MIN_HP <= combat.enemies[0].max_hp <= SPINY_TOAD_TOUGH_MAX_HP
+
+            combat = _make_combat(seed)
+            combat.ascension_level = 8
+
+            setup_the_obscura_normal(combat, Rng(seed))
+
+            assert len(combat.enemies) == 1
+            assert combat.enemies[0].monster_id == THE_OBSCURA_MONSTER_ID
+            assert combat.enemies[0].max_hp == THE_OBSCURA_TOUGH_HP
+
     def test_weak_encounter_count(self):
         assert len(ACT2_WEAK) == 4
 
     def test_normal_encounter_count(self):
-        assert len(ACT2_NORMAL) == 11
+        # C# Hive.GenerateAllEncounters normals: 10 (TunnelerNormal is defined
+        # as a model but not referenced by any act pool in v0.107.1).
+        assert len(ACT2_NORMAL) == 10
 
     def test_elite_encounter_count(self):
         assert len(ACT2_ELITE) == 3
@@ -495,7 +912,7 @@ class TestAct2Pools:
         assert len(ACT2_BOSS) == 3
 
     def test_all_act2_total(self):
-        assert len(ALL_ACT2_ENCOUNTERS) == 4 + 11 + 3 + 3  # 21
+        assert len(ALL_ACT2_ENCOUNTERS) == 4 + 10 + 3 + 3  # 20 (C# Hive: 20)
 
 
 # ========================================================================
@@ -519,16 +936,18 @@ class TestAct3Pools:
         assert len(ALL_ACT3_ENCOUNTERS) == 3 + 9 + 3 + 3  # 18
 
     def test_act3_order_matches_original_glory_lists(self):
+        # C# Glory.GenerateAllEncounters bosses: AeonglassBoss, QueenBoss,
+        # TestSubjectBoss (the Doormaker is not an act encounter in v0.107.1).
         assert [encounter.__name__ for encounter in ACT3_BOSS] == [
+            "setup_aeonglass_boss",
             "setup_queen_boss",
             "setup_test_subject_boss",
-            "setup_doormaker_boss",
         ]
         assert [encounter.__name__ for encounter in ALL_ACT3_ENCOUNTERS] == [
             "setup_axebots_normal",
             "setup_construct_menagerie_normal",
             "setup_devoted_sculptor_weak",
-            "setup_doormaker_boss",
+            "setup_aeonglass_boss",
             "setup_fabricator_normal",
             "setup_frog_knight_normal",
             "setup_globe_head_normal",
@@ -555,15 +974,21 @@ class TestAct4Pools:
         assert len(ACT4_WEAK) == 4
 
     def test_normal_encounter_count(self):
+        # C# Underdocks.GenerateAllEncounters normals: 10 (Toadpoles has only
+        # a Weak encounter in v0.107.1).
         assert len(ACT4_NORMAL) == 10
 
     def test_elite_encounter_count(self):
         assert len(ACT4_ELITE) == 3
 
     def test_boss_encounter_count(self):
+        # C# Underdocks bosses: WaterfallGiant, SoulFysh, LagavulinMatriarch
+        # (AeonglassBoss belongs to Glory in v0.107.1).
         assert len(ACT4_BOSS) == 3
 
     def test_all_act4_total(self):
+        # C# Underdocks.GenerateAllEncounters: 20 entries -- 10 normal,
+        # 4 weak, 3 elite, 3 boss.
         assert len(ALL_ACT4_ENCOUNTERS) == 4 + 10 + 3 + 3  # 20
 
 
@@ -601,14 +1026,15 @@ class TestAllEncountersSetup:
 
     @pytest.mark.parametrize("act_name, encounters", ALL_ENCOUNTERS_BY_ACT)
     def test_hp_values_within_bounds(self, act_name, encounters):
-        """All monster HP values should be between 1 and 500."""
+        """All monster HP values should be between 1 and 550."""
         for seed in range(10):
             rng = Rng(seed)
             for encounter in encounters:
                 combat = _make_combat(seed)
                 encounter(combat, rng)
                 for enemy in combat.enemies:
-                    assert 1 <= enemy.max_hp <= 500, (
+                    # Upper bound raised for Aeonglass (C# MinInitialHp 512/535).
+                    assert 1 <= enemy.max_hp <= 550, (
                         f"{act_name}: unreasonable HP {enemy.max_hp} for {enemy.monster_id}"
                     )
                     assert enemy.current_hp == enemy.max_hp
@@ -640,8 +1066,9 @@ class TestAllActsHaveEncounters:
             len(ALL_ACT3_ENCOUNTERS) +
             len(ALL_ACT4_ENCOUNTERS)
         )
-        # 22 + 21 + 18 + 20 = 81
-        assert total == 81
+        # 22 + 20 + 18 + 20 = 80 (C# pools: Overgrowth 22, Hive 20,
+        # Glory 18, Underdocks 20; AeonglassBoss counts once, in Glory)
+        assert total == 80
 
     def test_each_act_has_all_tiers(self):
         """Each act should have weak, normal, elite, and boss encounters."""

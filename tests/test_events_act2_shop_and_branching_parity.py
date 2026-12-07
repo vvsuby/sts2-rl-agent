@@ -16,8 +16,17 @@ from sts2_env.events.act2 import (
 )
 from sts2_env.events.act3 import TheArchitect
 from sts2_env.potions.base import create_potion
+from sts2_env.run.modifiers import ModifierModel
+from sts2_env.run.rewards import CardRewardGenerationOptions
 from sts2_env.run.run_manager import RunManager
 from sts2_env.run.run_state import PlayerState, RunState
+
+FIRST_DECK_CHOICE_INDEX = 0
+ENDLESS_CONVEYOR_OBSERVE_RUN_MANAGER_SEED = 90521
+ENDLESS_CONVEYOR_SPICY_SNAPPY_RUN_MANAGER_SEED = 90522
+ENDLESS_CONVEYOR_JELLY_LIVER_RUN_MANAGER_SEED = 90523
+ENDLESS_CONVEYOR_STARTING_GOLD = 200
+ENDLESS_CONVEYOR_POST_INITIAL_ROLL_GRABS = 1
 
 
 def _make_run_state(seed: int) -> RunState:
@@ -63,6 +72,46 @@ class _FirstChoiceCountingRng:
 class _LastFloatRng:
     def next_float(self) -> float:
         return 0.999
+
+
+class _FixedFloatRng:
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def next_float(self) -> float:
+        return self.value
+
+
+class _EndlessConveyorFriedEelRewardModifier(ModifierModel):
+    def __init__(self) -> None:
+        super().__init__("endless_conveyor_fried_eel_reward")
+        self.creation_options_seen = False
+        self.options_seen = False
+
+    def modify_card_reward_creation_options(self, player, options, reward, room, run_state):
+        self.creation_options_seen = True
+        return CardRewardGenerationOptions(
+            context=options.context,
+            num_cards=options.num_cards,
+            character_ids=options.character_ids,
+            forced_rarities=options.forced_rarities,
+            include_colorless=options.include_colorless,
+            use_default_character_pool=options.use_default_character_pool,
+            generation_context=options.generation_context,
+            roll_upgrade=options.roll_upgrade,
+            card_type=options.card_type,
+            card_creation_source=options.card_creation_source,
+            allow_card_pool_modifications=options.allow_card_pool_modifications,
+            allow_rarity_modifications=options.allow_rarity_modifications,
+            allow_hook_upgrades=options.allow_hook_upgrades,
+            has_custom_card_pool=True,
+            custom_card_ids=(CardId.DARK_SHACKLES,),
+            card_pool_rarity_filter=options.card_pool_rarity_filter,
+        )
+
+    def modify_card_reward_options(self, player, cards, reward, room, run_state):
+        self.options_seen = True
+        return cards
 
 
 def test_the_architect_is_pool_disabled_and_has_single_proceed_option():
@@ -167,14 +216,14 @@ def test_endless_conveyor_observe_and_targeted_dishes_apply_expected_effects():
     gold_before = run_state.player.gold
     golden = event.choose(run_state, "grab")
     assert not golden.finished
-    assert run_state.player.gold == gold_before + 75
+    assert run_state.player.gold == gold_before + EndlessConveyor.GOLDEN_FYSH_GOLD
 
     event._current_dish = "caviar"  # noqa: SLF001
-    run_state.player.gold = 35
+    run_state.player.gold = EndlessConveyor.GRAB_GOLD
     max_hp_before = run_state.player.max_hp
     caviar = event.choose(run_state, "grab")
     assert not caviar.finished
-    assert run_state.player.max_hp == max_hp_before + 4
+    assert run_state.player.max_hp == max_hp_before + EndlessConveyor.CAVIAR_MAX_HP
     assert run_state.player.gold == 0
     assert [option.option_id for option in caviar.next_options] == ["grab", "leave"]
     assert [option.enabled for option in caviar.next_options] == [False, True]
@@ -194,15 +243,31 @@ def test_endless_conveyor_observe_and_targeted_dishes_apply_expected_effects():
     assert len(run_state.player.deck) == deck_before + 1
 
 
+def test_endless_conveyor_fried_eel_uses_card_reward_hooks():
+    run_state = _make_run_state(90601)
+    run_state.player.gold = ENDLESS_CONVEYOR_STARTING_GOLD
+    modifier = _EndlessConveyorFriedEelRewardModifier()
+    run_state.modifiers = [modifier]
+    event = EndlessConveyor()
+    event._current_dish = EndlessConveyor.DISH_FRIED_EEL  # noqa: SLF001
+
+    result = event.choose(run_state, EndlessConveyor.OPTION_GRAB)
+
+    assert result.finished is False
+    assert modifier.creation_options_seen is True
+    assert modifier.options_seen is True
+    assert run_state.player.deck[-1].card_id == CardId.DARK_SHACKLES
+
+
 def test_endless_conveyor_requires_all_players_to_have_initial_gold():
     run_state = _make_run_state(9061)
-    run_state.player.gold = 105
-    ally = run_state.add_player(PlayerState(player_id=2, character_id="Silent", gold=104))
+    run_state.player.gold = EndlessConveyor.REQUIRED_GOLD
+    ally = run_state.add_player(PlayerState(player_id=2, character_id="Silent", gold=EndlessConveyor.REQUIRED_GOLD - 1))
     event = EndlessConveyor()
 
     assert event.is_allowed(run_state) is False
 
-    ally.gold = 105
+    ally.gold = EndlessConveyor.REQUIRED_GOLD
     assert event.is_allowed(run_state) is True
 
 
@@ -217,6 +282,19 @@ def test_endless_conveyor_excludes_the_dish_it_just_rolled_next_time():
     event._roll_dish(run_state)
 
     assert first_dish == "caviar"
+    assert event._current_dish == "spicy_snappy"
+
+
+def test_endless_conveyor_weight_boundary_uses_reference_strict_less_than():
+    run_state = _make_run_state(90621)
+    run_state.player.gold = 200
+    run_state.player.current_hp = run_state.player.max_hp
+    run_state.player.potions = [None] * run_state.player.max_potion_slots
+    event = EndlessConveyor()
+    event.rng = _FixedFloatRng(EndlessConveyor.BASE_DISH_WEIGHTS[0][1] / sum(weight for _, weight in EndlessConveyor.BASE_DISH_WEIGHTS))
+
+    event._roll_dish(run_state)
+
     assert event._current_dish == "spicy_snappy"
 
 
@@ -237,14 +315,40 @@ def test_endless_conveyor_forced_seapunk_counts_as_last_dish():
     run_state.player.gold = 200
     event = EndlessConveyor()
     event.rng = _SwapFirstTwoRng()
-    event._grabs = 4
+    event._grabs = EndlessConveyor.FORCED_SEAPUNK_INTERVAL - 1
 
     event._roll_dish(run_state)
     assert event._current_dish == "seapunk_salad"
-    event._grabs = 5
+    event._grabs = EndlessConveyor.FORCED_SEAPUNK_INTERVAL
     event._roll_dish(run_state)
 
     assert event._current_dish != "seapunk_salad"
+
+
+def test_endless_conveyor_roll_dish_increments_grab_counter_like_reference():
+    run_state = _make_run_state(90641)
+    run_state.player.gold = 200
+    event = EndlessConveyor()
+    event.rng = _SwapFirstTwoRng()
+
+    event._roll_dish(run_state)
+
+    assert event._grabs == 1
+
+
+def test_endless_conveyor_fourth_grab_roll_forces_fifth_dish_to_seapunk_salad():
+    run_state = _make_run_state(90642)
+    run_state.player.gold = 500
+    event = EndlessConveyor()
+    event.rng = _SwapFirstTwoRng()
+    event.generate_initial_options(run_state)
+
+    for _ in range(4):
+        result = event.choose(run_state, "grab")
+        assert result.finished is False
+
+    assert event._grabs == EndlessConveyor.FORCED_SEAPUNK_INTERVAL
+    assert event._current_dish == "seapunk_salad"
 
 
 def test_endless_conveyor_observe_uses_event_rng_for_upgrade_selection():
@@ -284,6 +388,74 @@ def test_endless_conveyor_spicy_snappy_uses_event_rng_for_upgrade_selection():
     assert run_state.rng.rewards.counter == rewards_counter
     assert first.upgraded is False
     assert second.upgraded is True
+
+
+def test_endless_conveyor_observe_does_not_open_run_manager_card_choice():
+    mgr = RunManager(seed=ENDLESS_CONVEYOR_OBSERVE_RUN_MANAGER_SEED, character_id="Ironclad")
+    mgr._phase = RunManager.PHASE_EVENT
+    mgr.run_state.player.gold = ENDLESS_CONVEYOR_STARTING_GOLD
+    mgr.run_state.player.deck = [
+        create_card(CardId.DEFEND_IRONCLAD),
+        create_card(CardId.STRIKE_IRONCLAD),
+    ]
+    conveyor = EndlessConveyor()
+    mgr._event_model = conveyor
+    mgr._event_started = True
+    mgr._event_options = conveyor.generate_initial_options(mgr.run_state)
+
+    result = mgr._do_event_choice({"option_id": EndlessConveyor.OPTION_OBSERVE})
+
+    assert result["phase"] == RunManager.PHASE_MAP_CHOICE
+    assert mgr.run_state.pending_choice is None
+    assert any(card.upgraded for card in mgr.run_state.player.deck)
+
+
+def test_endless_conveyor_spicy_snappy_does_not_open_run_manager_card_choice():
+    mgr = RunManager(seed=ENDLESS_CONVEYOR_SPICY_SNAPPY_RUN_MANAGER_SEED, character_id="Ironclad")
+    mgr._phase = RunManager.PHASE_EVENT
+    mgr.run_state.player.gold = ENDLESS_CONVEYOR_STARTING_GOLD
+    mgr.run_state.player.deck = [
+        create_card(CardId.DEFEND_IRONCLAD),
+        create_card(CardId.STRIKE_IRONCLAD),
+    ]
+    conveyor = EndlessConveyor()
+    conveyor._current_dish = EndlessConveyor.DISH_SPICY_SNAPPY  # noqa: SLF001
+    mgr._event_model = conveyor
+    mgr._event_started = True
+
+    result = mgr._do_event_choice({"option_id": EndlessConveyor.OPTION_GRAB})
+
+    assert result["phase"] == RunManager.PHASE_EVENT
+    assert mgr.run_state.pending_choice is None
+    assert any(card.upgraded for card in mgr.run_state.player.deck)
+
+
+def test_endless_conveyor_jelly_liver_rolls_next_dish_after_deferred_transform_choice():
+    mgr = RunManager(seed=ENDLESS_CONVEYOR_JELLY_LIVER_RUN_MANAGER_SEED, character_id="Ironclad")
+    mgr._phase = RunManager.PHASE_EVENT
+    mgr.run_state.player.gold = ENDLESS_CONVEYOR_STARTING_GOLD
+    mgr.run_state.player.deck = [
+        create_card(CardId.DEFEND_IRONCLAD),
+        create_card(CardId.STRIKE_IRONCLAD),
+    ]
+    conveyor = EndlessConveyor()
+    conveyor.rng = _SwapFirstTwoRng()
+    conveyor._grabs = ENDLESS_CONVEYOR_POST_INITIAL_ROLL_GRABS  # noqa: SLF001
+    conveyor._current_dish = EndlessConveyor.DISH_JELLY_LIVER  # noqa: SLF001
+    mgr._event_model = conveyor
+    mgr._event_started = True
+
+    result = mgr._do_event_choice({"option_id": EndlessConveyor.OPTION_GRAB})
+
+    assert result["phase"] == RunManager.PHASE_CARD_REWARD
+    assert mgr.run_state.pending_choice is not None
+    assert conveyor._current_dish == EndlessConveyor.DISH_JELLY_LIVER  # noqa: SLF001
+
+    final = mgr.take_action({"action": "choose", "index": FIRST_DECK_CHOICE_INDEX})
+
+    assert final["phase"] == RunManager.PHASE_EVENT
+    assert mgr.run_state.pending_choice is None
+    assert conveyor._current_dish == EndlessConveyor.DISH_CAVIAR  # noqa: SLF001
 
 
 def test_endless_conveyor_suspicious_condiment_rolls_specific_potion_reward():
@@ -387,6 +559,33 @@ def test_fake_merchant_throw_foul_only_rewards_current_stock():
     throw_foul = event.choose(run_state, "throw_foul")
     rewards = throw_foul.rewards["reward_objects"]
     assert len(rewards) == 6
+
+
+def test_fake_merchant_failed_fake_relic_purchase_keeps_foul_potion_fight_available():
+    run_state = _make_run_state(9191)
+    run_state.current_act_index = 1
+    run_state.player.gold = FakeMerchant.FAKE_RELIC_COST - 1
+    run_state.player.add_potion(create_potion(FakeMerchant.FOUL_POTION_ID))
+    event = FakeMerchant()
+    event.generate_initial_options(run_state)
+    inventory_before = list(event._inventories[id(run_state)])  # noqa: SLF001
+
+    buy = event.choose(run_state, FakeMerchant.OPTION_BUY)
+    assert buy.finished is False
+
+    failed = event.choose(run_state, buy.next_options[0].option_id)
+
+    assert failed.finished is False
+    assert run_state.player.gold == FakeMerchant.FAKE_RELIC_COST - 1
+    assert event._inventories[id(run_state)] == inventory_before  # noqa: SLF001
+    assert any(option.option_id == FakeMerchant.OPTION_THROW_FOUL for option in failed.next_options)
+
+    throw_foul = event.choose(run_state, FakeMerchant.OPTION_THROW_FOUL)
+
+    assert throw_foul.finished
+    assert throw_foul.event_combat_setup == "fake_merchant"
+    assert len(throw_foul.rewards["reward_objects"]) == FakeMerchant.INVENTORY_SIZE + 1
+    assert all(potion.potion_id != FakeMerchant.FOUL_POTION_ID for potion in run_state.player.held_potions())
 
 
 def test_run_manager_enters_combat_for_fake_merchant_throw_foul():

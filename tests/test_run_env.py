@@ -8,6 +8,8 @@ observation invariants.
 import pytest
 import numpy as np
 
+import gymnasium
+
 from sts2_env.cards.factory import create_card
 from sts2_env.cards.ironclad import create_ironclad_starter_deck
 from sts2_env.cards.ironclad_basic import make_strike_ironclad
@@ -17,6 +19,7 @@ from sts2_env.core.rng import Rng
 from sts2_env.gym_env.run_env import (
     STS2RunEnv,
     DEFAULT_MAX_STEPS,
+    REWARD_TIMEOUT,
     RUN_OBS_SIZE,
     TOTAL_ACTIONS,
     NUM_PHASES,
@@ -1137,7 +1140,7 @@ class TestEnemyRichFeatures:
     def test_shape(self):
         from sts2_env.gym_env.run_env import OBS_KEY_ENEMY_RICH_FEATURES
         from sts2_env.gym_env.observation import (
-            ENEMY_RICH_FEATURES, MAX_INTENTS_PER_MOVE, NUM_EXTRA_ENEMY_POWERS,
+            ENEMY_RICH_FEATURES, INTENT_BLOCK_SIZE, MAX_INTENTS_PER_MOVE, NUM_EXTRA_ENEMY_POWERS,
         )
         from sts2_env.core.constants import MAX_ENEMIES
 
@@ -1147,8 +1150,8 @@ class TestEnemyRichFeatures:
             enable_neow=False,
         )
         sub = env.observation_space.spaces[OBS_KEY_ENEMY_RICH_FEATURES]
-        # 3 intents * 7 features + 10 extra powers = 31
-        assert sub.shape == (MAX_ENEMIES, MAX_INTENTS_PER_MOVE * 7 + NUM_EXTRA_ENEMY_POWERS)
+        # 3 intents * INTENT_BLOCK_SIZE features + 10 extra powers
+        assert sub.shape == (MAX_ENEMIES, MAX_INTENTS_PER_MOVE * INTENT_BLOCK_SIZE + NUM_EXTRA_ENEMY_POWERS)
         assert sub.shape[1] == ENEMY_RICH_FEATURES
 
 
@@ -1426,3 +1429,78 @@ class TestMapOptionsObs:
         obs, _, _, _, info = env.step(action)
         if info.get("phase") != "MAP_CHOICE":
             assert obs[OBS_KEY_MAP_OPTIONS].sum() == 0.0
+# Test: episode-end contract (Gymnasium termination convention)
+# ---------------------------------------------------------------------------
+
+class TestEpisodeEndContract:
+    """Gymnasium termination convention (see STS2RunEnv docstring): after
+    step() reports terminated=True or truncated=True the episode is frozen --
+    any further step() raises gymnasium.error.ClosedEnvironmentError and
+    reset() clears the guard.  Truncation (step_count reaching max_steps) is
+    judged as a loss at the run layer via RunState.lose_run() but is reported
+    exclusively through truncated=True (terminated stays False).
+    """
+
+    def test_truncation_reports_truncated_and_blocks_further_steps(self):
+        env = STS2RunEnv(character_id="Ironclad", max_steps=3)
+        env.reset(seed=7)
+        terminated = truncated = True
+        for _ in range(3):
+            obs, reward, terminated, truncated, info = env.step(0)
+        assert terminated is False
+        assert truncated is True
+        # This fork scores a timeout as REWARD_TIMEOUT (-0.5), not the death floor.
+        assert reward == REWARD_TIMEOUT
+        with pytest.raises(gymnasium.error.ClosedEnvironmentError):
+            env.step(0)
+
+    def test_truncation_judged_as_loss_at_run_layer(self):
+        """The timeout reward is -1, so truncation ends the run internally
+        (RunState.lose_run) to stop the simulation; the Gymnasium
+        terminated/truncated separation is preserved in what step() reports.
+        """
+        env = STS2RunEnv(character_id="Ironclad", max_steps=2)
+        env.reset(seed=7)
+        env.step(0)
+        obs, reward, terminated, truncated, info = env.step(0)
+        assert truncated is True
+        assert terminated is False
+        assert env._mgr.is_over is True
+        assert env._mgr.player_won is False
+
+    def test_step_after_termination_raises_closed_env_error(self):
+        """A run that ended (win/lose) rejects further steps with
+        ClosedEnvironmentError (Gymnasium step-after-done guard)."""
+        env = STS2RunEnv(character_id="Ironclad", max_steps=DEFAULT_MAX_STEPS)
+        env.reset(seed=7)
+        env._mgr.run_state.lose_run()  # force the run to end
+        obs, reward, terminated, truncated, info = env.step(0)
+        assert terminated is True
+        assert truncated is False
+        with pytest.raises(gymnasium.error.ClosedEnvironmentError):
+            env.step(0)
+
+    def test_action_masks_after_truncation_returns_fallback(self):
+        """action_masks() after the episode ended must not crash and must
+        still unmask at least one action."""
+        env = STS2RunEnv(character_id="Ironclad", max_steps=2)
+        env.reset(seed=7)
+        env.step(0)
+        env.step(0)
+        mask = env.action_masks()
+        assert mask.shape == (TOTAL_ACTIONS,)
+        assert mask.sum() >= 1
+
+    def test_reset_clears_ended_state(self):
+        """reset() starts a fresh episode and clears the end-of-episode
+        guard, so stepping after reset is legal again."""
+        env = STS2RunEnv(character_id="Ironclad", max_steps=2)
+        env.reset(seed=7)
+        env.step(0)
+        env.step(0)  # truncated
+        with pytest.raises(gymnasium.error.ClosedEnvironmentError):
+            env.step(0)
+        env.reset(seed=8)
+        obs, reward, terminated, truncated, info = env.step(0)
+        assert terminated is False
+        assert truncated is False

@@ -1,5 +1,7 @@
 """Parity tests for rare/shop/event relic combat-start, map, and autoplay hooks."""
 
+import pytest
+
 import sts2_env.potions  # noqa: F401
 import sts2_env.powers  # noqa: F401
 
@@ -13,8 +15,20 @@ from sts2_env.core.enums import MapPointType, PowerId, RoomType, ValueProp
 from sts2_env.core.rng import Rng, deterministic_hash_code
 from sts2_env.monsters.act1_weak import create_shrinker_beetle, create_twig_slime_s
 from sts2_env.potions.base import create_potion
+from sts2_env.run.reward_objects import CARD_REWARD_ALTERNATIVE_LIMIT_MESSAGE
 from sts2_env.run.run_manager import RunManager
 from sts2_env.run.run_state import PlayerState, RunState, UNLOCK_STATE_NUMBER_OF_RUNS_KEY
+
+
+CARD_REWARD_ALTERNATIVE_LIMIT_SEED = 1130
+DRIFTWOOD_RELIC_ID = "DRIFTWOOD"
+IRONCLAD_CHARACTER_ID = "Ironclad"
+PAELS_WING_RELIC_ID = "PaelsWing"
+PAELS_WING_SACRIFICE_ACTION = "sacrifice_card_reward"
+PAELS_WING_SACRIFICE_COUNTER_SEED = 1128
+PAELS_WING_ACTIVE_TRACKING_SEED = 1129
+REGULAR_CARD_REWARD_CONTEXT = "regular"
+WONGO_CUSTOMER_BADGE_RELIC_ID = "WONGO_CUSTOMER_APPRECIATION_BADGE"
 
 
 def _with_owner(cards: list, owner):
@@ -234,6 +248,31 @@ def test_the_boot_runs_before_tungsten_rod_regardless_of_relic_order():
     assert modify_hp_lost(1, player, player, ValueProp.MOVE, combat) == 4
 
 
+def test_the_boot_covers_owner_osty_dealer_but_not_other_pets():
+    """C# TheBoot.cs:28-29: dealer may be the owner's Creature OR the owner's
+    Osty pet; unrelated pets do not qualify."""
+    combat = _make_combat(character_id="Ironclad", relics=["TheBoot"], seed=1140)
+    player = combat.player
+    enemy = combat.enemies[0]
+    enemy.max_hp = 200
+    enemy.current_hp = 200
+    enemy.block = 0
+
+    osty = combat.summon_osty(player, 1)
+    assert osty is not None
+
+    start_hp = enemy.current_hp
+    combat.deal_damage(osty, enemy, 1, ValueProp.MOVE)
+    assert enemy.current_hp == start_hp - 5
+
+    # A non-Osty pet owned by the player is not covered by TheBoot.
+    pet = combat.summon_event_pet(player, "PAELS_LEGION")
+    if pet is not None:
+        next_hp = enemy.current_hp
+        combat.deal_damage(pet, enemy, 1, ValueProp.MOVE)
+        assert enemy.current_hp == next_hp - 1
+
+
 def test_touch_of_orobas_upgrades_existing_starter_relic():
     run_state = RunState(seed=1108, character_id="Ironclad")
     assert run_state.player.obtain_relic("BURNING_BLOOD")
@@ -314,29 +353,88 @@ def test_fur_coat_marks_combat_rooms_and_sets_marked_enemies_to_one_hp():
 
     assert enemy.current_hp == 1
 
+    # C# FurCoat.cs:130-142 AfterCreatureAddedToCombat: an enemy added to a
+    # marked combat mid-fight is also set to 1 HP.
+    late_enemy, late_ai = create_twig_slime_s(Rng(1128))
+    late_enemy.max_hp = 50
+    late_enemy.current_hp = 50
+    combat.add_enemy(late_enemy, late_ai)
+    assert late_enemy.current_hp == 1
+
+    # Unmarked rooms do not set late arrivals to 1 HP.
+    unmarked_point = next(
+        point for point in run_state.map.room_points()
+        if point.point_type in (MapPointType.MONSTER, MapPointType.ELITE)
+        and point.coord != marked[0]
+    )
+    run_state.visited_map_coords = [unmarked_point.coord]
+    other_combat = CombatState(
+        player_hp=run_state.player.current_hp,
+        player_max_hp=run_state.player.max_hp,
+        deck=list(run_state.player.deck),
+        rng_seed=1129,
+        character_id="Ironclad",
+        player_state=run_state.player,
+    )
+    other_enemy, other_ai = create_shrinker_beetle(Rng(1129))
+    other_enemy.max_hp = 50
+    other_enemy.current_hp = 50
+    other_combat.add_enemy(other_enemy, other_ai)
+    other_combat.start_combat()
+    late2, late2_ai = create_twig_slime_s(Rng(1130))
+    late2.max_hp = 50
+    late2.current_hp = 50
+    other_combat.add_enemy(late2, late2_ai)
+    assert late2.current_hp == 50
+
 
 def test_paels_wing_sacrifices_card_rewards_and_obtains_relic_every_two():
-    mgr = RunManager(seed=1128, character_id="Ironclad")
+    mgr = RunManager(seed=PAELS_WING_SACRIFICE_COUNTER_SEED, character_id=IRONCLAD_CHARACTER_ID)
     player = mgr.run_state.player
-    assert player.obtain_relic("PaelsWing")
-    player.relic_grab_bag = ["WONGO_CUSTOMER_APPRECIATION_BADGE"]
+    assert player.obtain_relic(PAELS_WING_RELIC_ID)
+    player.relic_grab_bag = [WONGO_CUSTOMER_BADGE_RELIC_ID]
     player.relic_grab_bag_by_rarity = {}
-    player.relic_grab_bag_fallback = ["WONGO_CUSTOMER_APPRECIATION_BADGE"]
+    player.relic_grab_bag_fallback = [WONGO_CUSTOMER_BADGE_RELIC_ID]
 
-    mgr._enter_card_reward(context="regular")
-    assert any(action["action"] == "sacrifice_card_reward" for action in mgr.get_available_actions())
-    first = mgr.take_action({"action": "sacrifice_card_reward"})
+    mgr._enter_card_reward(context=REGULAR_CARD_REWARD_CONTEXT)
+    assert any(action["action"] == PAELS_WING_SACRIFICE_ACTION for action in mgr.get_available_actions())
+    first = mgr.take_action({"action": PAELS_WING_SACRIFICE_ACTION})
 
     assert first["success"] is True
     assert first["obtained_relic_id"] is None
-    assert "WONGO_CUSTOMER_APPRECIATION_BADGE" not in player.relics
+    assert WONGO_CUSTOMER_BADGE_RELIC_ID not in player.relics
 
-    mgr._enter_card_reward(context="regular")
-    second = mgr.take_action({"action": "sacrifice_card_reward"})
+    mgr._enter_card_reward(context=REGULAR_CARD_REWARD_CONTEXT)
+    second = mgr.take_action({"action": PAELS_WING_SACRIFICE_ACTION})
 
     assert second["success"] is True
-    assert second["obtained_relic_id"] == "WONGO_CUSTOMER_APPRECIATION_BADGE"
-    assert "WONGO_CUSTOMER_APPRECIATION_BADGE" in player.relics
+    assert second["obtained_relic_id"] == WONGO_CUSTOMER_BADGE_RELIC_ID
+    assert WONGO_CUSTOMER_BADGE_RELIC_ID in player.relics
+
+
+def test_paels_wing_sacrifice_removes_current_card_reward_from_active_tracking():
+    mgr = RunManager(seed=PAELS_WING_ACTIVE_TRACKING_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    player = mgr.run_state.player
+    assert player.obtain_relic(PAELS_WING_RELIC_ID)
+
+    mgr._enter_card_reward(context=REGULAR_CARD_REWARD_CONTEXT)
+    sacrificed_reward = mgr._current_reward
+    assert sacrificed_reward in mgr.run_state.active_card_rewards
+
+    result = mgr.take_action({"action": PAELS_WING_SACRIFICE_ACTION})
+
+    assert result["success"] is True
+    assert sacrificed_reward not in mgr.run_state.active_card_rewards
+
+
+def test_card_reward_alternative_limit_rejects_skip_reroll_and_paels_wing_sacrifice():
+    mgr = RunManager(seed=CARD_REWARD_ALTERNATIVE_LIMIT_SEED, character_id=IRONCLAD_CHARACTER_ID)
+    player = mgr.run_state.player
+    assert player.obtain_relic(DRIFTWOOD_RELIC_ID)
+    assert player.obtain_relic(PAELS_WING_RELIC_ID)
+
+    with pytest.raises(ValueError, match=CARD_REWARD_ALTERNATIVE_LIMIT_MESSAGE):
+        mgr._enter_card_reward(context=REGULAR_CARD_REWARD_CONTEXT)
 
 
 def test_unceasing_top_draws_when_hand_is_emptied_during_play_phase():
