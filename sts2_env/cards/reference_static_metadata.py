@@ -55,6 +55,14 @@ V0_111_1_METADATA_OVERRIDES: dict[CardId, dict[str, object]] = {
     CardId.SPLASH: {"rarity": CardRarity.RARE},
     CardId.BEACON_OF_HOPE: {"cost": 2},
     CardId.ASCENDERS_BANE: {"can_be_generated_in_combat": False},
+    # Regent, Necrobinder, Defect
+    CardId.EIDOLON: {"keywords": frozenset({"exhaust"}), "can_be_generated_in_combat": False},
+    CardId.TRANSFIGURE: {"can_be_generated_in_combat": False},
+    CardId.TIMES_UP: {"keywords": frozenset()},
+    CardId.LEGION_OF_BONE: {"keywords": frozenset()},
+    CardId.SHATTER: {"keywords": frozenset({"exhaust"})},
+    CardId.SYNCHRONIZE: {"keywords": frozenset()},
+    CardId.IGNITION: {"rarity": CardRarity.UNCOMMON},
 }
 BASE_CONSTRUCTOR_RE = re.compile(
     r":\s*base\(\s*"
