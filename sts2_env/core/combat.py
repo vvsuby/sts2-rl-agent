@@ -2229,13 +2229,16 @@ class CombatState:
         if not candidates:
             return
         card = self.combat_card_selection_rng.choice(candidates)
-        # C# Bookmark.cs:30 EnergyCost.AddUntilPlayed(-1): the -1 is a local
-        # cost modifier that expires when the card is played, restoring its
-        # printed cost. Multiple triggers stack until then. Tracked with
-        # combat_vars markers (RocketPunch pattern) so end_of_turn_cleanup
-        # does not clear them.
+        # C# Bookmark.cs:30 EnergyCost.AddUntilPlayed(-1).
+        self.add_until_played_cost(card, -1)
+
+    def add_until_played_cost(self, card: CardInstance, amount: int) -> None:
+        """C# CardEnergyCost.AddUntilPlayed: a local cost modifier that expires
+        when the card is played (restore_until_played_cost), restoring its
+        printed cost. Multiple triggers stack until then. Tracked with
+        combat_vars markers so end_of_turn_cleanup does not clear them."""
         base_cost = card.combat_vars.setdefault("_until_played_base_cost", card.cost)
-        delta = card.combat_vars.get("_until_played_cost_delta", 0) - 1
+        delta = card.combat_vars.get("_until_played_cost_delta", 0) + amount
         card.combat_vars["_until_played_cost_delta"] = delta
         card.cost = max(0, base_cost + delta)
 

@@ -34,7 +34,7 @@ from sts2_env.cards.defect import (
     SUBROUTINE_POWER,
     SUBROUTINE_UPGRADED_COST,
     SUPERCRITICAL_UPGRADED_ENERGY,
-    SYNCHRONIZE_FOCUS_PER_ORB_TYPE,
+    SYNCHRONIZE_UPGRADED_FOCUS_PER_ORB_TYPE,
     SYNTHESIS_FREE_POWER,
     SYNTHESIS_UPGRADED_DAMAGE,
     TESLA_COIL_UPGRADED_DAMAGE,
@@ -125,7 +125,7 @@ BULK_UP_UPGRADED_POWER = 3
 CHAOS_UPGRADED_REPEAT = 2
 ADAPTIVE_STRIKE_UPGRADED_DAMAGE = 23
 ALL_FOR_ONE_UPGRADED_DAMAGE = 14
-BIASED_COGNITION_UPGRADED_FOCUS = 5
+BIASED_COGNITION_UPGRADED_FOCUS = 6  # v0.111.1 (Major Update #3 patch notes): 5 -> 6
 BIASED_COGNITION_POWER = 1
 FOCUSED_STRIKE_UPGRADED_DAMAGE = 11
 FOCUSED_STRIKE_UPGRADED_POWER = 2
@@ -153,8 +153,8 @@ HOTFIX_UPGRADED_FOCUS = 2
 LEAP_UPGRADED_BLOCK = 12
 LIGHTNING_ROD_UPGRADED_BLOCK = 7
 LIGHTNING_ROD_POWER = 2
-MOMENTUM_STRIKE_UPGRADED_DAMAGE = 13
-MOMENTUM_STRIKE_DAMAGE = 10
+MOMENTUM_STRIKE_UPGRADED_DAMAGE = 15  # v0.111.1 (Major Update #3 patch notes): 10(13) -> 11(15)
+MOMENTUM_STRIKE_DAMAGE = 11
 SWEEPING_BEAM_UPGRADED_DAMAGE = 9
 SWEEPING_BEAM_DRAW_COUNT = 1
 TURBO_UPGRADED_ENERGY = 3
@@ -881,7 +881,7 @@ def test_synchronize_factory_upgrade_removes_exhaust_and_keeps_focus_formula():
     assert card.exhausts is False
     assert combat.play_card(HAND_CARD_INDEX)
 
-    expected_focus = THREE_ORB_TYPES * SYNCHRONIZE_FOCUS_PER_ORB_TYPE
+    expected_focus = THREE_ORB_TYPES * SYNCHRONIZE_UPGRADED_FOCUS_PER_ORB_TYPE
     assert combat.player.get_power_amount(PowerId.SYNCHRONIZE) == expected_focus
     assert combat.player.get_power_amount(PowerId.FOCUS) == expected_focus
     assert card in combat.discard_pile
@@ -899,13 +899,15 @@ def test_supercritical_factory_upgrade_gains_six_energy_and_exhausts():
     assert card in combat.exhaust_pile
 
 
-def test_trash_to_treasure_factory_upgrade_adds_innate_and_keeps_power_amount():
+def test_trash_to_treasure_factory_upgrade_lowers_cost_and_keeps_power_amount():
     combat = _make_combat()
     card = make_trash_to_treasure(upgraded=True)
     combat.hand = [card]
     combat.energy = ONE_ENERGY
 
-    assert card.is_innate is True
+    # v0.111.1 (Major Update #3 patch notes): upgrade Innate -> cost -1
+    assert card.is_innate is False
+    assert card.cost == ZERO_COST
     assert combat.play_card(HAND_CARD_INDEX)
 
     assert combat.player.get_power_amount(PowerId.TRASH_TO_TREASURE) == TRASH_TO_TREASURE_POWER

@@ -320,16 +320,18 @@ class TestStatusCurseCardEffectsParity:
 
         assert combat.energy == 3
 
-    def test_fuel_gains_energy_before_drawing_void(self):
-        """Matches Fuel.cs: gain energy before Draw, so drawn Void removes one."""
+    def test_fuel_gains_energy_without_drawing(self):
+        """v0.111.1 (Major Update #3 patch notes): Fuel no longer draws cards."""
         combat = _make_combat()
+        void = make_void()
         combat.hand = [make_fuel()]
-        combat.draw_pile = [make_void()]
+        combat.draw_pile = [void]
         combat.energy = 0
 
         assert combat.play_card(0)
 
-        assert combat.energy == 0
+        assert combat.energy == 1
+        assert combat.draw_pile == [void]
 
     def test_brightest_flame_gains_energy_before_drawing_void(self):
         """Matches BrightestFlame.cs: gain energy before Draw, so drawn Void removes one."""

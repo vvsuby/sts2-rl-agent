@@ -535,7 +535,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {FocusPower: 4, BiasedCognitionPower: 1}
+- **Vars:** {FocusPower: 5, BiasedCognitionPower: 1}
 - **Effect:** (see decompiled BiasedCognition.cs)
 - **Upgrade:** FocusPower+1
 
@@ -2901,9 +2901,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** Exhaust
 - **Tags:** None
-- **Vars:** {Energy: 1, Cards: 1}
+- **Vars:** {Energy: 1}
 - **Effect:** (see decompiled Fuel.cs)
-- **Upgrade:** Cards+1
+- **Upgrade:** Energy+1
 
 ### Furnace
 - **ID:** FURNACE
@@ -3551,9 +3551,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 28, FocusPower: 3}
+- **Vars:** {Damage: 24, FocusPower: 3}
 - **Effect:** (see decompiled Hyperbeam.cs)
-- **Upgrade:** Damage+8
+- **Upgrade:** Damage+6
 
 ### IAmInvincible
 - **ID:** I_AM_INVINCIBLE
@@ -3586,7 +3586,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** defect
 - **Cost:** 1
 - **Type:** Skill
-- **Rarity:** Rare
+- **Rarity:** Uncommon
 - **Target:** AnyAlly
 - **Keywords:** Exhaust
 - **Tags:** None
@@ -4370,9 +4370,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** Strike
-- **Vars:** {Damage: 10}
+- **Vars:** {Damage: 11}
 - **Effect:** (see decompiled MomentumStrike.cs)
-- **Upgrade:** Damage+3
+- **Upgrade:** Damage+4
 
 ### MonarchsGaze
 - **ID:** MONARCHS_GAZE_CARD
@@ -4591,7 +4591,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 10, WeakPower: 2}
+- **Vars:** {Damage: 10, WeakPower: 1}
 - **Effect:** (see decompiled Null.cs)
 - **Upgrade:** Damage+3; Weak+1
 
@@ -5410,7 +5410,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Repeat: 2, Damage: 9}
+- **Vars:** {Repeat: 2, Damage: 10}
 - **Effect:** (see decompiled Refract.cs)
 - **Upgrade:** Damage+3
 
@@ -5902,7 +5902,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Attack
 - **Rarity:** Rare
 - **Target:** AllEnemies
-- **Keywords:** None
+- **Keywords:** Exhaust
 - **Tags:** None
 - **Vars:** {Damage: 7}
 - **Effect:** (see decompiled Shatter.cs)
@@ -6606,7 +6606,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 24, Energy: 3}
+- **Vars:** {Damage: 26, Energy: 3}
 - **Effect:** (see decompiled Sunder.cs)
 - **Upgrade:** Damage+8
 
@@ -6721,11 +6721,11 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** Self
-- **Keywords:** Exhaust
+- **Keywords:** None
 - **Tags:** None
-- **Vars:** {CalcBase: 0, CalculationExtra: 2, CalculatedFocus: dynamic}
+- **Vars:** {CalcBase: 0, CalculationExtra: 1, CalculatedFocus: dynamic}
 - **Effect:** (see decompiled Synchronize.cs)
-- **Upgrade:** Remove Exhaust
+- **Upgrade:** CalculationExtra+1
 
 ### Synthesis
 - **ID:** SYNTHESIS
@@ -6970,9 +6970,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {ThunderPower: 6}
+- **Vars:** {ThunderPower: 8}
 - **Effect:** (see decompiled Thunder.cs)
-- **Upgrade:** ThunderPower+2
+- **Upgrade:** ThunderPower+3
 
 ### Thunderclap
 - **ID:** THUNDERCLAP
@@ -7076,7 +7076,7 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** None
 - **Effect:** (see decompiled TrashToTreasure.cs)
-- **Upgrade:** Add Innate
+- **Upgrade:** Cost-1
 
 ### Tremble
 - **ID:** TREMBLE

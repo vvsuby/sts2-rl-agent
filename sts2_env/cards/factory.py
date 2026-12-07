@@ -93,6 +93,9 @@ _V0_111_1_STATIC_METADATA_OVERRIDES: dict[CardId, dict[str, object]] = {
     CardId.TRANSFIGURE: {"can_be_generated_in_combat": False},
     CardId.TIMES_UP: {"keywords": frozenset()},
     CardId.LEGION_OF_BONE: {"keywords": frozenset()},
+    CardId.SHATTER: {"keywords": frozenset({"exhaust"})},
+    CardId.SYNCHRONIZE: {"keywords": frozenset()},
+    CardId.IGNITION: {"rarity": CardRarity.UNCOMMON},
 }
 
 _REGISTERED_POOL_EXCLUDED_CARD_IDS = frozenset({

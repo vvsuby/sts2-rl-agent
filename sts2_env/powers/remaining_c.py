@@ -1294,6 +1294,45 @@ class SynchronizePower(PowerInstance):
 
 
 # ---------------------------------------------------------------------------
+# HyperbeamFocusDownPower
+# ---------------------------------------------------------------------------
+class HyperbeamFocusDownPower(PowerInstance):
+    """Temporary Focus Down from Hyperbeam (game v0.111.1, Major Update #3
+    patch notes: "Lose 3 Focus this turn"; Codex changelog 1.4.0 adds power
+    HYPERBEAM_FOCUS_DOWN, Debuff, Counter).
+
+    The negative TemporaryFocusPower (IsPositive=false), as CrushUnderPower is
+    for Strength: applies -Amount Focus, restores it at the end of the owner's
+    turn.
+    """
+
+    power_type = PowerType.DEBUFF
+    stack_type = PowerStackType.COUNTER
+    is_temporary = True
+
+    def __init__(self, amount: int):
+        super().__init__(PowerId.HYPERBEAM_FOCUS_DOWN, amount)
+
+    def after_power_amount_changed(
+        self,
+        owner: Creature,
+        target: Creature,
+        power_id: PowerId,
+        amount: int,
+        applier: Creature | None,
+        source: object | None,
+        combat: CombatState,
+    ) -> None:
+        if owner is target and power_id == self.power_id and amount != 0 and not self.consume_ignore_next_instance():
+            owner.apply_power(PowerId.FOCUS, -amount, applier=applier, source=source)
+
+    def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
+        if side == owner.side:
+            owner.apply_power(PowerId.FOCUS, self.amount)
+            self.amount = 0
+
+
+# ---------------------------------------------------------------------------
 # TagTeamPower
 # ---------------------------------------------------------------------------
 class TagTeamPower(PowerInstance):
@@ -2165,6 +2204,7 @@ _ALL_POWERS: dict[PowerId, type[PowerInstance]] = {
     PowerId.SWIPE: SwipePower,
     PowerId.SWORD_SAGE: SwordSagePower,
     PowerId.SYNCHRONIZE: SynchronizePower,
+    PowerId.HYPERBEAM_FOCUS_DOWN: HyperbeamFocusDownPower,
     PowerId.TAG_TEAM: TagTeamPower,
     PowerId.TANGLED: TangledPower,
     PowerId.TANK: TankPower,
