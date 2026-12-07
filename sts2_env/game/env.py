@@ -1,0 +1,558 @@
+"""STS2GameEnv: the STS2RunEnv interface on top of the real game (sts2-cli).
+
+Same observation Dict (built by ``_build_observation_space`` from the same
+include_* flags), same ``Discrete(TOTAL_ACTIONS)`` action space laid out by
+``_LAYOUT``, same ``action_masks()`` and info keys, so the training scripts
+only swap the class.  One step is one agent decision; engine-internal
+decisions ("unknown") are resolved inside step().
+
+Engine failures (process death, response timeout, ``combat_turn_timeout``,
+an action rejected twice) end the episode as truncated with reward 0 and
+``info["engine_error"]``; the next reset() starts a fresh process.
+Differences from the simulator are listed in docs/GAME_BACKEND.md.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections import Counter
+from typing import Any
+
+import gymnasium
+import numpy as np
+from gymnasium import spaces
+
+from sts2_env.core.constants import (
+    ACTION_END_TURN,
+    MAX_ENEMIES,
+    MAX_HAND_SIZE,
+    MAX_POTION_SLOTS,
+    POTION_ACTION_START,
+    POTION_TARGET_OPTIONS,
+)
+from sts2_env.core.enums import PotionUsageType
+from sts2_env.core.rng import INT_MAX_EXCLUSIVE
+from sts2_env.game.client import GameClient, GameEngineError
+from sts2_env.game.observation import UNMAPPED, encode_state, potion_id
+from sts2_env.gym_env import run_env as R
+from sts2_env.potions.base import get_potion_model
+from sts2_env.run.run_manager import RunManager
+
+logger = logging.getLogger(__name__)
+L = R._LAYOUT
+
+PHASE_OF_DECISION = {
+    "map_select": RunManager.PHASE_MAP_CHOICE,
+    "combat_play": RunManager.PHASE_COMBAT,
+    "card_reward": RunManager.PHASE_CARD_REWARD,
+    "bundle_select": RunManager.PHASE_CARD_REWARD,
+    "shop": RunManager.PHASE_SHOP,
+    "rest_site": RunManager.PHASE_REST_SITE,
+    "event_choice": RunManager.PHASE_EVENT,
+}
+AGENT_DECISIONS = set(PHASE_OF_DECISION) | {"card_select", "game_over"}
+_COMBAT_ROOMS = {"Monster", "Elite", "Boss"}
+# Unmasked when a decision has no mapped action; step() then sends fallback_command().
+_DEFAULT_SLOT = {
+    "map_select": L.map_start,
+    "card_reward": L.card_reward_start,
+    "bundle_select": L.card_reward_start,
+    "shop": L.shop_start,
+    "rest_site": L.rest_start,
+    "event_choice": L.event_start,
+}
+# (list key, slots) per decision, to count offers that do not fit the layout.
+_CAPACITY = {
+    "map_select": ("choices", L.map_size),
+    "card_reward": ("cards", L.card_reward_size - 1 + L.card_reward_extra_size),
+    "bundle_select": ("bundles", L.card_reward_size - 1),
+    "event_choice": ("options", L.event_size),
+    "rest_site": ("options", L.rest_size),
+    "card_select": ("cards", L.combat_size - 1),
+}
+
+
+def _cmd(action: str, **args: Any) -> dict:
+    cmd: dict[str, Any] = {"cmd": "action", "action": action}
+    if args:
+        cmd["args"] = args
+    return cmd
+
+
+def _cmd_key(cmd: dict) -> str:
+    return json.dumps(cmd, sort_keys=True)
+
+
+def _potion_usable(name: str | None) -> bool:
+    pid = potion_id(name)
+    model = get_potion_model(pid) if pid else None
+    return model is None or model.usage_type != PotionUsageType.AUTOMATIC
+
+
+def legal_actions(
+    state: dict,
+    selected: frozenset | set = frozenset(),
+    skip: frozenset | set = frozenset(),
+) -> dict[int, dict]:
+    """Map every legal action index to what it sends.
+
+    Values are engine commands, or ``{"toggle": i}`` for a local multi-select
+    toggle.  *selected* holds the toggled card_select indices; *skip* holds
+    shop purchases (by :func:`_cmd_key`) that already proved to be no-ops.
+    """
+    d = state.get("decision")
+    out: dict[int, dict] = {}
+    if d == "combat_play":
+        c0 = L.combat_start
+        out[c0 + ACTION_END_TURN] = _cmd("end_turn")
+        n_enemies = min(len(state.get("enemies") or []), MAX_ENEMIES)
+        for i, card in enumerate((state.get("hand") or [])[:MAX_HAND_SIZE]):
+            if not card.get("can_play"):
+                continue
+            idx = card.get("index", i)
+            if card.get("target_type") == "AnyEnemy":
+                for j in range(n_enemies):
+                    out[c0 + 1 + MAX_HAND_SIZE + i * MAX_ENEMIES + j] = _cmd("play_card", card_index=idx, target_index=j)
+            else:
+                out[c0 + 1 + i] = _cmd("play_card", card_index=idx)
+        for pot in (state.get("player") or {}).get("potions") or []:
+            slot = pot.get("index", -1)
+            if not 0 <= slot < MAX_POTION_SLOTS or not _potion_usable(pot.get("name")):
+                continue
+            base = c0 + POTION_ACTION_START + slot * POTION_TARGET_OPTIONS
+            if pot.get("target_type") == "AnyEnemy":
+                for j in range(n_enemies):
+                    out[base + 1 + j] = _cmd("use_potion", potion_index=slot, target_index=j)
+            else:
+                out[base] = _cmd("use_potion", potion_index=slot)
+    elif d == "map_select":
+        for k, c in enumerate((state.get("choices") or [])[:L.map_size]):
+            out[L.map_start + k] = _cmd("select_map_node", col=c["col"], row=c["row"])
+    elif d == "card_reward":
+        n = len(state.get("cards") or [])
+        for k in range(min(n, 3)):
+            out[L.card_reward_start + k] = _cmd("select_card_reward", card_index=k)
+        for k in range(3, min(n, 3 + L.card_reward_extra_size)):
+            out[L.card_reward_extra_start + k - 3] = _cmd("select_card_reward", card_index=k)
+        if state.get("can_skip", True):
+            out[L.card_reward_start + 3] = _cmd("skip_card_reward")
+    elif d == "bundle_select":
+        for k in range(min(len(state.get("bundles") or []), 3)):
+            out[L.card_reward_start + k] = _cmd("select_bundle", bundle_index=k)
+    elif d == "card_select":
+        n = min(len(state.get("cards") or []), L.combat_size - 1)
+        lo = min(int(state.get("min_select") or 0), n)
+        hi = int(state.get("max_select") or 1)
+        if hi <= 1:
+            for k in range(n):
+                out[L.combat_start + 1 + k] = _cmd("select_cards", indices=str(k))
+            if lo <= 0:
+                out[L.combat_start] = _cmd("skip_select")
+        else:
+            for k in range(n):
+                if k in selected or len(selected) < hi:
+                    out[L.combat_start + 1 + k] = {"toggle": k}
+            if len(selected) >= lo:
+                out[L.combat_start] = (
+                    _cmd("select_cards", indices=",".join(map(str, sorted(selected))))
+                    if selected else _cmd("skip_select")
+                )
+    elif d in ("event_choice", "rest_site"):
+        opts = [
+            o for o in state.get("options") or []
+            if not o.get("is_locked") and o.get("is_enabled", True)
+        ]
+        start, size = (L.event_start, L.event_size) if d == "event_choice" else (L.rest_start, L.rest_size)
+        for k, o in enumerate(opts[:size]):
+            out[start + k] = _cmd("choose_option", option_index=o["index"])
+    elif d == "shop":
+        out[L.shop_start] = _cmd("leave_room")
+        gold = (state.get("player") or {}).get("gold") or 0
+        buys = [
+            _cmd(action, **{arg: item["index"]})
+            for kind, action, arg in (
+                ("cards", "buy_card", "card_index"),
+                ("relics", "buy_relic", "relic_index"),
+                ("potions", "buy_potion", "potion_index"),
+            )
+            for item in state.get(kind) or []
+            if item.get("is_stocked", True) and (item.get("cost") or 0) <= gold
+        ]
+        removal = state.get("card_removal_cost")
+        if removal is not None and removal <= gold:
+            buys.append(_cmd("remove_card"))
+        buys = [b for b in buys if _cmd_key(b) not in skip]
+        for k, b in enumerate(buys[:L.shop_size - 1]):
+            out[L.shop_start + 1 + k] = b
+    return out
+
+
+def fallback_command(state: dict) -> dict:
+    """The safe default sent when the agent's action maps to nothing or is rejected."""
+    d = state.get("decision")
+    if d == "card_select":
+        n = min(max(int(state.get("min_select") or 0), 1), len(state.get("cards") or []))
+        return _cmd("select_cards", indices=",".join(map(str, range(n)))) if n else _cmd("skip_select")
+    legal = {k: v for k, v in legal_actions(state).items() if "toggle" not in v}
+    if legal:
+        return legal[min(legal)]
+    return _cmd("leave_room") if d in ("event_choice", "rest_site", "shop") else _cmd("proceed")
+
+
+class STS2GameEnv(gymnasium.Env):
+    """Full STS2 run on the real game engine, with STS2RunEnv's spaces.
+
+    Takes STS2RunEnv's constructor arguments plus ``cli_dir`` (default
+    ``$STS2_CLI_DIR``) and ``response_timeout`` (seconds per engine reply).
+    ``boss_practice_mode`` and ``enable_neow=False`` are simulator-only.
+    """
+
+    metadata = {"render_modes": []}
+
+    def __init__(
+        self,
+        character_id: str = "Ironclad",
+        ascension_level: int = 0,
+        max_steps: int = R.DEFAULT_MAX_STEPS,
+        max_combat_turns: int = R.DEFAULT_MAX_COMBAT_TURNS,
+        max_acts: int = 3,
+        reward_shaping: bool = False,
+        terminate_after_first_combat: bool = False,
+        boss_practice_mode: bool = False,
+        include_deck_features: bool = False,
+        enable_neow: bool = True,
+        include_map_options: bool = False,
+        include_deck_upgrade_counts: bool = False,
+        include_enemy_rich_features: bool = False,
+        include_pile_contents: bool = False,
+        include_map_lookahead: bool = False,
+        include_future_intents: bool = False,
+        heuristic_shaping: bool = False,
+        end_on_act_clear: bool = False,
+        render_mode: str | None = None,
+        cli_dir: str | None = None,
+        response_timeout: float = 30.0,
+    ):
+        super().__init__()
+        if boss_practice_mode:
+            raise ValueError("boss_practice_mode is simulator-only: the game backend cannot spawn a boss directly")
+        if not enable_neow:
+            raise ValueError("enable_neow=False is simulator-only: the game always starts with Neow")
+        self.observation_space = R._build_observation_space(
+            include_deck_features=include_deck_features,
+            include_map_options=include_map_options,
+            include_deck_upgrade_counts=include_deck_upgrade_counts,
+            include_enemy_rich_features=include_enemy_rich_features,
+            include_pile_contents=include_pile_contents,
+            include_map_lookahead=include_map_lookahead,
+            include_future_intents=include_future_intents,
+        )
+        self.action_space = spaces.Discrete(R.TOTAL_ACTIONS)
+        self.include_map_lookahead = include_map_lookahead
+        self.character_id = character_id
+        self.ascension_level = ascension_level
+        self.max_steps = max_steps
+        self.max_combat_turns = max_combat_turns
+        self.max_acts = max_acts
+        self.reward_shaping = reward_shaping
+        self.heuristic_shaping = heuristic_shaping
+        self.terminate_after_first_combat = terminate_after_first_combat
+        self.end_on_act_clear = end_on_act_clear
+        self.render_mode = render_mode
+        self._client = GameClient(cli_dir, timeout=response_timeout)
+        self._state: dict | None = None
+        self._episode_ended = False
+
+    # ------------------------------------------------------------------ API
+
+    def reset(self, *, seed: int | None = None, options: dict | None = None):
+        super().reset(seed=seed)
+        self._run_seed = str(int(self.np_random.integers(0, INT_MAX_EXCLUSIVE)))
+        start = {"cmd": "start_run", "character": self.character_id,
+                 "seed": self._run_seed, "ascension": self.ascension_level}
+        self._stats: Counter = Counter()
+        error = None
+        for _ in range(2):  # one retry with a fresh process
+            try:
+                self._client.start()
+                state = self._auto_resolve(self._client.request(start))
+                break
+            except GameEngineError as exc:
+                error = exc
+                self._client.close()
+        else:
+            raise GameEngineError(f"could not start a {self.character_id} run: {error}")
+
+        self._step_count = 0
+        self._episode_ended = self._is_over = self._won = self._timed_out = False
+        self._engine_error: str | None = None
+        self._fallback: str | None = None
+        self._act, self._act_floor, self._floor_offset = 1, 0, 0
+        self._phase = RunManager.PHASE_MAP_CHOICE
+        self._in_combat = False
+        self._dead_shop: set[str] = set()
+        self._prev_enemy_hp = 0
+        self._set_state(state)
+        p = state.get("player") or {}
+        self._prev_total_floor = self.total_floor
+        self._prev_act_index = self._act - 1
+        self._prev_hp_ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
+        self._prev_enemy_hp = self._enemy_hp()
+        self._prev_alive = len(state.get("enemies") or [])
+        self._prev_player_hp = p.get("hp") or 0
+        self._prev_curses = self._curses()
+        self._prev_phase_was_rest = self._phase == RunManager.PHASE_REST_SITE
+        self._prev_floor = self.total_floor
+        return self._encode(), self._build_info()
+
+    def step(self, action: int):
+        if self._episode_ended:
+            raise gymnasium.error.ClosedEnvironmentError(
+                "STS2GameEnv episode has ended (terminated or truncated); call reset() before stepping again."
+            )
+        assert self._state is not None, "Must call reset() before step()"
+        self._step_count += 1
+        self._fallback = None
+        was_in_combat = self._in_combat
+
+        cmd = self._legal().get(int(action))
+        if cmd is None:
+            self._note_fallback(f"action {int(action)} not mapped for {self._state.get('decision')}")
+            cmd = fallback_command(self._state)
+        try:
+            if "toggle" in cmd:
+                self._selected ^= {cmd["toggle"]}
+            else:
+                self._send(cmd)
+        except GameEngineError as exc:
+            self._engine_error = str(exc)
+            logger.warning("STS2GameEnv: engine failure, truncating episode: %s", exc)
+            self._client.close()
+
+        s = self._state
+        d = s.get("decision")
+        combat_won = was_in_combat and not self._in_combat and not (d == "game_over" and not s.get("victory"))
+        won = lost = False
+        if self._engine_error is None:
+            if d == "game_over":
+                won = bool(s.get("victory"))
+                lost = not won
+            elif self._act > self.max_acts:
+                won = True
+            elif combat_won and (
+                self.terminate_after_first_combat
+                or (self.end_on_act_clear and self.max_acts == 1
+                    and (s.get("context") or {}).get("room_type") == "Boss")
+            ):
+                won = True
+            elif d == "combat_play" and (s.get("round") or 0) > self.max_combat_turns:
+                lost = True
+        terminated = won or lost
+        truncated = not terminated and (self._engine_error is not None or self._step_count >= self.max_steps)
+        self._timed_out = truncated and self._engine_error is None
+
+        if terminated:
+            reward = R.REWARD_WIN if won else R.REWARD_DEATH
+        elif self._timed_out:
+            reward = R.REWARD_TIMEOUT
+        else:
+            reward = 0.0
+        if self.reward_shaping:
+            reward += self._shaping_bonus(terminated, combat_won)
+        if self.heuristic_shaping:
+            reward += self._heuristic_bonus()
+
+        obs = self._encode()
+        if terminated or truncated:
+            self._episode_ended = True
+            self._is_over, self._won = terminated, won
+            self._client.close()
+        return obs, float(reward), terminated, truncated, self._build_info()
+
+    def action_masks(self) -> np.ndarray:
+        mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)
+        if self._state is None or self._episode_ended:
+            mask[0] = 1
+            return mask
+        for k in self._legal():
+            mask[k] = 1
+        if not mask.any():
+            mask[_DEFAULT_SLOT.get(self._state.get("decision"), 0)] = 1
+        return mask
+
+    def close(self) -> None:
+        self._client.close()
+
+    @property
+    def total_floor(self) -> int:
+        """Floors summed over acts (the JSON reports the floor within the act)."""
+        return self._floor_offset + self._act_floor
+
+    # ------------------------------------------------------------ engine I/O
+
+    def _legal(self) -> dict[int, dict]:
+        if self._state is None or self._episode_ended:
+            return {}
+        return legal_actions(self._state, self._selected, self._dead_shop)
+
+    def _note_fallback(self, reason: str) -> None:
+        self._fallback = reason
+        self._stats["fallback"] += 1
+        logger.debug("STS2GameEnv fallback: %s", reason)
+
+    def _send(self, cmd: dict) -> None:
+        before = self._state
+        resp = self._client.request(cmd)
+        if resp.get("type") == "error":
+            if resp.get("error_code") == "combat_turn_timeout":
+                raise GameEngineError(f"combat_turn_timeout: {resp.get('message')}")
+            self._note_fallback(f"engine rejected {cmd.get('action')}: {resp.get('message')}")
+            resp = self._client.request(fallback_command(before))
+            if resp.get("type") == "error":
+                raise GameEngineError(f"fallback rejected too: {resp.get('message')}")
+        elif (
+            cmd.get("action", "").startswith("buy_")
+            and resp.get("decision") == "shop"
+            and (resp.get("player") or {}).get("gold") == (before.get("player") or {}).get("gold")
+        ):
+            self._dead_shop.add(_cmd_key(cmd))  # purchase was a no-op (e.g. potion slots full)
+        self._set_state(self._auto_resolve(resp))
+
+    def _auto_resolve(self, resp: dict) -> dict:
+        """Step through decisions the agent has no say in (e.g. "unknown")."""
+        for _ in range(20):
+            if resp.get("type") == "error":
+                raise GameEngineError(f"{resp.get('error_code') or 'error'}: {resp.get('message')}")
+            d = resp.get("decision")
+            if d in AGENT_DECISIONS:
+                return resp
+            self._stats[f"auto_proceed:{d}"] += 1
+            resp = self._client.request(_cmd("proceed"))
+        raise GameEngineError(f"engine stayed on decision {resp.get('decision')!r}")
+
+    def _set_state(self, s: dict) -> None:
+        ctx = s.get("context") or {}
+        act = ctx.get("act") or self._act
+        if act != self._act:
+            self._floor_offset += self._act_floor
+            self._act = act
+        self._act_floor = ctx.get("floor") or 0
+        d = s.get("decision")
+        if d == "card_select":
+            # Keeps the phase it interrupts; a selection at combat start
+            # (previous decision was the map) belongs to the combat.
+            if ctx.get("room_type") in _COMBAT_ROOMS and self._phase == RunManager.PHASE_MAP_CHOICE:
+                self._phase = RunManager.PHASE_COMBAT
+        else:
+            self._phase = PHASE_OF_DECISION.get(d, self._phase)
+        self._in_combat = self._phase == RunManager.PHASE_COMBAT and d in ("combat_play", "card_select")
+        self._selected: set[int] = set()
+        if d != "shop":
+            self._dead_shop = set()
+        if d in _CAPACITY:
+            key, size = _CAPACITY[d]
+            if len(s.get(key) or []) > size:
+                self._stats[f"over_capacity:{d}"] += 1
+        self._state = s
+
+    def _encode(self) -> dict[str, np.ndarray]:
+        game_map = None
+        if self.include_map_lookahead and self._state.get("decision") == "map_select" and self._client.alive:
+            try:
+                reply = self._client.request({"cmd": "get_map"})
+                game_map = reply if reply.get("type") == "map" else None
+            except GameEngineError:
+                game_map = None  # the next step reports the dead engine
+        return encode_state(
+            self._state, self.observation_space, phase=self._phase,
+            total_floor=self.total_floor, ascension=self.ascension_level, game_map=game_map,
+        )
+
+    def _build_info(self) -> dict[str, Any]:
+        s = self._state or {}
+        p = s.get("player") or {}
+        info: dict[str, Any] = {
+            "action_mask": self.action_masks(),
+            "phase": self._phase,
+            "act": self._act - 1,
+            "floor": self.total_floor,
+            "hp": p.get("hp", 0),
+            "max_hp": p.get("max_hp", 0),
+            "gold": p.get("gold", 0),
+            "deck_size": p.get("deck_size", 0),
+            "relics": len(p.get("relics") or []),
+            "step": self._step_count,
+            "is_over": self._is_over,
+            "player_won": self._won,
+            "truncated_by_max_steps": self._timed_out,
+            "decision": s.get("decision"),
+            "fallback": self._fallback,
+            "engine_error": self._engine_error,
+            "seed": self._run_seed,
+        }
+        if self._episode_ended:
+            info["backend_stats"] = dict(self._stats)
+            info["unmapped_names"] = {f"{kind}:{name}": n for (kind, name), n in UNMAPPED.items()}
+        return info
+
+    # ---------------------------------------------------------------- reward
+
+    def _enemy_hp(self) -> int:
+        s = self._state
+        if s.get("decision") == "combat_play":
+            return sum(e.get("hp") or 0 for e in s.get("enemies") or [])
+        if self._in_combat or (s.get("decision") == "game_over" and not s.get("victory")):
+            return self._prev_enemy_hp  # this JSON carries no enemy list
+        return 0
+
+    def _curses(self) -> int:
+        return sum(1 for c in (self._state.get("player") or {}).get("deck") or [] if c.get("type") == "Curse")
+
+    def _shaping_bonus(self, terminated: bool, combat_won: bool) -> float:
+        """STS2RunEnv._compute_shaping_bonus, computed from the JSON."""
+        bonus = 0.0
+        floor, act_index = self.total_floor, self._act - 1
+        if floor > self._prev_total_floor:
+            bonus += R.SHAPING_FLOOR_BONUS * (floor - self._prev_total_floor)
+        if not terminated and act_index > self._prev_act_index:
+            bonus += R.SHAPING_ACT_CLEAR_BONUS * (act_index - self._prev_act_index)
+        if combat_won:
+            bonus += R.SHAPING_COMBAT_WIN_BONUS
+        if R.SHAPING_HP_DELTA_WEIGHT != 0.0:
+            p = self._state.get("player") or {}
+            ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
+            bonus += R.SHAPING_HP_DELTA_WEIGHT * (ratio - self._prev_hp_ratio)
+            self._prev_hp_ratio = ratio
+        if R.SHAPING_ENEMY_DAMAGE_WEIGHT != 0.0:
+            cur = self._enemy_hp()
+            if self._prev_enemy_hp > cur:
+                bonus += R.SHAPING_ENEMY_DAMAGE_WEIGHT * (self._prev_enemy_hp - cur)
+            self._prev_enemy_hp = cur
+        self._prev_total_floor, self._prev_act_index = floor, act_index
+        return bonus
+
+    def _heuristic_bonus(self) -> float:
+        """STS2RunEnv._compute_heuristic_bonus, computed from the JSON."""
+        s = self._state
+        p = s.get("player") or {}
+        bonus = 0.0
+        if s.get("decision") == "combat_play":
+            alive, hp = len(s.get("enemies") or []), p.get("hp") or 0
+            kills, hp_loss = self._prev_alive - alive, self._prev_player_hp - hp
+            if kills > 0:
+                full = hp_loss < (p.get("max_hp") or 1) * R.HEURISTIC_HP_LOSS_FRAC
+                bonus += (R.SHAPING_HEURISTIC_KILL_BONUS if full else R.SHAPING_HEURISTIC_RISKY_KILL_BONUS) * kills
+            self._prev_alive, self._prev_player_hp = alive, hp
+        elif not self._in_combat:
+            self._prev_alive, self._prev_player_hp = 0, p.get("hp") or 0
+        is_rest = self._phase == RunManager.PHASE_REST_SITE
+        if self._prev_phase_was_rest and not is_rest and self._prev_floor >= 15:
+            bonus += R.SHAPING_HEURISTIC_PREBOSS_REST
+        self._prev_phase_was_rest = is_rest
+        curses = self._curses()
+        if curses > self._prev_curses:
+            bonus -= R.SHAPING_HEURISTIC_CURSE_PICK_PENALTY * (curses - self._prev_curses)
+        self._prev_curses = curses
+        self._prev_floor = self.total_floor
+        return bonus

@@ -1,0 +1,1440 @@
+{
+ "card_reward": {
+  "can_skip": true,
+  "cards": [
+   {
+    "cost": 1,
+    "id": "CARD.VICIOUS",
+    "index": 0,
+    "keywords": null,
+    "stats": {
+     "cards": 1
+    },
+    "type": "Power"
+   },
+   {
+    "cost": 1,
+    "id": "CARD.IRON_WAVE",
+    "index": 1,
+    "keywords": null,
+    "stats": {
+     "block": 5,
+     "damage": 5
+    },
+    "type": "Attack"
+   },
+   {
+    "cost": 0,
+    "id": "CARD.ANGER",
+    "index": 2,
+    "keywords": null,
+    "stats": {
+     "damage": 6
+    },
+    "type": "Attack"
+   }
+  ],
+  "context": {
+   "act": 1,
+   "floor": 2,
+   "room_type": "Monster"
+  },
+  "decision": "card_reward",
+  "gold_earned": 12,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 10,
+   "gold": 111,
+   "hp": 76,
+   "max_hp": 80,
+   "potions": [],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Fishing Rod"
+    }
+   ]
+  },
+  "type": "decision"
+ },
+ "card_select": {
+  "cards": [
+   {
+    "cost": 1,
+    "id": "CARD.BREAKTHROUGH",
+    "index": 0,
+    "keywords": null,
+    "stats": {
+     "damage": 9,
+     "hploss": 1
+    },
+    "type": "Attack",
+    "upgraded": false
+   },
+   {
+    "cost": 1,
+    "id": "CARD.BODY_SLAM",
+    "index": 1,
+    "keywords": null,
+    "stats": {
+     "calculateddamage": 0,
+     "calculationbase": 0,
+     "extradamage": 1
+    },
+    "type": "Attack",
+    "upgraded": false
+   },
+   {
+    "cost": 1,
+    "id": "CARD.PILLAGE",
+    "index": 2,
+    "keywords": null,
+    "stats": {
+     "damage": 6
+    },
+    "type": "Attack",
+    "upgraded": false
+   },
+   {
+    "cost": 1,
+    "id": "CARD.SETUP_STRIKE",
+    "index": 3,
+    "keywords": null,
+    "stats": {
+     "damage": 7,
+     "strengthpower": 3
+    },
+    "type": "Attack",
+    "upgraded": false
+   },
+   {
+    "cost": 1,
+    "id": "CARD.TAUNT",
+    "index": 4,
+    "keywords": null,
+    "stats": {
+     "block": 6,
+     "vulnerablepower": 1
+    },
+    "type": "Skill",
+    "upgraded": false
+   }
+  ],
+  "context": {
+   "act": 1,
+   "floor": 4,
+   "room_type": "Event"
+  },
+  "decision": "card_select",
+  "max_select": 1,
+  "min_select": 1,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 12,
+   "gold": 126,
+   "hp": 61,
+   "max_hp": 80,
+   "potions": [
+    {
+     "index": 0,
+     "name": "Ashwater",
+     "target_type": "AnyPlayer"
+    },
+    {
+     "index": 1,
+     "name": "Colorless Potion",
+     "target_type": "AnyPlayer"
+    }
+   ],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Small Capsule"
+    },
+    {
+     "name": "Pendulum"
+    }
+   ]
+  },
+  "type": "decision"
+ },
+ "combat_enemy_powers": {
+  "context": {
+   "act": 1,
+   "floor": 3,
+   "room_type": "Monster"
+  },
+  "decision": "combat_play",
+  "discard_pile_count": 1,
+  "draw_pile_count": 4,
+  "enemies": [
+   {
+    "block": 0,
+    "hp": 19,
+    "index": 0,
+    "intends_attack": false,
+    "intents": [
+     {
+      "type": "Buff"
+     }
+    ],
+    "max_hp": 46,
+    "name": "Nibbit",
+    "powers": [
+     {
+      "amount": 2,
+      "name": "Vulnerable"
+     }
+    ]
+   }
+  ],
+  "energy": 1,
+  "hand": [
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 0,
+    "stats": {
+     "damage": 6
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.DEFEND_IRONCLAD",
+    "index": 1,
+    "stats": {
+     "block": 5
+    },
+    "target_type": "Self",
+    "type": "Skill"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.DEFEND_IRONCLAD",
+    "index": 2,
+    "stats": {
+     "block": 5
+    },
+    "target_type": "Self",
+    "type": "Skill"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 3,
+    "stats": {
+     "damage": 6
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 4,
+    "stats": {
+     "damage": 6
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   }
+  ],
+  "max_energy": 3,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 11,
+   "gold": 111,
+   "hp": 63,
+   "max_hp": 80,
+   "potions": [],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Fishing Rod"
+    }
+   ]
+  },
+  "player_powers": [
+   {
+    "amount": 1,
+    "name": "Vicious"
+   }
+  ],
+  "round": 3,
+  "type": "decision"
+ },
+ "combat_multi": {
+  "context": {
+   "act": 1,
+   "floor": 7,
+   "room_type": "Monster"
+  },
+  "decision": "combat_play",
+  "discard_pile_count": 6,
+  "draw_pile_count": 4,
+  "enemies": [
+   {
+    "block": 0,
+    "hp": 6,
+    "index": 0,
+    "intends_attack": false,
+    "intents": [
+     {
+      "type": "StatusCard"
+     }
+    ],
+    "max_hp": 6,
+    "name": "Eye with Teeth",
+    "powers": [
+     {
+      "amount": 1,
+      "name": "Illusion"
+     },
+     {
+      "amount": 1,
+      "name": "Minion"
+     }
+    ]
+   },
+   {
+    "block": 0,
+    "hp": 60,
+    "index": 1,
+    "intends_attack": true,
+    "intents": [
+     {
+      "damage": 8,
+      "type": "Attack"
+     },
+     {
+      "type": "Buff"
+     }
+    ],
+    "max_hp": 74,
+    "name": "Fogmog",
+    "powers": [
+     {
+      "amount": 1,
+      "name": "Vulnerable"
+     }
+    ]
+   }
+  ],
+  "energy": 3,
+  "hand": [
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.BREAKTHROUGH",
+    "index": 0,
+    "stats": {
+     "damage": 9,
+     "hploss": 1
+    },
+    "target_type": "AllEnemies",
+    "type": "Attack"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.DEFEND_IRONCLAD",
+    "index": 1,
+    "stats": {
+     "block": 5
+    },
+    "target_type": "Self",
+    "type": "Skill"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 2,
+    "stats": {
+     "damage": 6
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 3,
+    "stats": {
+     "damage": 6
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 4,
+    "stats": {
+     "damage": 6
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   }
+  ],
+  "max_energy": 3,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 15,
+   "gold": 149,
+   "hp": 37,
+   "max_hp": 80,
+   "potions": [
+    {
+     "index": 0,
+     "name": "Ashwater",
+     "target_type": "AnyPlayer"
+    },
+    {
+     "index": 1,
+     "name": "Colorless Potion",
+     "target_type": "AnyPlayer"
+    }
+   ],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Small Capsule"
+    },
+    {
+     "name": "Pendulum"
+    }
+   ]
+  },
+  "player_powers": null,
+  "round": 2,
+  "type": "decision"
+ },
+ "combat_multi_hit": {
+  "context": {
+   "act": 1,
+   "floor": 5,
+   "room_type": "Monster"
+  },
+  "decision": "combat_play",
+  "discard_pile_count": 0,
+  "draw_pile_count": 8,
+  "enemies": [
+   {
+    "block": 0,
+    "hp": 72,
+    "index": 0,
+    "intends_attack": true,
+    "intents": [
+     {
+      "damage": 4,
+      "hits": 2,
+      "total_damage": 8,
+      "type": "Attack"
+     }
+    ],
+    "max_hp": 72,
+    "name": "Mawler",
+    "powers": null
+   }
+  ],
+  "energy": 3,
+  "hand": [
+   {
+    "can_play": true,
+    "cost": 2,
+    "id": "CARD.BASH",
+    "index": 0,
+    "stats": {
+     "damage": 8,
+     "vulnerablepower": 2
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.JUGGLING",
+    "index": 1,
+    "stats": null,
+    "target_type": "Self",
+    "type": "Power"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.VICIOUS",
+    "index": 2,
+    "stats": {
+     "cards": 1
+    },
+    "target_type": "Self",
+    "type": "Power"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.DEFEND_IRONCLAD",
+    "index": 3,
+    "stats": {
+     "block": 5
+    },
+    "target_type": "Self",
+    "type": "Skill"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 4,
+    "stats": {
+     "damage": 6
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   }
+  ],
+  "max_energy": 3,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 13,
+   "gold": 141,
+   "hp": 41,
+   "max_hp": 80,
+   "potions": [
+    {
+     "index": 0,
+     "name": "Entropic Brew",
+     "target_type": "AnyPlayer"
+    }
+   ],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Fishing Rod"
+    }
+   ]
+  },
+  "player_powers": null,
+  "round": 1,
+  "type": "decision"
+ },
+ "combat_player_powers": {
+  "context": {
+   "act": 1,
+   "floor": 2,
+   "room_type": "Monster"
+  },
+  "decision": "combat_play",
+  "discard_pile_count": 5,
+  "draw_pile_count": 0,
+  "enemies": [
+   {
+    "block": 0,
+    "hp": 21,
+    "index": 0,
+    "intends_attack": true,
+    "intents": [
+     {
+      "damage": 7,
+      "type": "Attack"
+     }
+    ],
+    "max_hp": 39,
+    "name": "Shrinker Beetle",
+    "powers": null
+   }
+  ],
+  "energy": 3,
+  "hand": [
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.DEFEND_IRONCLAD",
+    "index": 0,
+    "stats": {
+     "block": 5
+    },
+    "target_type": "Self",
+    "type": "Skill"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.DEFEND_IRONCLAD",
+    "index": 1,
+    "stats": {
+     "block": 5
+    },
+    "target_type": "Self",
+    "type": "Skill"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 2,
+    "stats": {
+     "damage": 4
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.DEFEND_IRONCLAD",
+    "index": 3,
+    "stats": {
+     "block": 5
+    },
+    "target_type": "Self",
+    "type": "Skill"
+   },
+   {
+    "can_play": true,
+    "cost": 1,
+    "id": "CARD.STRIKE_IRONCLAD",
+    "index": 4,
+    "stats": {
+     "damage": 4
+    },
+    "target_type": "AnyEnemy",
+    "type": "Attack"
+   }
+  ],
+  "max_energy": 3,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 10,
+   "gold": 99,
+   "hp": 80,
+   "max_hp": 80,
+   "potions": [],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Fishing Rod"
+    }
+   ]
+  },
+  "player_powers": [
+   {
+    "amount": -1,
+    "name": "Shrink"
+   }
+  ],
+  "round": 2,
+  "type": "decision"
+ },
+ "event_choice": {
+  "context": {
+   "act": 1,
+   "floor": 1,
+   "room_type": "Event"
+  },
+  "decision": "event_choice",
+  "options": [
+   {
+    "index": 0,
+    "is_locked": false
+   },
+   {
+    "index": 1,
+    "is_locked": false
+   },
+   {
+    "index": 2,
+    "is_locked": false
+   }
+  ],
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 10,
+   "gold": 99,
+   "hp": 80,
+   "max_hp": 80,
+   "potions": [],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    }
+   ]
+  },
+  "type": "decision"
+ },
+ "game_over": {
+  "act": 1,
+  "context": {
+   "act": 1,
+   "floor": 6,
+   "room_type": "Event"
+  },
+  "decision": "game_over",
+  "floor": 6,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 14,
+   "gold": 305,
+   "hp": 0,
+   "max_hp": 80,
+   "potions": [
+    {
+     "index": 0,
+     "name": "Entropic Brew",
+     "target_type": "AnyPlayer"
+    }
+   ],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Fishing Rod"
+    }
+   ]
+  },
+  "type": "decision",
+  "victory": false
+ },
+ "map_select": {
+  "act": 1,
+  "choices": [
+   {
+    "col": 1,
+    "row": 1,
+    "type": "Monster"
+   },
+   {
+    "col": 2,
+    "row": 1,
+    "type": "Monster"
+   },
+   {
+    "col": 5,
+    "row": 1,
+    "type": "Monster"
+   }
+  ],
+  "context": {
+   "act": 1,
+   "floor": 1,
+   "room_type": "Map"
+  },
+  "decision": "map_select",
+  "floor": 1,
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 10,
+   "gold": 99,
+   "hp": 80,
+   "max_hp": 80,
+   "potions": [],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "Fishing Rod"
+    }
+   ]
+  },
+  "type": "decision"
+ },
+ "rest_site": {
+  "context": {
+   "act": 1,
+   "floor": 7,
+   "room_type": "RestSite"
+  },
+  "decision": "rest_site",
+  "options": [
+   {
+    "index": 0,
+    "is_enabled": true,
+    "name": "HealRestSiteOption",
+    "option_id": "HEAL"
+   },
+   {
+    "index": 1,
+    "is_enabled": true,
+    "name": "SmithRestSiteOption",
+    "option_id": "SMITH"
+   }
+  ],
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 13,
+   "gold": 187,
+   "hp": 62,
+   "max_hp": 80,
+   "potions": [
+    {
+     "index": 0,
+     "name": "Power Potion",
+     "target_type": "AnyPlayer"
+    }
+   ],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "New Leaf"
+    }
+   ]
+  },
+  "type": "decision"
+ },
+ "shop": {
+  "card_removal_cost": 75,
+  "cards": [
+   {
+    "card_cost": 0,
+    "cost": 73,
+    "index": 0,
+    "is_stocked": true,
+    "keywords": null,
+    "name": "Bully",
+    "on_sale": false,
+    "stats": {
+     "calculateddamage": 4,
+     "calculationbase": 4,
+     "extradamage": 2
+    },
+    "type": "Attack"
+   },
+   {
+    "card_cost": 1,
+    "cost": 48,
+    "index": 1,
+    "is_stocked": true,
+    "keywords": null,
+    "name": "Thunderclap",
+    "on_sale": false,
+    "stats": {
+     "damage": 4,
+     "vulnerablepower": 1
+    },
+    "type": "Attack"
+   },
+   {
+    "card_cost": 0,
+    "cost": 156,
+    "index": 2,
+    "is_stocked": true,
+    "keywords": null,
+    "name": "Cascade",
+    "on_sale": false,
+    "stats": null,
+    "type": "Skill"
+   },
+   {
+    "card_cost": 1,
+    "cost": 49,
+    "index": 3,
+    "is_stocked": true,
+    "keywords": null,
+    "name": "True Grit",
+    "on_sale": false,
+    "stats": {
+     "block": 7
+    },
+    "type": "Skill"
+   },
+   {
+    "card_cost": 1,
+    "cost": 39,
+    "index": 4,
+    "is_stocked": true,
+    "keywords": null,
+    "name": "Stone Armor",
+    "on_sale": true,
+    "stats": {
+     "platingpower": 4
+    },
+    "type": "Power"
+   },
+   {
+    "card_cost": 1,
+    "cost": 85,
+    "index": 5,
+    "is_stocked": true,
+    "keywords": null,
+    "name": "Prowess",
+    "on_sale": false,
+    "stats": {
+     "dexteritypower": 1,
+     "strengthpower": 1
+    },
+    "type": "Power"
+   },
+   {
+    "card_cost": 0,
+    "cost": 171,
+    "index": 6,
+    "is_stocked": true,
+    "keywords": null,
+    "name": "The Gambit",
+    "on_sale": false,
+    "stats": {
+     "block": 50
+    },
+    "type": "Skill"
+   }
+  ],
+  "context": {
+   "act": 1,
+   "floor": 6,
+   "room_type": "Shop"
+  },
+  "decision": "shop",
+  "player": {
+   "block": 0,
+   "deck": [
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    },
+    {
+     "cost": 1,
+     "id": "CARD.STRIKE_IRONCLAD",
+     "keywords": null,
+     "stats": {
+      "damage": 6
+     },
+     "type": "Attack",
+     "upgraded": false
+    }
+   ],
+   "deck_size": 13,
+   "gold": 187,
+   "hp": 62,
+   "max_hp": 80,
+   "potions": [
+    {
+     "index": 0,
+     "name": "Power Potion",
+     "target_type": "AnyPlayer"
+    }
+   ],
+   "relics": [
+    {
+     "name": "Burning Blood"
+    },
+    {
+     "name": "New Leaf"
+    }
+   ]
+  },
+  "potions": [
+   {
+    "cost": 50,
+    "index": 0,
+    "is_stocked": true,
+    "name": "Fire Potion"
+   },
+   {
+    "cost": 50,
+    "index": 1,
+    "is_stocked": true,
+    "name": "Colorless Potion"
+   },
+   {
+    "cost": 75,
+    "index": 2,
+    "is_stocked": true,
+    "name": "Fortifier"
+   }
+  ],
+  "relics": [
+   {
+    "cost": 209,
+    "index": 0,
+    "is_stocked": true,
+    "name": "Akabeko"
+   },
+   {
+    "cost": 249,
+    "index": 1,
+    "is_stocked": true,
+    "name": "White Beast Statue"
+   },
+   {
+    "cost": 188,
+    "index": 2,
+    "is_stocked": true,
+    "name": "Gnarled Hammer"
+   }
+  ],
+  "type": "decision"
+ }
+}
