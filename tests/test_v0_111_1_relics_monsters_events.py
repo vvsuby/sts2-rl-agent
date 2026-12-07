@@ -9,7 +9,15 @@ from sts2_env.cards.status import make_clumsy, make_wound
 from sts2_env.core.combat import CombatState
 from sts2_env.core.enums import CardId, PowerId
 from sts2_env.core.rng import Rng
+from sts2_env.encounters import ENCOUNTER_TAGS
+from sts2_env.encounters.act1 import (
+    ALL_ENCOUNTER_SPECS,
+    setup_slithering_strangler_normal,
+    setup_snapping_jaxfruit_normal,
+)
 from sts2_env.monsters.act1_weak import create_shrinker_beetle
+from sts2_env.monsters.act3 import create_axebot, create_globe_head, create_mecha_knight
+from sts2_env.monsters.shared import create_torch_head_amalgam
 from sts2_env.run.rest_site import generate_rest_site_options
 from sts2_env.run.run_state import RunState
 
@@ -144,3 +152,84 @@ def test_meat_cleaver_cook_gains_five_max_hp():
 
     assert player.max_hp == max_hp_before + 5
     assert player.deck == []
+
+
+# ---------------------------------------------------------------- monsters
+
+
+def _run_moves(ai, rng, n):
+    moves = [ai.current_move.state_id]
+    ai.on_move_performed()
+    for _ in range(n - 1):
+        ai.roll_move(rng)
+        moves.append(ai.current_move.state_id)
+        ai.on_move_performed()
+    return moves
+
+
+def _enemy_combat(creature, ai, *, ascension=0, seed=1111):
+    combat = _combat([], seed=seed, start=False)
+    combat.enemies.clear()
+    combat.ascension_level = ascension
+    combat.add_enemy(creature, ai)
+    return combat
+
+
+def test_torch_head_amalgam_opens_with_strong_tackle_then_old_cycle():
+    creature, ai = create_torch_head_amalgam(Rng(3))
+    assert _run_moves(ai, Rng(3), 7) == [
+        "STRONG_TACKLE_MOVE",
+        "TACKLE_2_MOVE",
+        "BEAM_MOVE",
+        "TACKLE_3_MOVE",
+        "TACKLE_4_MOVE",
+        "BEAM_MOVE",
+        "TACKLE_3_MOVE",
+    ]
+    assert ai.states["STRONG_TACKLE_MOVE"].intents[0].damage == 26
+
+    a9_creature, a9_ai = create_torch_head_amalgam(Rng(3), ascension_level=9)
+    combat = _enemy_combat(a9_creature, a9_ai, ascension=9)
+    hp_before = combat.player.current_hp
+    a9_ai.states["STRONG_TACKLE_MOVE"].perform(combat)
+    assert combat.player.current_hp == hp_before - 32
+    assert a9_ai.states["STRONG_TACKLE_MOVE"].intents[0].damage == 32
+
+
+def test_mecha_knight_flamethrower_also_deals_damage():
+    for ascension, damage in ((0, 8), (9, 12)):
+        creature, ai = create_mecha_knight(Rng(5), ascension_level=ascension)
+        combat = _enemy_combat(creature, ai, ascension=ascension)
+        combat.hand = []
+        hp_before = combat.player.current_hp
+        flamethrower = ai.states["FLAMETHROWER_MOVE"]
+        assert flamethrower.intents[0].damage == damage
+        flamethrower.perform(combat)
+        assert combat.player.current_hp == hp_before - damage
+        assert [card.card_id for card in combat.hand] == [CardId.BURN] * 4
+
+
+def test_axebot_gains_ten_max_hp_per_respawn():
+    base, _ = create_axebot(Rng(9))
+    first_respawn, _ = create_axebot(Rng(9), stock_amount=1)
+    second_respawn, _ = create_axebot(Rng(9), stock_amount=0)
+    assert first_respawn.max_hp == base.max_hp + 10
+    assert second_respawn.max_hp == base.max_hp + 20
+
+
+def test_globe_head_galvanic_is_eight_at_a9():
+    normal, _ = create_globe_head(Rng(1))
+    a9, _ = create_globe_head(Rng(1), ascension_level=9)
+    assert normal.get_power_amount(PowerId.GALVANIC) == 6
+    assert a9.get_power_amount(PowerId.GALVANIC) == 8
+
+
+# ---------------------------------------------------------------- encounters
+
+
+def test_jaxfruit_encounters_carry_jaxfruit_tag():
+    specs = {spec.setup: spec for spec in ALL_ENCOUNTER_SPECS}
+    assert specs[setup_slithering_strangler_normal].tags == frozenset({"Jaxfruit", "Slimes"})
+    assert specs[setup_snapping_jaxfruit_normal].tags == frozenset({"Mushroom", "Jaxfruit"})
+    assert ENCOUNTER_TAGS["setup_slithering_strangler_normal"] == frozenset({"jaxfruit", "slimes"})
+    assert ENCOUNTER_TAGS["setup_snapping_jaxfruit_normal"] == frozenset({"mushroom", "jaxfruit"})

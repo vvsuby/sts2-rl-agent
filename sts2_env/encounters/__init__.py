@@ -24,7 +24,9 @@ ENCOUNTER_TAGS: dict[str, frozenset[str]] = {
     "setup_nibbits_weak": frozenset({"nibbit"}),
     "setup_fuzzy_wurm_crawler_weak": frozenset({"crawler"}),
     "setup_overgrowth_crawlers": frozenset({"crawler", "shrinker"}),
-    "setup_snapping_jaxfruit_normal": frozenset({"mushroom"}),
+    # v0.111.1 (Codex changelog 1.4.0): Jaxfruit tags added
+    "setup_slithering_strangler_normal": frozenset({"jaxfruit", "slimes"}),
+    "setup_snapping_jaxfruit_normal": frozenset({"mushroom", "jaxfruit"}),
     # Act 2 (Hive)
     "setup_bowlbugs_normal": frozenset({"workers"}),
     "setup_bowlbugs_weak": frozenset({"workers"}),

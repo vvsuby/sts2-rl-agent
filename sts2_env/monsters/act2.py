@@ -647,8 +647,9 @@ def create_bowlbug_silk(rng: Rng, ascension_level: int = 0) -> tuple[Creature, M
 EXOSKELETON_MONSTER_ID = "EXOSKELETON"
 EXOSKELETON_BASE_MIN_HP = 24
 EXOSKELETON_BASE_MAX_HP = 28
-EXOSKELETON_TOUGH_MIN_HP = 25
-EXOSKELETON_TOUGH_MAX_HP = 29
+# v0.111.1 (Major Update #3 patch notes): A8 25-29 -> 26-30
+EXOSKELETON_TOUGH_MIN_HP = 26
+EXOSKELETON_TOUGH_MAX_HP = 30
 EXOSKELETON_SKITTER_DAMAGE = 1
 EXOSKELETON_BASE_SKITTER_HITS = 3
 EXOSKELETON_DEADLY_SKITTER_HITS = 4
@@ -1035,7 +1036,9 @@ LOUSE_PROGENITOR_BASE_POUNCE_DAMAGE = 14
 LOUSE_PROGENITOR_DEADLY_POUNCE_DAMAGE = 16
 LOUSE_PROGENITOR_BASE_CURL_BLOCK = 14
 LOUSE_PROGENITOR_TOUGH_CURL_BLOCK = 18
-LOUSE_PROGENITOR_GROW_STRENGTH = 5
+# v0.111.1 (Major Update #3 patch notes): Strength gain 5(5) -> 5(7) at A9
+LOUSE_PROGENITOR_BASE_GROW_STRENGTH = 5
+LOUSE_PROGENITOR_DEADLY_GROW_STRENGTH = 7
 LOUSE_PROGENITOR_WEB_CANNON_MOVE = "WEB_CANNON_MOVE"
 LOUSE_PROGENITOR_CURL_AND_GROW_MOVE = "CURL_AND_GROW_MOVE"
 LOUSE_PROGENITOR_POUNCE_MOVE = "POUNCE_MOVE"
@@ -1075,7 +1078,13 @@ def create_louse_progenitor(rng: Rng, ascension_level: int = 0) -> tuple[Creatur
             LOUSE_PROGENITOR_BASE_CURL_BLOCK,
         )
         _gain_block(creature, curl_block, combat)
-        creature.apply_power(PowerId.STRENGTH, LOUSE_PROGENITOR_GROW_STRENGTH)
+        grow_strength = _ascension_value(
+            _combat_ascension_level(combat),
+            DEADLY_ENEMIES_ASCENSION_LEVEL,
+            LOUSE_PROGENITOR_DEADLY_GROW_STRENGTH,
+            LOUSE_PROGENITOR_BASE_GROW_STRENGTH,
+        )
+        creature.apply_power(PowerId.STRENGTH, grow_strength)
 
     def pounce(combat: CombatState) -> None:
         pounce_dmg = _ascension_value(
@@ -1987,7 +1996,8 @@ def create_decimillipede_segment_back(
 
 ENTOMANCER_MONSTER_ID = "ENTOMANCER"
 ENTOMANCER_BASE_HP = 145
-ENTOMANCER_TOUGH_HP = 155
+# v0.111.1 (Major Update #3 patch notes): A8 155 -> 165
+ENTOMANCER_TOUGH_HP = 165
 ENTOMANCER_BASE_SPEAR_DAMAGE = 18
 ENTOMANCER_DEADLY_SPEAR_DAMAGE = 20
 ENTOMANCER_BASE_BEES_DAMAGE = 3
