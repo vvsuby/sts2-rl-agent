@@ -29,9 +29,6 @@ _POWER_PER_TURN = {
     "INFLAME": 4.0, "DEMON_FORM_CARD": 4.0, "JUGGERNAUT_CARD": 5.0, "BARRICADE_CARD": 4.0,
     "FEEL_NO_PAIN_CARD": 3.0, "DARK_EMBRACE_CARD": 3.0, "RUPTURE_CARD": 3.0,
 }
-_POTION_SCORE = {  # potion id -> (with target / several enemies, otherwise); see _potion_score
-    "LiquidBronze": 15.0, "StrengthPotion": 14.0, "DexterityPotion": 14.0,
-}
 
 
 def card_name(entry: str | None) -> str:
@@ -166,11 +163,15 @@ def _potion_score(state: dict, args: dict) -> float:
         return 25.0 if len(enemies) > 1 else 12.0
     if pid == "BloodPotion":
         return 30.0 if _hp_ratio(state) < 0.5 else 8.0
+    if pid == "LiquidBronze":
+        return 15.0
+    if pid in ("StrengthPotion", "DexterityPotion"):
+        return 14.0
     if pid == "BlockPotion":
         return 20.0 if _incoming(enemies) > 8 else 5.0
     if pid == "FairyInABottle":
         return -1e9
-    return _POTION_SCORE.get(pid, 8.0)
+    return 8.0
 
 
 def _score_combat(state: dict, a: int, cmd: dict) -> float:
