@@ -10,6 +10,8 @@ from __future__ import annotations
 import copy
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -309,3 +311,35 @@ def test_bot_finishes_a_run(character):
         env.close()
     assert terminated and info["engine_error"] is None, info
     assert steps > 10
+
+
+def _run_script(name, *args, timeout=600):
+    repo = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, PYTHONPATH=str(repo), PYTHONUTF8="1")
+    return subprocess.run(
+        [sys.executable, str(repo / "scripts" / name), *args],
+        cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+    )
+
+
+@needs_engine
+def test_collect_bc_dataset_on_the_game_backend(tmp_path):
+    out = tmp_path / "bc.npz"
+    r = _run_script("collect_bc_dataset.py", "--backend", "game", "--episodes", "2", "--workers", "2",
+                    "--max-acts", "1", "--end-on-act-clear", "--out", str(out))
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    with np.load(out) as data:
+        n = data["action"].shape[0]
+        assert n > 0 and data["episode_length"].sum() == n
+        assert data["action_mask"][np.arange(n), data["action"]].all()
+        assert {k[len("obs__"):] for k in data.files if k.startswith("obs__")} == set(SPACE.spaces)
+
+
+@needs_engine
+def test_parallel_ppo_on_the_game_backend(tmp_path):
+    r = _run_script("train_full_run.py", "--backend", "game", "--n-envs", "2", "--n-eval-envs", "1",
+                    "--total-timesteps", "64", "--n-steps", "32", "--batch-size", "32", "--n-epochs", "1",
+                    "--max-acts", "1", "--baseline-episodes", "0", "--final-eval-episodes", "0",
+                    "--output-dir", str(tmp_path))
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    assert (tmp_path / "final_model.zip").is_file()
