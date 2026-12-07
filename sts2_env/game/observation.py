@@ -131,9 +131,10 @@ def card_id(game_id: str | None) -> CardId | None:
     """``"CARD.STRIKE_IRONCLAD"`` -> CardId.STRIKE_IRONCLAD.
 
     Our enum suffixes ``_CARD`` where a card shares its name with a power
-    (``CARD.BLUR`` -> CardId.BLUR_CARD)."""
+    (``CARD.BLUR`` -> CardId.BLUR_CARD), and calls Sloth SLOTH_STATUS."""
     entry = (game_id or "").partition(".")[2]
-    cid = CardId.__members__.get(entry) or CardId.__members__.get(entry + "_CARD")
+    cid = next((CardId.__members__[n] for n in (entry, entry + "_CARD", entry + "_STATUS")
+                if n in CardId.__members__), None)
     if cid is None:
         _miss("card", game_id)
     return cid

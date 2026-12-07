@@ -95,6 +95,7 @@ def test_non_combat_states_leave_combat_slices_empty():
 
 def test_name_mapping_and_unmapped_counting():
     assert gobs.card_id("CARD.BLUR") == CardId.BLUR_CARD
+    assert gobs.card_id("CARD.SLOTH") == CardId.SLOTH_STATUS
     assert gobs.relic_name("Burning Blood") == "BURNING_BLOOD"
     assert gobs.power_id("Vulnerable") == PowerId.VULNERABLE
     assert gobs.power_id("FLEX_POTION_POWER.title") == PowerId.FLEX_POTION
@@ -134,6 +135,14 @@ def test_non_combat_actions():
     assert not any(v["action"] == "buy_relic" for v in shop.values())  # relics cost > gold
     assert fallback_command(STATES["shop"])["action"] == "leave_room"
     assert legal_actions(STATES["game_over"]) == {}
+
+
+def test_bundle_select_uses_the_card_reward_slots():
+    legal = legal_actions({"decision": "bundle_select", "bundles": [{"index": 0}, {"index": 1}]})
+    assert legal == {
+        L.card_reward_start: {"cmd": "action", "action": "select_bundle", "args": {"bundle_index": 0}},
+        L.card_reward_start + 1: {"cmd": "action", "action": "select_bundle", "args": {"bundle_index": 1}},
+    }
 
 
 def test_card_select_single_and_multi():
