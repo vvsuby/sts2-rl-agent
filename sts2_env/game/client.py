@@ -1,0 +1,148 @@
+"""Line-oriented JSON client for the sts2-cli headless game (Sts2Headless.dll).
+
+sts2-cli (MIT, https://github.com/wuhao21/sts2-cli) runs the real game code
+without a screen.  It is an external dependency located by ``$STS2_CLI_DIR``;
+none of its code is copied here.
+
+One engine process serves one run: a second ``start_run`` in the same
+process fails with "State is already set", so the env restarts the process
+on every reset.  Reads go through a thread and a queue (no fcntl / select on
+pipes) so this works on Windows.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import threading
+import weakref
+from pathlib import Path
+
+
+class GameEngineError(RuntimeError):
+    """The engine process died, timed out, or reported an unrecoverable error."""
+
+
+def find_cli_dir(cli_dir: str | os.PathLike | None = None) -> Path:
+    raw = cli_dir or os.environ.get("STS2_CLI_DIR")
+    if not raw:
+        raise RuntimeError(
+            "STS2_CLI_DIR is not set. Point it at a built sts2-cli checkout "
+            "(see docs/GAME_BACKEND.md)."
+        )
+    path = Path(raw)
+    if not path.is_dir():
+        raise RuntimeError(f"STS2_CLI_DIR={raw!r} is not a directory")
+    return path
+
+
+def find_dll(cli_dir: Path) -> Path:
+    dlls = sorted(cli_dir.glob("src/Sts2Headless/bin/*/*/Sts2Headless.dll"))
+    if not dlls:
+        raise RuntimeError(
+            f"No Sts2Headless.dll under {cli_dir}/src/Sts2Headless/bin; "
+            "run sts2-cli's setup.sh first (see docs/GAME_BACKEND.md)."
+        )
+    return dlls[0]
+
+
+def _pump(stream, sink: queue.Queue) -> None:
+    for line in stream:
+        sink.put(line)
+    sink.put(None)
+
+
+class GameClient:
+    """Start ``dotnet Sts2Headless.dll`` and exchange one JSON object per line."""
+
+    def __init__(self, cli_dir: str | os.PathLike | None = None, timeout: float = 30.0):
+        self.cli_dir = find_cli_dir(cli_dir)
+        self.dll = find_dll(self.cli_dir)
+        self.timeout = timeout
+        self._proc: subprocess.Popen | None = None
+        self._lines: queue.Queue | None = None
+        self._finalizer = None
+
+    @property
+    def alive(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    @property
+    def pid(self) -> int | None:
+        return self._proc.pid if self._proc is not None else None
+
+    def start(self) -> dict:
+        self.close()
+        env = dict(os.environ)
+        # The DLL targets net9.0; a machine with only a newer runtime needs this.
+        env.setdefault("DOTNET_ROLL_FORWARD", "Major")
+        self._proc = subprocess.Popen(
+            ["dotnet", str(self.dll)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            cwd=str(self.cli_dir),
+            env=env,
+        )
+        self._finalizer = weakref.finalize(self, self._proc.kill)
+        self._lines = queue.Queue()
+        threading.Thread(target=_pump, args=(self._proc.stdout, self._lines), daemon=True).start()
+        ready = self._read()
+        if ready.get("type") != "ready":
+            self.close()
+            raise GameEngineError(f"unexpected first message from engine: {ready}")
+        return ready
+
+    def request(self, cmd: dict) -> dict:
+        if not self.alive:
+            raise GameEngineError("engine process is not running")
+        try:
+            self._proc.stdin.write(json.dumps(cmd) + "\n")
+            self._proc.stdin.flush()
+        except OSError as exc:
+            self.close()
+            raise GameEngineError(f"engine pipe closed: {exc}") from exc
+        return self._read()
+
+    def _read(self) -> dict:
+        while True:
+            try:
+                line = self._lines.get(timeout=self.timeout)
+            except queue.Empty:
+                self.close()
+                raise GameEngineError(f"no engine response within {self.timeout:.0f}s") from None
+            if line is None:
+                self.close()
+                raise GameEngineError("engine process exited")
+            if line.startswith("{"):
+                try:
+                    return json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # engine log line that happens to start with "{"
+
+    def close(self) -> None:
+        proc, self._proc = self._proc, None
+        if self._finalizer is not None:
+            self._finalizer.detach()
+            self._finalizer = None
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None:
+                proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
+                proc.stdin.flush()
+            proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait(timeout=5)
+        finally:
+            try:
+                proc.stdin.close()  # stdout is left to the reader thread, which ends at EOF
+            except OSError:
+                pass
