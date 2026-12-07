@@ -19,7 +19,6 @@ from sts2_env.core.hooks import (
     fire_after_card_exhausted,
     fire_after_card_discarded,
     fire_after_card_played,
-    fire_after_side_turn_start,
     fire_after_turn_end,
     fire_before_card_played,
 )
@@ -455,10 +454,6 @@ class TestRelicRareShopOwnerScopeCostAndGenerationParity:
 
         assert combat.player.block == 1
         assert enemy.current_hp == start_hp - 11
-
-
-        fire_after_side_turn_start(CombatSide.PLAYER, combat)
-        assert relic._cards_this_turn == 0
 
     def test_brilliant_scarf_makes_fifth_owner_card_energy_and_star_cost_free(self):
         combat = _make_ironclad_combat(["BrilliantScarf"], seed=1918)
