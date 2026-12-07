@@ -688,6 +688,7 @@ class JugglingPower(PowerInstance):
     def __init__(self, amount: int):
         super().__init__(PowerId.JUGGLING, amount)
         self._attacks_played_this_turn: int = 0
+        self._card_to_copy: object | None = None
 
     def after_power_amount_changed(
         self,
@@ -705,7 +706,10 @@ class JugglingPower(PowerInstance):
                 card_type=CardType.ATTACK,
             )
 
-    def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
+    # v0.111.1 fix (Major Update #3 patch notes): when the 3rd attack auto-plays
+    # another attack (e.g. Uproar), copy the original attack, not the auto-played
+    # one. Count at play start so a nested play can't become the 3rd attack.
+    def before_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
         card_owner = getattr(card, "owner", None)
         if card_owner is not None and card_owner is not owner:
             return
@@ -713,14 +717,21 @@ class JugglingPower(PowerInstance):
             return
         self._attacks_played_this_turn += 1
         if self._attacks_played_this_turn == self.TRIGGER_ON_ATTACK:
-            clone_fn = getattr(combat, "clone_card_to_hand", None)
-            if clone_fn is not None:
-                for _ in range(self.amount):
-                    clone_fn(owner, card)
+            self._card_to_copy = card
+
+    def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
+        if card is not self._card_to_copy:
+            return
+        self._card_to_copy = None
+        clone_fn = getattr(combat, "clone_card_to_hand", None)
+        if clone_fn is not None:
+            for _ in range(self.amount):
+                clone_fn(owner, card)
 
     def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side == owner.side:
             self._attacks_played_this_turn = 0
+            self._card_to_copy = None
 
 
 # ---------------------------------------------------------------------------

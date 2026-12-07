@@ -17,6 +17,7 @@ from sts2_env.core.damage import calculate_damage, apply_damage, calculate_block
 from sts2_env.core.hooks import fire_after_block_gained
 from sts2_env.core.creature import Creature
 from sts2_env.core.combat import CombatState
+from sts2_env.relics.base import RelicId
 
 
 # LeadingStrike.cs: new CardsVar("Shivs", 2) — base and upgraded both create 2 Shivs.
@@ -373,7 +374,15 @@ def expertise(card: CardInstance, combat: CombatState, target: Creature | None) 
 def expose(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     assert target is not None
     amt = card.effect_vars.get("power", 2)
+    had_block = target.block > 0
     target.block = 0
+    if had_block:
+        # v0.111.1 fix (patch notes): Expose now triggers Hand Drill. Firing at the
+        # block loss (before Artifact removal) is assumed; real timing unverified.
+        owner = _owner(card, combat)
+        for relic in combat.relics_for_creature(owner):
+            if relic.relic_id == RelicId.HAND_DRILL:
+                combat.apply_power_to(target, PowerId.VULNERABLE, relic.VULNERABLE, applier=owner)
     target.powers.pop(PowerId.ARTIFACT, None)
     combat.apply_power_to(target, PowerId.VULNERABLE, amt)
 

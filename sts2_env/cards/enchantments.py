@@ -208,6 +208,9 @@ def on_card_played(card: CardInstance, combat: CombatState, target: Creature | N
         block = calculate_block(card.enchantments["Adroit"], owner, ValueProp.MOVE, combat, card_source=card)
         _gain_block(owner, block, combat)
     if card.has_enchantment("Swift") and not card.combat_vars.get(_used_key("Swift")):
+        # v0.111.1 fix (patch notes): disable before drawing so Hellraiser can't
+        # loop a Swift Shining Strike that puts itself on top of the draw pile.
+        card.combat_vars[_used_key("Swift")] = 1
         combat.draw_cards(owner, card.enchantments["Swift"])
     if card.has_enchantment("Sown") and not card.combat_vars.get(_used_key("Sown")):
         combat.gain_energy(owner, card.enchantments["Sown"])

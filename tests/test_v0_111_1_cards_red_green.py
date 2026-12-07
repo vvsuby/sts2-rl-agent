@@ -226,3 +226,50 @@ def test_rarity_and_cost_changes():
     assert {card_id: create_card(card_id).rarity for card_id in expected} == expected
     assert create_card(CardId.BEACON_OF_HOPE).cost == 2
     assert create_card(CardId.OUTBREAK_CARD).target_type == TargetType.ALL_ENEMIES
+
+
+# --- Bug fixes (patch notes "Colorless Cards / Ironclad / Silent" fix lists) ---
+
+def test_entropy_cannot_transform_a_curse_into_ascenders_bane():
+    candidates = eligible_transform_cards(make_regret(), character_id="Ironclad", generation_context="combat")
+    assert candidates
+    assert CardId.ASCENDERS_BANE not in candidates
+
+
+def test_juggling_copies_the_original_third_attack_not_the_one_it_auto_plays():
+    combat = _make_combat("Ironclad")
+    combat.apply_power_to(combat.player, PowerId.JUGGLING, 1)
+    combat.draw_pile = [ironclad.make_bash()]
+    combat.hand = [make_strike_ironclad(), make_strike_ironclad(), defect.make_uproar()]
+    for _ in range(3):
+        assert combat.play_card(0, 0)
+
+    assert [card.card_id for card in combat.hand] == [CardId.UPROAR]
+
+
+def test_hellraiser_no_longer_loops_a_swift_shining_strike():
+    combat = _make_combat("Ironclad", enemy_hp=1000)
+    combat.apply_power_to(combat.player, PowerId.HELLRAISER, 1)
+    shining_strike = create_card(CardId.SHINING_STRIKE)
+    shining_strike.add_enchantment("Swift", 1)
+    combat.hand = [shining_strike]
+
+    assert combat.play_card(0, 0)
+    # ponytail: original play + one Hellraiser auto-play; exact v0.111.1 count unverified.
+    assert combat.enemies[0].current_hp == 1000 - 2 * 8
+    assert combat.draw_pile == [shining_strike]
+
+
+def test_expose_triggers_hand_drill():
+    combat = _make_combat(relics=["HandDrill"])
+    enemy = combat.enemies[0]
+    enemy.block = 5
+    combat.hand = [silent.make_expose()]
+
+    assert combat.play_card(0, 0)
+    assert enemy.block == 0
+    assert enemy.get_power_amount(PowerId.VULNERABLE) == 2 + 2
+
+    combat.hand = [silent.make_expose()]
+    assert combat.play_card(0, 0)
+    assert enemy.get_power_amount(PowerId.VULNERABLE) == 4 + 2  # no block left: no Hand Drill
