@@ -52,8 +52,10 @@ from sts2_env.powers.base import PowerInstance
 BLUR_BLOCK = 5
 BLUR_UPGRADED_BLOCK = 8
 BLUR_POWER_AMOUNT = 1
-OUTBREAK_POWER_AMOUNT = 11
-OUTBREAK_UPGRADED_POWER_AMOUNT = 15
+# v0.111.1 rework (Major Update #3 patch notes): "Apply 9(12) Poison to ALL enemies.
+# Poison triggers immediately." (was a Power card applying OutbreakPower 11(15)).
+OUTBREAK_POISON = 9
+OUTBREAK_UPGRADED_POISON = 12
 SNEAKY_POWER_AMOUNT = 1
 SNEAKY_UPGRADED_POWER_AMOUNT = 2
 SPEEDSTER_POWER_AMOUNT = 2
@@ -569,20 +571,18 @@ class TestSilentCardEffectsReferenceParity:
         assert combat.player.block == BLUR_UPGRADED_BLOCK
         assert combat.player.get_power_amount(PowerId.BLUR) == BLUR_POWER_AMOUNT
 
-    def test_outbreak_card_applies_reference_power_amounts(self):
-        combat = _make_combat()
-        combat.hand = [silent_cards.make_outbreak()]
-        combat.energy = 1
+    def test_outbreak_card_applies_poison_that_triggers_immediately(self):
+        for upgraded, poison in ((False, OUTBREAK_POISON), (True, OUTBREAK_UPGRADED_POISON)):
+            combat = _make_combat(extra_enemies=1)
+            for enemy in combat.enemies:
+                enemy.max_hp = enemy.current_hp = 100
+            combat.hand = [silent_cards.make_outbreak(upgraded=upgraded)]
+            combat.energy = 3
 
-        assert combat.play_card(0)
-        assert combat.player.get_power_amount(PowerId.OUTBREAK) == OUTBREAK_POWER_AMOUNT
-
-        upgraded_combat = _make_combat()
-        upgraded_combat.hand = [silent_cards.make_outbreak(upgraded=True)]
-        upgraded_combat.energy = 1
-
-        assert upgraded_combat.play_card(0)
-        assert upgraded_combat.player.get_power_amount(PowerId.OUTBREAK) == OUTBREAK_UPGRADED_POWER_AMOUNT
+            assert combat.play_card(0)
+            assert not combat.player.has_power(PowerId.OUTBREAK)
+            assert [enemy.current_hp for enemy in combat.enemies] == [100 - poison] * 2
+            assert [enemy.get_power_amount(PowerId.POISON) for enemy in combat.enemies] == [poison - 1] * 2
 
     def test_outbreak_damage_hits_only_hittable_enemies(self):
         combat = _make_combat(extra_enemies=1)
@@ -739,8 +739,8 @@ class TestSilentCardEffectsReferenceParity:
         flick_combat.energy = 1
 
         assert flick_combat.play_card(0)
-        # FlickFlack.cs: DamageVar(6m) upgraded by 2 -> 8 damage to each enemy.
-        assert [enemy.current_hp for enemy in flick_combat.enemies] == [92, 92]
+        # v0.111.1 (patch notes): Flick-Flack damage 6(8) -> 7(9).
+        assert [enemy.current_hp for enemy in flick_combat.enemies] == [91, 91]
 
         block_combat = _make_combat()
         block_combat.hand = [make_untouchable(upgraded=True)]

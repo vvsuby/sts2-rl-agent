@@ -73,3 +73,109 @@ def test_forgotten_ritual_gains_energy_without_an_exhaust_this_turn():
 
     assert combat.play_card(0)
     assert combat.energy == 3
+
+
+# --- Silent -----------------------------------------------------------------
+
+def test_expertise_draws_two_and_they_retain_this_turn_only():
+    combat = _make_combat()
+    drawn = [make_strike_silent(), make_defend_silent()]
+    left_in_hand = make_strike_silent()
+    combat.hand = [silent.make_expertise(), left_in_hand]
+    combat.draw_pile = list(drawn) + [make_strike_silent() for _ in range(10)]
+
+    assert combat.play_card(0)
+    assert combat.hand == [left_in_hand] + drawn
+    combat._resolve_end_of_turn_hand()  # noqa: SLF001
+    assert combat.hand == drawn
+    assert left_in_hand in combat.discard_pile
+    combat._cleanup_cards_end_of_turn()  # noqa: SLF001
+    assert not any(card.should_retain_this_turn for card in drawn)
+
+
+def test_haze_applies_poison_and_weak_to_all_enemies():
+    combat = _make_combat(enemies=2)
+    haze = silent.make_haze(upgraded=True)
+    assert haze.cost == 2 and "sly" not in haze.keywords
+    combat.hand = [haze]
+
+    assert combat.play_card(0)
+    for enemy in combat.enemies:
+        assert enemy.get_power_amount(PowerId.POISON) == 6
+        assert enemy.get_power_amount(PowerId.WEAK) == 2
+
+
+def test_mirage_upgrade_removes_exhaust_and_keeps_cost():
+    base, upgraded = silent.make_mirage(), silent.make_mirage(upgraded=True)
+    assert (base.cost, upgraded.cost) == (1, 1)
+    assert "exhaust" in base.keywords and "exhaust" not in upgraded.keywords
+
+    combat = _make_combat()
+    combat.enemies[0].apply_power(PowerId.POISON, 4)
+    combat.hand = [upgraded]
+    assert combat.play_card(0)
+    assert combat.player.block == 4
+    assert upgraded in combat.discard_pile
+
+
+def test_outbreak_is_a_skill_whose_poison_triggers_immediately():
+    combat = _make_combat(enemies=2)
+    outbreak = silent.make_outbreak()
+    assert (outbreak.card_type, outbreak.cost, outbreak.rarity) == (CardType.SKILL, 3, CardRarity.RARE)
+    combat.enemies[0].apply_power(PowerId.POISON, 2)
+    combat.hand = [outbreak]
+
+    assert combat.play_card(0)
+    first, second = combat.enemies
+    assert (first.current_hp, first.get_power_amount(PowerId.POISON)) == (100 - 11, 10)
+    assert (second.current_hp, second.get_power_amount(PowerId.POISON)) == (100 - 9, 8)
+    assert not combat.player.has_power(PowerId.OUTBREAK)
+    assert outbreak in combat.discard_pile
+
+
+def test_sidestep_replaces_scare_and_gives_energy_next_turn():
+    assert CardId.SIDESTEP in SILENT_CARD_POOL and CardId.SCARE not in SILENT_CARD_POOL
+    sidestep = silent.make_sidestep(upgraded=True)
+    assert (sidestep.cost, sidestep.card_type, sidestep.rarity) == (0, CardType.SKILL, CardRarity.UNCOMMON)
+    assert "exhaust" not in sidestep.keywords
+
+    combat = _make_combat()
+    combat.hand = [sidestep]
+    assert combat.play_card(0)
+    assert combat.player.get_power_amount(PowerId.ENERGY_NEXT_TURN) == 2
+    assert sidestep in combat.discard_pile
+
+
+def test_tracking_makes_weak_enemies_take_fifty_percent_more_attack_damage():
+    combat = _make_combat()
+    enemy = combat.enemies[0]
+    enemy.apply_power(PowerId.WEAK, 2)
+    combat.hand = [silent.make_tracking()]
+    assert combat.play_card(0)
+
+    assert calculate_damage(10, combat.player, enemy, ValueProp.MOVE, combat) == 15
+
+
+def test_well_laid_plans_keeps_whole_hand_at_end_of_turn():
+    combat = _make_combat()
+    kept = [make_strike_silent(), make_defend_silent(), make_strike_silent()]
+    combat.hand = [silent.make_well_laid_plans()] + kept
+    assert combat.play_card(0)
+
+    combat._resolve_end_of_turn_hand()  # noqa: SLF001
+    assert combat.hand == kept
+    assert combat.discard_pile == []
+    assert matches_player_count(CardId.WELL_LAID_PLANS, is_multiplayer=True)
+
+
+def test_inky_shiv_applies_weak_without_extra_damage():
+    combat = _make_combat()
+    enemy = combat.enemies[0]
+    combat.hand = [silent.make_blade_of_ink()]
+    assert combat.play_card(0)
+    shiv_index = next(i for i, card in enumerate(combat.hand) if card.card_id == CardId.SHIV)
+    shiv_damage = combat.hand[shiv_index].base_damage
+
+    assert combat.play_card(shiv_index, 0)
+    assert enemy.current_hp == 100 - shiv_damage
+    assert enemy.get_power_amount(PowerId.WEAK) == 1

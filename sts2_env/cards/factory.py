@@ -63,6 +63,7 @@ _COMBAT_GENERATION_EXCLUDED = frozenset({
     CardId.HAND_OF_GREED,
     CardId.MIND_ROT,
     CardId.NEOWS_FURY,
+    CardId.NIGHTMARE,  # v0.111.1: can no longer be generated during combat
     CardId.ROYALTIES_CARD,
     CardId.SLOTH_STATUS,
     CardId.SOOT,

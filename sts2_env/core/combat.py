@@ -171,7 +171,6 @@ class CombatState:
         self.is_over: bool = False
         self.player_won: bool = False
         self.turn_count: int = 0
-        self._pending_retain_count: dict[int, int] = {}
         self.pending_choice: PendingCardChoice | None = None
         self._pending_play: dict[str, object] | None = None
         self._pending_draw: dict[str, object] | None = None
@@ -837,7 +836,6 @@ class CombatState:
         self.energy = 0
         self.stars = 0
         self.primary_player.stars = 0
-        self._pending_retain_count = {}
         self._damage_events_combat = []
         self._draw_events_combat = []
         self._generated_cards_combat = []
@@ -873,7 +871,6 @@ class CombatState:
         self._current_turn_phase = "player_turn_start"
         self.current_side = CombatSide.PLAYER
         self.turn_count += 1
-        self._pending_retain_count = {}
         self._reset_side_turn_history()
 
         fire_before_side_turn_start(CombatSide.PLAYER, self)
@@ -1492,7 +1489,7 @@ class CombatState:
                 with self.acting_player_view(owner):
                     fire_after_card_played(card, self)
                     self._apply_card_after_card_played(card, owner)
-                    apply_enchantment_on_card_played(card, self)
+                    apply_enchantment_on_card_played(card, self, target)
                     apply_enchantment_after_card_played(card)
                     self._fire_after_card_played_late(card)
                 ctx["awaiting_after_hook"] = False
@@ -1545,7 +1542,7 @@ class CombatState:
             with self.acting_player_view(owner):
                 fire_after_card_played(card, self)
                 self._apply_card_after_card_played(card, owner)
-                apply_enchantment_on_card_played(card, self)
+                apply_enchantment_on_card_played(card, self, target)
                 apply_enchantment_after_card_played(card)
                 self._fire_after_card_played_late(card)
             if self.is_over:
@@ -1699,18 +1696,6 @@ class CombatState:
                 apply_enchantment_before_flush(owner, self)
                 fire_before_flush_late(owner, self)
 
-                retain_budget = self._pending_retain_count.get(state.player_state.player_id, 0)
-                if retain_budget > 0:
-                    retained_by_budget = 0
-                    for card in self.hand:
-                        if id(card) in retained_ids:
-                            continue
-                        retained.append(card)
-                        retained_ids.add(id(card))
-                        retained_by_budget += 1
-                        if retained_by_budget >= retain_budget:
-                            break
-
                 remaining = [card for card in self.hand if id(card) not in retained_ids]
                 flush_hand = should_flush(self, owner)
 
@@ -1721,8 +1706,6 @@ class CombatState:
                     self.hand = list(retained)
                 else:
                     self.hand = list(retained) + remaining
-
-                self._pending_retain_count[state.player_state.player_id] = 0
 
     # ---- Enemy Turn ----
 
@@ -2157,11 +2140,6 @@ class CombatState:
                     self,
                 )
         self._power_events_this_turn.append((target, power_id, amount, applier))
-
-    def request_retain(self, owner: Creature, count: int) -> None:
-        if self.combat_player_state_for(owner) is not None and count > 0:
-            player_id = self.combat_player_state_for(owner).player_state.player_id
-            self._pending_retain_count[player_id] = self._pending_retain_count.get(player_id, 0) + count
 
     def request_discard(self, owner: Creature, count: int) -> None:
         from sts2_env.core.hooks import fire_after_card_discarded

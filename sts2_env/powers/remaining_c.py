@@ -1693,8 +1693,8 @@ class ToricToughnessPower(PowerInstance):
 # TrackingPower
 # ---------------------------------------------------------------------------
 class TrackingPower(PowerInstance):
-    """Powered attacks from owner (or owner's pets) deal Amount multiplier
-    damage against Weak targets.
+    """Powered attacks from owner (or owner's pets) deal extra damage against
+    Weak targets.
 
     C# ref: TrackingPower.cs
     - ModifyDamageMultiplicative: Amount multiplier when dealer is owner
@@ -1718,7 +1718,11 @@ class TrackingPower(PowerInstance):
                 return 1.0
         if target is None or not target.has_power(PowerId.WEAK):
             return 1.0
-        return float(self.amount)
+        # v0.111.1 (Major Update #3 patch notes): "double damage" -> "50% more damage".
+        # Tracking.cs still applies 2 on the first play and 1 after; the first
+        # play now gives x1.5. ponytail: each further Tracking assumed +50%
+        # (x2.0, x2.5, ...) — the stacking rule is not in the sources.
+        return 1.0 + 0.5 * (self.amount - 1)
 
 
 # ---------------------------------------------------------------------------

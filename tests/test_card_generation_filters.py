@@ -79,8 +79,9 @@ def test_card_generation_filters_multiplayer_constraints_like_reference():
     # to CardMultiplayerConstraint.None, so it is eligible in multiplayer too.
     assert CardId.STRATAGEM in singleplayer_colorless
     assert CardId.STRATAGEM in multiplayer_colorless
+    # v0.111.1 (Codex changelog 1.4.0): Well-Laid Plans lost its singleplayer-only constraint.
     assert CardId.WELL_LAID_PLANS in singleplayer_silent
-    assert CardId.WELL_LAID_PLANS not in multiplayer_silent
+    assert CardId.WELL_LAID_PLANS in multiplayer_silent
 
 
 def test_basic_strike_transform_excludes_only_basic_strike_defend_candidates():

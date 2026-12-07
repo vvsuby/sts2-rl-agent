@@ -588,6 +588,10 @@ class PoisonPower(PowerInstance):
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side != owner.side:
             return
+        self.trigger(owner, combat)
+
+    def trigger(self, owner: Creature, combat: CombatState) -> None:
+        """One Poison trigger: the turn-start tick, also used by Outbreak (v0.111.1)."""
         if owner.is_alive and self.amount > 0:
             opponents = [creature for creature in combat.get_enemies_of(owner) if creature.is_alive]
             trigger_count = min(
@@ -887,26 +891,23 @@ class RetainHandPower(PowerInstance):
 
 
 class WellLaidPlansPower(PowerInstance):
-    """Retain up to Amount card(s) at end of turn.
+    """At the end of your turn, you no longer discard your Hand.
 
-    C# hook: BeforeFlushLate — lets the player choose cards to retain.
-    In the simulator, this is handled by the combat layer; this power
-    just exposes the retain count.
+    v0.111.1 rework (Major Update #3 patch notes; Codex changelog 1.4.0:
+    StackType Counter -> Single). Was: retain up to Amount chosen card(s).
+    Like RetainHandPower, but permanent.
     """
 
     power_type = PowerType.BUFF
-    stack_type = PowerStackType.COUNTER
+    stack_type = PowerStackType.SINGLE
 
-    def __init__(self, amount: int):
+    def __init__(self, amount: int = 1):
         super().__init__(PowerId.WELL_LAID_PLANS, amount)
 
-    def before_flush_late(self, owner: Creature, flushing_owner: Creature, combat: CombatState) -> None:
-        if flushing_owner is owner and owner.is_player:
-            from sts2_env.core.hooks import should_flush
-
-            if not should_flush(combat, owner):
-                return
-            combat.request_retain(owner, self.amount)
+    def should_flush(self, owner: Creature, flushing_owner: Creature, combat: CombatState) -> bool | None:
+        if flushing_owner is owner:
+            return False
+        return None
 
 
 class WraithFormPower(PowerInstance):

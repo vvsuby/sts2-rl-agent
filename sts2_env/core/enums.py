@@ -1124,3 +1124,6 @@ class CardId(Enum):
     DEPRECATED_CARD = auto()
 
     GENERIC = auto()
+
+    # v0.111.1 (Major Update #3) additions — appended so existing values keep their numbers.
+    SIDESTEP = auto()

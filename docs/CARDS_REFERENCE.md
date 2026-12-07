@@ -24,7 +24,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** silent
 - **Cost:** 1
 - **Type:** Power
-- **Rarity:** Rare
+- **Rarity:** Uncommon
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
@@ -199,7 +199,7 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** {DexterityPower: 2}
 - **Effect:** (see decompiled Anticipate.cs)
-- **Upgrade:** Dexterity+1
+- **Upgrade:** Dexterity+2
 
 ### Apotheosis
 - **ID:** APOTHEOSIS
@@ -2247,7 +2247,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** silent
 - **Cost:** 1
 - **Type:** Attack
-- **Rarity:** Rare
+- **Rarity:** Uncommon
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
@@ -2459,7 +2459,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Cards: 6}
+- **Vars:** {Cards: 2}
 - **Effect:** (see decompiled Expertise.cs)
 - **Upgrade:** Cards+1
 
@@ -2715,7 +2715,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** silent
 - **Cost:** 2
 - **Type:** Skill
-- **Rarity:** Uncommon
+- **Rarity:** Rare
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
@@ -2771,7 +2771,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AllEnemies
 - **Keywords:** Sly
 - **Tags:** None
-- **Vars:** {Damage: 6}
+- **Vars:** {Damage: 7}
 - **Effect:** (see decompiled FlickFlack.cs)
 - **Upgrade:** Damage+2
 
@@ -3324,15 +3324,15 @@ Game version: see GAME_VERSIONS.md.
 ### Haze
 - **ID:** HAZE
 - **Color:** silent
-- **Cost:** 3
+- **Cost:** 2
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** AllEnemies
-- **Keywords:** Sly
+- **Keywords:** None
 - **Tags:** None
-- **Vars:** {PoisonPower: 4}
+- **Vars:** {PoisonPower: 4, WeakPower: 1}
 - **Effect:** (see decompiled Haze.cs)
-- **Upgrade:** Poison+2
+- **Upgrade:** Poison+2; Weak+1
 
 ### Headbutt
 - **ID:** HEADBUTT
@@ -4320,7 +4320,7 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** {CalcBase: 0, CalculationExtra: 1, ValueProp.Move: dynamic}
 - **Effect:** (see decompiled Mirage.cs)
-- **Upgrade:** Cost-1
+- **Upgrade:** Remove Exhaust
 
 ### Misery
 - **ID:** MISERY
@@ -4663,15 +4663,15 @@ Game version: see GAME_VERSIONS.md.
 ### Outbreak
 - **ID:** OUTBREAK_CARD
 - **Color:** silent
-- **Cost:** 1
-- **Type:** Power
-- **Rarity:** Uncommon
-- **Target:** Self
+- **Cost:** 3
+- **Type:** Skill
+- **Rarity:** Rare
+- **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {OutbreakPower: 11, Repeat: 3}
+- **Vars:** {PoisonPower: 9}
 - **Effect:** (see decompiled Outbreak.cs)
-- **Upgrade:** OutbreakPower+4
+- **Upgrade:** Poison+3
 
 ### Outmaneuver
 - **ID:** OUTMANEUVER
@@ -5985,6 +5985,19 @@ Game version: see GAME_VERSIONS.md.
 - **Vars:** {OstyDamage: 5, SicEmPower: 3}
 - **Effect:** (see decompiled SicEm.cs)
 - **Upgrade:** OstyDamage+1; SicEmPower+1
+
+### Sidestep
+- **ID:** SIDESTEP
+- **Color:** silent
+- **Cost:** 0
+- **Type:** Skill
+- **Rarity:** Uncommon
+- **Target:** Self
+- **Keywords:** None
+- **Tags:** None
+- **Vars:** {Energy: 1}
+- **Effect:** v0.111.1 rework of Scare (no decompiled source; patch notes + Codex changelog 1.4.0)
+- **Upgrade:** Energy+1
 
 ### SignalBoost
 - **ID:** SIGNAL_BOOST
@@ -7380,15 +7393,15 @@ Game version: see GAME_VERSIONS.md.
 ### WellLaidPlans
 - **ID:** WELL_LAID_PLANS
 - **Color:** silent
-- **Cost:** 1
+- **Cost:** 2
 - **Type:** Power
-- **Rarity:** Uncommon
+- **Rarity:** Rare
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {RetainAmount: 1}
+- **Vars:** None
 - **Effect:** (see decompiled WellLaidPlans.cs)
-- **Upgrade:** RetainAmount+1
+- **Upgrade:** Cost-1
 
 ### Whirlwind
 - **ID:** WHIRLWIND

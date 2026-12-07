@@ -34,6 +34,22 @@ V0_111_1_METADATA_OVERRIDES: dict[CardId, dict[str, object]] = {
     CardId.DOMINATE: {"rarity": CardRarity.RARE},
     CardId.TAUNT: {"rarity": CardRarity.COMMON},
     CardId.EXPECT_A_FIGHT: {"cost": 3, "gains_block": True},
+    CardId.ACCELERANT: {"rarity": CardRarity.UNCOMMON},
+    CardId.ECHOING_SLASH: {"rarity": CardRarity.UNCOMMON},
+    CardId.FLANKING: {"rarity": CardRarity.RARE},
+    CardId.HAZE: {"cost": 2, "keywords": frozenset()},
+    CardId.NIGHTMARE: {"can_be_generated_in_combat": False},
+    CardId.OUTBREAK_CARD: {
+        "cost": 3,
+        "card_type": CardType.SKILL,
+        "target_type": TargetType.ALL_ENEMIES,
+        "rarity": CardRarity.RARE,
+    },
+    CardId.WELL_LAID_PLANS: {
+        "cost": 2,
+        "rarity": CardRarity.RARE,
+        "multiplayer_constraint": MULTIPLAYER_CONSTRAINT_NONE,
+    },
 }
 BASE_CONSTRUCTOR_RE = re.compile(
     r":\s*base\(\s*"

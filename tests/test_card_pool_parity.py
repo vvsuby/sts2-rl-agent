@@ -20,6 +20,9 @@ _CARD_POOL_CLASS_RE = re.compile(r"ModelDb\.Card<([A-Za-z0-9_]+)>\(\)")
 _EXPLICIT_CARD_ALIASES = {
     "Sloth": ("SLOTH_STATUS",),
 }
+# decompiled/ is v0.107.1. v0.111.1 (Major Update #3 patch notes) replaced Scare with
+# Sidestep in the Silent pool; same slot assumed.
+_V0_111_1_POOL_SUBSTITUTIONS = {CardId.SCARE: CardId.SIDESTEP}
 
 
 def _snake_case(name: str) -> str:
@@ -43,8 +46,8 @@ def _card_id_for_reference_class(name: str) -> CardId:
 def _reference_pool(pool_name: str) -> tuple[CardId, ...]:
     text = (_CARD_POOL_DIR / f"{pool_name}CardPool.cs").read_text()
     return tuple(
-        _card_id_for_reference_class(name)
-        for name in _CARD_POOL_CLASS_RE.findall(text)
+        _V0_111_1_POOL_SUBSTITUTIONS.get(card_id, card_id)
+        for card_id in map(_card_id_for_reference_class, _CARD_POOL_CLASS_RE.findall(text))
     )
 
 

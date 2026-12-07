@@ -551,7 +551,8 @@ SILENT_CARD_POOL: tuple[CardId, ...] = (
     CardId.FLANKING,
     CardId.FLECHETTES,
     CardId.FLICK_FLACK,
-    CardId.SCARE,
+    # v0.111.1: Scare renamed/reworked to Sidestep; kept in Scare's slot (pool order assumed unchanged).
+    CardId.SIDESTEP,
     CardId.FOOTWORK,
     CardId.GRAND_FINALE,
     CardId.HAND_TRICK,
