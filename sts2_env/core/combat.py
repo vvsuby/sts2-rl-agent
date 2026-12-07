@@ -1461,6 +1461,9 @@ class CombatState:
         if not spend_energy:
             energy_value = owner_state.energy if card.has_energy_cost_x else self.modified_card_cost(owner, card)
 
+        # A card auto-played from inside another card's effect (Eidolon, Uproar)
+        # must not drop the outer play, or the outer card never leaves the play pile.
+        outer_play = self._pending_play
         self._pending_play = {
             "card": card,
             "target": target,
@@ -1474,6 +1477,8 @@ class CombatState:
             "awaiting_after_hook": False,
         }
         self._resume_pending_play()
+        if self._pending_play is None and outer_play is not None:
+            self._pending_play = outer_play
 
     def _resume_pending_play(self) -> None:
         from sts2_env.core.hooks import fire_after_card_played, fire_before_card_played
