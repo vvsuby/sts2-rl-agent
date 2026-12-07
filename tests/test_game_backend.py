@@ -18,6 +18,7 @@ import pytest
 from sts2_env.core.constants import MAX_ENEMIES, MAX_HAND_SIZE, POTION_ACTION_START, POTION_TARGET_OPTIONS
 from sts2_env.core.enums import CardId, IntentType, PowerId
 from sts2_env.game import observation as gobs
+from sts2_env.game.bot import GameHeuristicBot, choose_action
 from sts2_env.game.env import L, fallback_command, legal_actions
 from sts2_env.gym_env import run_env as R
 from sts2_env.gym_env.observation import (
@@ -166,6 +167,70 @@ def test_missing_cli_dir_is_a_clear_error(monkeypatch):
         STS2GameEnv()
 
 
+# ------------------------------------------------------------------------ bot
+
+def _mask(state, selected=frozenset()):
+    mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)
+    for k in legal_actions(state, selected):
+        mask[k] = 1
+    if not mask.any():
+        mask[0] = 1
+    return mask
+
+
+def _variants(state):
+    """The fixture plus low / full HP, broke / rich and a late round."""
+    yield state
+    for hp, gold, rnd in ((1, 0, 9), (80, 999, 1)):
+        s = copy.deepcopy(state)
+        s.setdefault("player", {}).update(hp=hp, gold=gold)
+        s["round"] = rnd
+        yield s
+
+
+@pytest.mark.parametrize("name", sorted(STATES))
+def test_bot_always_picks_a_masked_action(name):
+    for s in _variants(STATES[name]):
+        mask = _mask(s)
+        assert mask[choose_action(s, mask)]
+
+
+def test_bot_combat_rules():
+    s = STATES["combat_multi"]
+    pick = legal_actions(s)[choose_action(s, _mask(s))]
+    # Strike kills the 6-HP Eye with Teeth: kill bonus beats every other play.
+    assert pick["action"] == "play_card" and pick["args"] == {"card_index": 2, "target_index": 0}
+    idle = dict(s, hand=[dict(c, can_play=False) for c in s["hand"]], player=dict(s["player"], potions=[]))
+    assert choose_action(idle, _mask(idle)) == L.combat_start  # nothing to play: end turn
+
+
+def test_bot_out_of_combat_rules():
+    rest = copy.deepcopy(STATES["rest_site"])
+    assert choose_action(rest, _mask(rest)) == L.rest_start + 1  # 62/80 HP: smith
+    rest["player"]["hp"] = 20
+    assert choose_action(rest, _mask(rest)) == L.rest_start  # 20/80 HP: heal
+    reward = STATES["card_reward"]
+    assert choose_action(reward, _mask(reward)) == L.card_reward_start + 2  # Anger is a strong pick
+    shop = STATES["shop"]
+    assert legal_actions(shop)[choose_action(shop, _mask(shop))]["action"] == "buy_card"
+
+
+def test_bot_card_select_toggles_then_confirms():
+    s = dict(STATES["card_select"], min_select=2, max_select=3)
+    s["context"] = dict(s["context"], room_type="Shop")
+    s["cards"] = s["cards"] + [{"index": 5, "id": "CARD.REGRET", "type": "Curse", "cost": -1}]
+    selected: set[int] = set()
+    for _ in range(10):
+        mask = _mask(s, selected)
+        a = choose_action(s, mask, selected)
+        assert mask[a]
+        if a == L.combat_start:
+            break
+        assert a - 1 not in selected  # never un-toggles
+        selected.add(a - 1)
+    assert a == L.combat_start and len(selected) == 2 and 5 in selected  # the curse goes first
+
+
 # --------------------------------------------------------------------- engine
 
 needs_engine = pytest.mark.skipif(not os.environ.get("STS2_CLI_DIR"), reason="STS2_CLI_DIR not set")
@@ -223,3 +288,24 @@ def test_same_seed_same_run():
     finally:
         env.close()
     assert first == second
+
+
+@needs_engine
+@pytest.mark.parametrize("character", CHARACTERS)
+def test_bot_finishes_a_run(character):
+    from sts2_env.game.env import STS2GameEnv
+
+    env = STS2GameEnv(character_id=character, reward_shaping=True, **ALL_FLAGS)
+    bot = GameHeuristicBot()
+    try:
+        obs, info = env.reset(seed=0)
+        done, steps = False, 0
+        while not done:
+            action = bot.select(env)
+            assert env.action_masks()[action]
+            obs, reward, terminated, truncated, info = env.step(action)
+            done, steps = terminated or truncated, steps + 1
+    finally:
+        env.close()
+    assert terminated and info["engine_error"] is None, info
+    assert steps > 10
