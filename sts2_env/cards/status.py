@@ -38,7 +38,8 @@ from sts2_env.core.combat import CombatState
 
 BURN_DAMAGE = 2
 DECAY_DAMAGE = 2
-BRIGHTEST_FLAME_MAX_HP = 1
+# v0.111.1 (Major Update #3 patch notes): 1 -> 2
+BRIGHTEST_FLAME_MAX_HP = 2
 GUILTY_MAX_COMBATS = 5
 SOVEREIGN_BLADE_BASE_DAMAGE = 10
 
@@ -545,7 +546,8 @@ def make_maul(upgraded: bool = False) -> CardInstance:
         card_id=CardId.MAUL, cost=1, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.ANCIENT,
         base_damage=6 if upgraded else 5, upgraded=upgraded,
-        effect_vars={"increase": 2 if upgraded else 1},
+        # v0.111.1 (Major Update #3 patch notes): increase 1(2) -> 2(3)
+        effect_vars={"increase": 3 if upgraded else 2},
         instance_id=_get_next_id(),
     )
 
@@ -610,7 +612,8 @@ def make_relax(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.RELAX, cost=3, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.ANCIENT,
-        base_block=17 if upgraded else 15, upgraded=upgraded,
+        # v0.111.1 (Major Update #3 patch notes): block 15(17) -> 16(18)
+        base_block=18 if upgraded else 16, upgraded=upgraded,
         keywords=frozenset({"exhaust"}),
         effect_vars={
             "cards": 3 if upgraded else 2,
@@ -629,7 +632,8 @@ def whistle_effect(card: CardInstance, combat: CombatState, target: Creature | N
 
 def make_whistle(upgraded: bool = False) -> CardInstance:
     return CardInstance(
-        card_id=CardId.WHISTLE, cost=3, card_type=CardType.ATTACK,
+        # v0.111.1 (Major Update #3 patch notes): cost 3 -> 2
+        card_id=CardId.WHISTLE, cost=2, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.ANCIENT,
         base_damage=44 if upgraded else 33, upgraded=upgraded,
         keywords=frozenset({"exhaust"}), instance_id=_get_next_id(),

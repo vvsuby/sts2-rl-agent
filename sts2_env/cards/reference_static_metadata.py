@@ -231,6 +231,12 @@ def _coerce_reference_rarity(name: str) -> CardRarity:
     return CardRarity[name.upper()]
 
 
+# Canonical energy costs changed after v0.107.1 (the decompiled source is v0.107.1).
+V0_111_1_COST_OVERRIDES: dict[CardId, int] = {
+    CardId.WHISTLE: 2,  # v0.111.1 (Major Update #3 patch notes): 3 -> 2
+}
+
+
 def reference_metadata_from_source(path: Path) -> ReferenceCardStaticMetadata | None:
     if card_id_for_reference_class(path.stem) is None:
         return None
@@ -259,7 +265,9 @@ def reference_metadata_from_source(path: Path) -> ReferenceCardStaticMetadata | 
 
     return ReferenceCardStaticMetadata(
         card_id=card_id_for_reference_class(path.stem),
-        cost=int(constructor_match.group("cost")),
+        cost=V0_111_1_COST_OVERRIDES.get(
+            card_id_for_reference_class(path.stem), int(constructor_match.group("cost"))
+        ),
         card_type=CardType[constructor_match.group("card_type").upper()],
         target_type=TargetType[snake_case(constructor_match.group("target_type")).upper()],
         rarity=_coerce_reference_rarity(constructor_match.group("rarity")),
