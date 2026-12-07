@@ -197,6 +197,9 @@ def main(argv: list[str]) -> int:
                         "climbs ~8 GB/episode regardless of gc.collect(). "
                         "Killing the worker process after each ep guarantees "
                         "page release. Costs ~1 sec spawn overhead per ep.")
+    p.add_argument("--backend", choices=["sim", "game"], default="sim",
+                   help="Only 'sim' is supported: the heuristic bot reads "
+                        "simulator internals (RunManager, combat state).")
     p.add_argument("--keep-tmp", action="store_true",
                    help="Keep per-episode .npz scratch files (debug).")
     p.add_argument("--skip-merge", action="store_true",
@@ -207,6 +210,9 @@ def main(argv: list[str]) -> int:
                         "when the merge step risks OOM on a memory-constrained "
                         "machine.")
     args = p.parse_args(argv)
+    if args.backend != "sim":
+        p.error("--backend game is not supported here: the heuristic bot reads "
+                "simulator internals, so BC data can only be collected with --backend sim")
 
     env_kw = dict(
         character_id="Ironclad", max_acts=args.max_acts,

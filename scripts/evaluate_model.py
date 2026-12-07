@@ -41,6 +41,10 @@ def main(argv: list[str]) -> int:
         help="Use stochastic policy sampling (default: deterministic).",
     )
     parser.add_argument("--seed-offset", type=int, default=10_000)
+    parser.add_argument(
+        "--backend", choices=["sim", "game"], default="sim",
+        help="'sim' (Python simulator) or 'game' (real game via sts2-cli, needs STS2_CLI_DIR).",
+    )
     args = parser.parse_args(argv)
 
     model_path = Path(args.model_path)
@@ -55,10 +59,10 @@ def main(argv: list[str]) -> int:
         print("Requires sb3-contrib. Install with: pip install 'sts2-rl-agent[train]'")
         return 1
 
-    from sts2_env.gym_env.run_env import STS2RunEnv
+    from sts2_env.game import run_env_class
 
     env = ActionMasker(
-        STS2RunEnv(
+        run_env_class(args.backend)(
             character_id=args.character_id,
             ascension_level=args.ascension_level,
             max_steps=args.max_steps,
@@ -111,15 +115,13 @@ def main(argv: list[str]) -> int:
             ep_reward += reward
             steps += 1
             done = term or trunc
-        mgr = env.unwrapped._mgr if hasattr(env.unwrapped, "_mgr") else None
-        if mgr is not None and mgr.player_won:
+        # Both backends report player_won and floor in info.
+        if info.get("player_won"):
             wins += 1
             win_seeds.append(seed)
         total_rewards.append(ep_reward)
         episode_lengths.append(steps)
-        floors_reached.append(
-            mgr.run_state.total_floor if mgr is not None and mgr.run_state else 0
-        )
+        floors_reached.append(info.get("floor", 0))
 
     print(f"Win rate:       {wins / args.episodes:.1%}")
     if win_seeds:

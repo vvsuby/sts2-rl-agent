@@ -18,7 +18,8 @@ from pathlib import Path
 
 import numpy as np
 
-from sts2_env.gym_env.run_env import DEFAULT_MAX_STEPS, STS2RunEnv
+from sts2_env.game import run_env_class
+from sts2_env.gym_env.run_env import DEFAULT_MAX_STEPS
 
 
 def _build_winrate_callback(window: int = 200):
@@ -81,6 +82,7 @@ def make_masked_env(
     heuristic_shaping: bool = False,
     end_on_act_clear: bool = False,
     enable_neow: bool = True,
+    backend: str = "sim",
 ):
     """Create a masked env factory for vectorised envs.
 
@@ -100,8 +102,10 @@ def make_masked_env(
         # STS2RunEnv which actually implements ``action_masks``.
         return env.unwrapped.action_masks()
 
+    env_cls = run_env_class(backend)
+
     def _init():
-        env = STS2RunEnv(
+        env = env_cls(
             character_id=character_id,
             ascension_level=ascension_level,
             max_steps=max_steps,
@@ -171,6 +175,7 @@ def train(args):
     print(f"  learning_rate:   {args.lr}")
     print(f"  batch_size:      {args.batch_size}")
     print(f"  output_dir:      {args.output_dir}")
+    print(f"  backend:         {args.backend}")
     print()
 
     output_dir = Path(args.output_dir)
@@ -193,6 +198,7 @@ def train(args):
         heuristic_shaping=args.heuristic_shaping,
         end_on_act_clear=args.end_on_act_clear,
         enable_neow=not args.disable_neow,
+        backend=args.backend,
     )
 
     if args.n_envs > 1:
@@ -307,6 +313,7 @@ def train(args):
         include_future_intents=args.include_future_intents,
         enable_neow=not args.disable_neow,
         n_episodes=100,
+        backend=args.backend,
     )
 
     train_env.close()
@@ -331,6 +338,7 @@ def evaluate(
     include_future_intents: bool = False,
     enable_neow: bool = True,
     n_episodes: int = 100,
+    backend: str = "sim",
 ):
     """Evaluate a trained model on the full-run environment."""
     from sb3_contrib.common.wrappers import ActionMasker
@@ -339,7 +347,7 @@ def evaluate(
         return env.action_masks()
 
     env = ActionMasker(
-        STS2RunEnv(
+        run_env_class(backend)(
             character_id=character_id,
             ascension_level=ascension_level,
             max_steps=max_steps,
@@ -375,16 +383,13 @@ def evaluate(
             ep_reward += reward
             steps += 1
             done = terminated or truncated
-        # Read win flag directly so shaping doesn't confuse the check.
-        mgr = env.unwrapped._mgr if hasattr(env.unwrapped, "_mgr") else None
-        if mgr is not None and mgr.player_won:
+        # Read the win flag from info (not the reward) so shaping doesn't
+        # confuse the check; both backends report player_won and floor.
+        if info.get("player_won"):
             wins += 1
         total_rewards.append(ep_reward)
         episode_lengths.append(steps)
-        if mgr is not None and mgr.run_state is not None:
-            floors_reached.append(mgr.run_state.total_floor)
-        else:
-            floors_reached.append(0)
+        floors_reached.append(info.get("floor", 0))
 
     print(f"Ascension:        {ascension_level}")
     print(f"Episodes:         {n_episodes}")
@@ -419,9 +424,10 @@ def random_baseline(
     include_future_intents: bool = False,
     enable_neow: bool = True,
     n_episodes: int = 100,
+    backend: str = "sim",
 ):
     """Run a random-action baseline for comparison."""
-    env = STS2RunEnv(
+    env = run_env_class(backend)(
         character_id=character_id,
         ascension_level=ascension_level,
         max_steps=max_steps,
@@ -452,10 +458,10 @@ def random_baseline(
             obs, reward, terminated, truncated, info = env.step(action)
             ep_reward += reward
             done = terminated or truncated
-        if env._mgr is not None and env._mgr.player_won:
+        if info.get("player_won"):
             wins += 1
         total_rewards.append(ep_reward)
-        floors_reached.append(env._mgr.run_state.total_floor if env._mgr else 0)
+        floors_reached.append(info.get("floor", 0))
 
     print("=== Random Baseline ===")
     print(f"Ascension:        {ascension_level}")
@@ -668,6 +674,12 @@ def main():
              "with checkpoints trained before the Neow phase was added.",
     )
     parser.add_argument(
+        "--backend", choices=["sim", "game"], default="sim",
+        help="Environment backend: 'sim' (Python simulator, default) or "
+             "'game' (the real game via sts2-cli; needs STS2_CLI_DIR, see "
+             "docs/GAME_BACKEND.md).",
+    )
+    parser.add_argument(
         "--save-freq", type=int, default=0,
         help="If > 0, also write a checkpoint every N training steps to "
              "<output-dir>/checkpoints/. Independent of best_model. "
@@ -690,6 +702,7 @@ def main():
             include_future_intents=args.include_future_intents,
             enable_neow=not args.disable_neow,
             n_episodes=100,
+            backend=args.backend,
         )
     else:
         print("Running random baseline for reference...")
@@ -706,6 +719,7 @@ def main():
             include_map_lookahead=args.include_map_lookahead,
             enable_neow=not args.disable_neow,
             n_episodes=50,
+            backend=args.backend,
         )
         print()
         train(args)
