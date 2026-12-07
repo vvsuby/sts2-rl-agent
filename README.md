@@ -1,8 +1,55 @@
-# STS2 RL Agent — Climbing the Spire with Reinforcement Learning
+<p align="center">
+  <img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2868840/library_hero.jpg" alt="Slay the Spire 2 key art" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2868840/logo.png" alt="Slay the Spire 2" width="320">
+</p>
+
+<h1 align="center">STS2 RL Agent</h1>
+
+<p align="center">
+  <b>Climbing the Spire with reinforcement learning</b><br>
+  Behavior cloning from a heuristic bot, then PPO fine-tuning, in a headless Python re-implementation of <i>Slay the Spire 2</i>.
+</p>
+
+<p align="center">
+  <img alt="game: v0.111.1" src="https://img.shields.io/badge/game-v0.111.1-8b1e1e?style=for-the-badge">
+  <img alt="python: 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab?style=for-the-badge&logo=python&logoColor=white">
+  <img alt="tests: 4,958 passing" src="https://img.shields.io/badge/tests-4%2C958%20passing-2e7d32?style=for-the-badge">
+  <img alt="RL: BC + PPO" src="https://img.shields.io/badge/RL-BC%20%2B%20PPO-c9a227?style=for-the-badge">
+  <img alt="fan project: unofficial" src="https://img.shields.io/badge/fan%20project-unofficial-4a4a4a?style=for-the-badge">
+</p>
+
+<p align="center">
+  <a href="#why-this-is-hard">Why it is hard</a> ·
+  <a href="#approach">Approach</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#repository-layout">Layout</a> ·
+  <a href="#performance">Performance</a> ·
+  <a href="#attribution">Attribution</a>
+</p>
+
+---
 
 A reinforcement learning agent that learns to play **Slay the Spire 2** end-to-end (combat, map, card rewards, events, shops, rest sites) through a headless Python simulator. The agent uses **Behavior Cloning** on a heuristic baseline followed by **PPO fine-tune** with action masking, reaching **~9.6% Act 1 win rate** in 1M environment steps — roughly 10× the sample efficiency of from-scratch RL on the same environment.
 
-> ⚠️ **Built on prior work**: This repository starts from the simulator scaffolding of [zhiyue/sts2-rl-agent](https://github.com/zhiyue/sts2-rl-agent) and adds a BC + PPO learning pipeline on top of it. See [Attribution](#attribution) for what each side contributes.
+| At a glance | |
+|---|---|
+| **Game version** | v0.111.1 (Major Update #3) |
+| **Characters in the simulator** | Ironclad · Silent · Defect · Necrobinder · Regent |
+| **Trained so far** | Ironclad, Act 1 |
+| **Best measured result** | 9.6% Act 1 win rate, BC + PPO (simulator as of game v0.106.1, 2026-05) |
+| **Tests** | 4,958 passing with the decompile (2026-12-07) |
+
+<p align="center">
+  <img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2868840/1a373a95229aab0cfd97f553ecbe86092364bb9c/ss_1a373a95229aab0cfd97f553ecbe86092364bb9c.600x338.jpg" alt="Slay the Spire 2 screenshot" width="32%">
+  <img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2868840/f3af7cb9693b9c4b6a7555227db3fef943db3992/ss_f3af7cb9693b9c4b6a7555227db3fef943db3992.600x338.jpg" alt="Slay the Spire 2 screenshot" width="32%">
+  <img src="https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/2868840/c3db69efd984ef012ae85c5b426663720152f0a4/ss_c3db69efd984ef012ae85c5b426663720152f0a4.600x338.jpg" alt="Slay the Spire 2 screenshot" width="32%">
+</p>
+
+> [!NOTE]
+> **Built on prior work.** This repository starts from the simulator scaffolding of [zhiyue/sts2-rl-agent](https://github.com/zhiyue/sts2-rl-agent) and adds a BC + PPO learning pipeline on top of it. See [Attribution](#attribution) for what each side contributes.
 
 ---
 
@@ -16,6 +63,7 @@ Slay the Spire 2 is a single-agent **roguelike deck-builder** that combines thre
 
 As of 2025, no published RL agent has reliably cleared even Act 1 of STS1 or STS2 from raw observations; the only "winning" agents are pure heuristic search systems. This project explores whether a **heuristic-bootstrapped deep RL pipeline** can close that gap.
 
+> [!NOTE]
 > **Update (2026-12):** the sentence above is out of date. Since November 2026 there are RL agents (arXiv preprints), trained on the real game's own rules, that win complete runs: AlphaDefect ([arXiv:2611.31076](https://arxiv.org/abs/2611.31076), 62–80% at Ascension 10 across six characters) and a search-free transformer policy ([arXiv:2611.12088](https://arxiv.org/abs/2611.12088), about 80% at Ascension 0). This project has not been compared with them.
 
 ---
@@ -48,6 +96,7 @@ Key empirical findings:
 
 → **BC alone underperforms the heuristic it imitates** (sampling noise on a near-determined policy), but **BC + RL fine-tune gets back to the level of the lookahead bot it imitates** (and above the no-lookahead bot) by giving PPO a non-random starting point in a sparse-reward environment.
 
+> [!IMPORTANT]
 > **Status of these numbers (2026-12-07 review):**
 > - They date from 2026-05-27 (commit `a910f13`) and have not been re-measured since. Simulator and bot fixes made after that (2026-06-09 and 2026-12-07) change both the environment and the heuristic bot, so the current code will not reproduce them exactly.
 > - The model rows are 500-episode evaluations with stochastic action sampling and no fixed torch seed (`scripts/evaluate_model.py`). For a 9.6% rate at n = 500 the 95% interval is roughly ±2.6 points, so 9.6% and ~10% are not distinguishable.
@@ -81,7 +130,7 @@ dotnet tool install -g ilspycmd
 ilspycmd -p -o decompiled/ "C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64\sts2.dll"
 ```
 
-The `decompiled/` folder is **gitignored** (MegaCrit Games IP). Without it the code still runs, but the simulator prints a warning and plays by slightly different rules (some cards lose tags or end-of-turn effects, multiplayer-only cards enter the card pools), and 66 of the 4,472 tests fail (checked 2026-12-07). Decompile first if you want to train, evaluate or compare numbers.
+The `decompiled/` folder is **gitignored** (MegaCrit Games IP). Without it the code still runs, but the simulator prints a warning and plays by slightly different rules (some cards lose tags or end-of-turn effects, multiplayer-only cards enter the card pools), and 123 of the 4,958 tests fail (checked 2026-12-07, after the v0.111.1 update). Decompile first if you want to train, evaluate or compare numbers.
 
 ### 3. Train
 
@@ -155,7 +204,7 @@ sts2-rl-agent/
 │   ├── bot_eval.py / bot_narrate.py  heuristic-only sanity checks
 │   ├── narrate_episode.py       human-readable replay of one episode
 │   └── audit_*.py               sim-vs-decompile metadata cross-checks
-├── tests/              # ~4,500 unit + parity tests
+├── tests/              # ~5,000 unit + parity tests
 └── docs/               # Reference tables, training notes
 ```
 
@@ -209,6 +258,6 @@ This fork stands on the shoulders of all of the above.
 
 ## License & disclaimer
 
-Slay the Spire 2 © Mega Crit Games. This project is for **research and educational purposes only** and is not affiliated with or endorsed by Mega Crit. The decompiled game source is **not redistributed** in this repository (see [Decompile the game](#2-decompile-the-game-needed-for-faithful-rules)); only mechanic descriptions and validation tests are included.
+Slay the Spire 2 © Mega Crit Games. The banner, logo and screenshots at the top of this page are the game's official Steam store assets, shown by link from Steam's servers and not stored in this repository — see the game on [Steam](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/). This project is for **research and educational purposes only** and is not affiliated with or endorsed by Mega Crit. The decompiled game source is **not redistributed** in this repository (see [Decompile the game](#2-decompile-the-game-needed-for-faithful-rules)); only mechanic descriptions and validation tests are included.
 
 The upstream `zhiyue/sts2-rl-agent` does not specify an open-source license. This fork inherits the same "research / educational use" stance pending clarification from the upstream author.
