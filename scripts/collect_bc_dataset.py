@@ -60,15 +60,25 @@ def _run_one_episode(args_tuple):
     arrays back through the multiprocessing pipe (which would buffer in the
     main process and balloon memory).
     """
-    seed, env_kw, use_lookahead, only_wins, min_floor, tmp_dir = args_tuple
+    seed, env_kw, use_lookahead, only_wins, min_floor, tmp_dir, backend = args_tuple
     sys.path.insert(0, str(Path.cwd()))
-    from sts2_env.gym_env.run_env import STS2RunEnv
-    from sts2_env.heuristic_bot import HeuristicBot
+    from sts2_env.game import run_env_class
     import gc as _gc
 
-    env = STS2RunEnv(**env_kw)
-    bot = HeuristicBot(use_lookahead=use_lookahead)
-    obs, _info = env.reset(seed=seed)
+    env = run_env_class(backend)(**env_kw)
+    if backend == "game":
+        from sts2_env.game.bot import GameHeuristicBot
+        from sts2_env.game.client import GameEngineError
+        bot = GameHeuristicBot()
+        try:
+            obs, info = env.reset(seed=seed)
+        except GameEngineError as exc:  # engine would not start twice: skip, keep the collection
+            print(f"  ep {seed}: engine failed to start, skipped: {exc}", file=sys.stderr)
+            return (False, 0, None)
+    else:
+        from sts2_env.heuristic_bot import HeuristicBot
+        bot = HeuristicBot(use_lookahead=use_lookahead)
+        obs, info = env.reset(seed=seed)
     obs_keys = list(obs.keys())
     ep_obs: dict[str, list[np.ndarray]] = {k: [] for k in obs_keys}
     ep_masks: list[np.ndarray] = []
@@ -88,14 +98,14 @@ def _run_one_episode(args_tuple):
             ep_obs[k].append(np.asarray(obs[k]).copy())
         ep_masks.append(np.asarray(mask).copy())
         ep_actions.append(int(a))
-        obs, _r, term, trunc, _info = env.step(a)
+        obs, _r, term, trunc, info = env.step(a)
         steps += 1
         if steps % _STEPS_PER_GC == 0 and use_lookahead:
             _gc.collect()
         done = term or trunc
-    mgr = env._mgr
-    won = bool(mgr and mgr.player_won)
-    floor = mgr.run_state.total_floor if mgr is not None else 0
+    env.close()  # game backend: stops the engine process
+    won = bool(info.get("player_won"))
+    floor = info.get("floor", 0)
     keep = won or (not only_wins and floor >= min_floor)
     result_path = None
     if keep:
@@ -112,7 +122,7 @@ def _run_one_episode(args_tuple):
     # The previous code only ran cleanup inside the `keep` branch, so
     # 67% of episodes (the non-kept ones) leaked their deepcopy cycles
     # straight through to the next episode, defeating maxtasksperchild.
-    del ep_obs, ep_masks, ep_actions, env, bot, mgr, obs
+    del ep_obs, ep_masks, ep_actions, env, bot, obs
     _gc.collect()
     return (won, floor, result_path)
 
@@ -198,8 +208,10 @@ def main(argv: list[str]) -> int:
                         "Killing the worker process after each ep guarantees "
                         "page release. Costs ~1 sec spawn overhead per ep.")
     p.add_argument("--backend", choices=["sim", "game"], default="sim",
-                   help="Only 'sim' is supported: the heuristic bot reads "
-                        "simulator internals (RunManager, combat state).")
+                   help="'sim': HeuristicBot on the Python simulator. 'game': "
+                        "the JSON bot (sts2_env/game/bot.py) on the real game "
+                        "via sts2-cli, one engine process per episode; needs "
+                        "STS2_CLI_DIR. Same output format either way.")
     p.add_argument("--keep-tmp", action="store_true",
                    help="Keep per-episode .npz scratch files (debug).")
     p.add_argument("--skip-merge", action="store_true",
@@ -210,9 +222,8 @@ def main(argv: list[str]) -> int:
                         "when the merge step risks OOM on a memory-constrained "
                         "machine.")
     args = p.parse_args(argv)
-    if args.backend != "sim":
-        p.error("--backend game is not supported here: the heuristic bot reads "
-                "simulator internals, so BC data can only be collected with --backend sim")
+    if args.backend == "game" and args.lookahead:
+        p.error("--lookahead is simulator-only (the game bot has no lookahead)")
 
     env_kw = dict(
         character_id="Ironclad", max_acts=args.max_acts,
@@ -233,7 +244,7 @@ def main(argv: list[str]) -> int:
 
     work_items = [
         (ep + args.seed_offset, env_kw, args.lookahead,
-         args.only_wins, args.min_floor, tmp_dir)
+         args.only_wins, args.min_floor, tmp_dir, args.backend)
         for ep in range(args.episodes)
     ]
 
