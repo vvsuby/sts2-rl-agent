@@ -438,7 +438,7 @@ Game version: see GAME_VERSIONS.md.
 ### BeaconOfHope
 - **ID:** BEACON_OF_HOPE
 - **Color:** colorless
-- **Cost:** 1
+- **Cost:** 2
 - **Type:** Power
 - **Rarity:** Rare
 - **Target:** Self
@@ -5443,15 +5443,15 @@ Game version: see GAME_VERSIONS.md.
 ### Rend
 - **ID:** REND
 - **Color:** colorless
-- **Cost:** 2
+- **Cost:** 1
 - **Type:** Attack
 - **Rarity:** Rare
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {CalcBase: 15, ExtraDamage: 5, CalculatedDamage: dynamic}
+- **Vars:** {CalcBase: 10, ExtraDamage: 5, CalculatedDamage: dynamic}
 - **Effect:** (see decompiled Rend.cs)
-- **Upgrade:** ExtraDamage+3; CalcBase+3
+- **Upgrade:** ExtraDamage+3; CalcBase+2
 
 ### Resonance
 - **ID:** RESONANCE
@@ -5601,7 +5601,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** colorless
 - **Cost:** 1
 - **Type:** Attack
-- **Rarity:** Rare
+- **Rarity:** Uncommon
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
@@ -6290,7 +6290,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** colorless
 - **Cost:** 1
 - **Type:** Skill
-- **Rarity:** Uncommon
+- **Rarity:** Rare
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None

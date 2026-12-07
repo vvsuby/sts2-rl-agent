@@ -50,6 +50,11 @@ V0_111_1_METADATA_OVERRIDES: dict[CardId, dict[str, object]] = {
         "rarity": CardRarity.RARE,
         "multiplayer_constraint": MULTIPLAYER_CONSTRAINT_NONE,
     },
+    CardId.REND: {"cost": 1},
+    CardId.SALVO: {"rarity": CardRarity.UNCOMMON},
+    CardId.SPLASH: {"rarity": CardRarity.RARE},
+    CardId.BEACON_OF_HOPE: {"cost": 2},
+    CardId.ASCENDERS_BANE: {"can_be_generated_in_combat": False},
 }
 BASE_CONSTRUCTOR_RE = re.compile(
     r":\s*base\(\s*"

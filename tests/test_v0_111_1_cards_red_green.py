@@ -179,3 +179,50 @@ def test_inky_shiv_applies_weak_without_extra_damage():
     assert combat.play_card(shiv_index, 0)
     assert enemy.current_hp == 100 - shiv_damage
     assert enemy.get_power_amount(PowerId.WEAK) == 1
+
+
+def test_nightmare_and_ascenders_bane_cannot_be_generated_in_combat():
+    assert not card_metadata(CardId.NIGHTMARE).can_be_generated_in_combat
+    assert not card_metadata(CardId.ASCENDERS_BANE).can_be_generated_in_combat
+    assert CardId.NIGHTMARE not in eligible_character_cards("Silent", generation_context="combat")
+    assert CardId.NIGHTMARE in eligible_character_cards("Silent", generation_context=None)
+
+
+# --- Multiplayer-only and colorless ------------------------------------------
+
+def test_tank_owner_takes_fifty_percent_more_damage():
+    combat = _make_combat("Ironclad")
+    combat.hand = [ironclad.make_tank()]
+    assert combat.play_card(0)
+
+    assert calculate_damage(10, combat.enemies[0], combat.player, ValueProp.MOVE, combat) == 15
+
+
+def test_rend_costs_one_and_scales_from_ten():
+    combat = _make_combat()
+    enemy = combat.enemies[0]
+    enemy.apply_power(PowerId.WEAK, 1)
+    rend = colorless.make_rend()
+    assert rend.cost == 1
+    combat.hand = [rend]
+
+    assert combat.play_card(0, 0)
+    assert enemy.current_hp == 100 - (10 + 5)
+
+
+def test_rarity_and_cost_changes():
+    expected = {
+        CardId.BLOODLETTING: CardRarity.UNCOMMON,
+        CardId.CRUELTY_CARD: CardRarity.UNCOMMON,
+        CardId.DOMINATE: CardRarity.RARE,
+        CardId.TAUNT: CardRarity.COMMON,
+        CardId.ACCELERANT: CardRarity.UNCOMMON,
+        CardId.ECHOING_SLASH: CardRarity.UNCOMMON,
+        CardId.WELL_LAID_PLANS: CardRarity.RARE,
+        CardId.FLANKING: CardRarity.RARE,
+        CardId.SALVO: CardRarity.UNCOMMON,
+        CardId.SPLASH: CardRarity.RARE,
+    }
+    assert {card_id: create_card(card_id).rarity for card_id in expected} == expected
+    assert create_card(CardId.BEACON_OF_HOPE).cost == 2
+    assert create_card(CardId.OUTBREAK_CARD).target_type == TargetType.ALL_ENEMIES
