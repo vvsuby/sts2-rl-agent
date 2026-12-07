@@ -237,22 +237,19 @@ class TestNoEnergyGainPowerParity:
         combat.gain_energy(combat.player, 2)
         assert combat.energy == energy_before + 2
 
-    def test_applied_by_expect_a_fight(self):
-        """ExpectAFight.cs OnPlay: gain CalculatedEnergy (= Attacks in hand),
-        then `PowerCmd.Apply<NoEnergyGainPower>(1)` on the owner — the gained
-        energy stands, later gains this turn are blocked."""
+    def test_no_longer_applied_by_expect_a_fight(self):
+        """v0.111.1 rework (Major Update #3 patch notes): Expect a Fight now gains
+        Block and no longer applies NoEnergyGainPower."""
         combat = _make_combat()
         combat.hand = [make_expect_a_fight(), make_strike_ironclad(), make_strike_ironclad()]
-        combat.energy = 2
+        combat.energy = 3
 
-        # 2 (cost) paid, +2 gained (two Attacks in hand incl. ExpectAFight? No:
-        # ExpectAFight is a Skill -> CalculatedEnergy counts the 2 Strikes).
         assert combat.play_card(0)
-        assert combat.energy == 2
-        assert combat.player.has_power(PowerId.NO_ENERGY_GAIN)
+        assert combat.energy == 0
+        assert not combat.player.has_power(PowerId.NO_ENERGY_GAIN)
 
         combat.gain_energy(combat.player, 1)
-        assert combat.energy == 2
+        assert combat.energy == 1
 
 
 # ---------------------------------------------------------------------------

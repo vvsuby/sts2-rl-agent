@@ -1122,7 +1122,8 @@ def make_giant_rock(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.GIANT_ROCK, cost=1, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.STATUS,
-        base_damage=20 if upgraded else 16, upgraded=upgraded,
+        # v0.111.1 (Major Update #3 patch notes, Primal Force token): 16(20) -> 20(24)
+        base_damage=24 if upgraded else 20, upgraded=upgraded,
         instance_id=_get_next_id(),
     )
 

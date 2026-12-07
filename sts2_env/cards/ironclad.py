@@ -73,10 +73,10 @@ def _calculate_untargeted_card_damage(
         combat._active_card_source = previous_card_source
 
 
-def _gain_block(card: CardInstance, combat: CombatState) -> None:
-    """Gain block equal to card.base_block."""
+def _gain_block(card: CardInstance, combat: CombatState, amount: int | None = None) -> None:
+    """Gain block equal to card.base_block (or `amount` when given)."""
     owner = _owner(card, combat)
-    block = calculate_block(card.base_block, owner, ValueProp.MOVE, combat, card_source=card)
+    block = calculate_block(card.base_block if amount is None else amount, owner, ValueProp.MOVE, combat, card_source=card)
     before = owner.block
     owner.gain_block(block)
     gained = owner.block - before
@@ -273,7 +273,8 @@ def make_bloodletting(upgraded: bool = False) -> CardInstance:
         cost=0,
         card_type=CardType.SKILL,
         target_type=TargetType.SELF,
-        rarity=CardRarity.COMMON,
+        # v0.111.1 (Major Update #3 patch notes): Common -> Uncommon
+        rarity=CardRarity.UNCOMMON,
         effect_vars={"hp_loss": 3, "energy": 3 if upgraded else 2},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -543,7 +544,7 @@ def make_pommel_strike(upgraded: bool = False) -> CardInstance:
 def setup_strike(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     assert target is not None
     _deal_damage_to_target(card, combat, target)
-    strength = card.effect_vars.get("strength", 2)
+    strength = card.effect_vars.get("strength", 3)
     combat.apply_power_to(_owner(card, combat), PowerId.SETUP_STRIKE, strength)
 
 
@@ -555,7 +556,8 @@ def make_setup_strike(upgraded: bool = False) -> CardInstance:
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.COMMON,
         base_damage=9 if upgraded else 7,
-        effect_vars={"strength": 3 if upgraded else 2},
+        # v0.111.1 (Major Update #3 patch notes): Strength 2(3) -> 3(4)
+        effect_vars={"strength": 4 if upgraded else 3},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -939,7 +941,8 @@ def make_dominate(upgraded: bool = False) -> CardInstance:
         cost=1,
         card_type=CardType.SKILL,
         target_type=TargetType.ANY_ENEMY,
-        rarity=CardRarity.UNCOMMON,
+        # v0.111.1 (Major Update #3 patch notes): Uncommon -> Rare
+        rarity=CardRarity.RARE,
         effect_vars={"vulnerable": 2 if upgraded else 1, "strength_per_vulnerable": 1},
         keywords=kw,
         upgraded=upgraded,
@@ -1017,24 +1020,24 @@ def make_evil_eye(upgraded: bool = False) -> CardInstance:
 # --- Expect a Fight ---
 @register_effect(CardId.EXPECT_A_FIGHT)
 def expect_a_fight(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    # ExpectAFight.cs OnPlay: gain energy equal to the CalculatedVar multiplier
-    # (count of Attack cards in hand), then apply NoEnergyGainPower(1) to the
-    # owner's own creature — no more energy gain this side's turn.
+    # v0.111.1 rework (Major Update #3 patch notes, Codex changelog 1.4.0):
+    # "Gain 15(16) Block. Gains 5(8) additional Block for each Strength you have."
+    # Was: energy per Attack in hand + NoEnergyGain.
     owner = _owner(card, combat)
-    state = combat.combat_player_state_for(owner)
-    attack_count = sum(1 for c in state.hand if c.is_attack) if state is not None else 0
-    combat.gain_energy(owner, attack_count)
-    combat.apply_power_to(owner, PowerId.NO_ENERGY_GAIN, 1)
+    strength = owner.get_power_amount(PowerId.STRENGTH)
+    _gain_block(card, combat, card.effect_vars.get("calc_base", 15) + card.effect_vars.get("calc_extra", 5) * strength)
 
 
 def make_expect_a_fight(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.EXPECT_A_FIGHT,
-        cost=1 if upgraded else 2,
+        # v0.111.1: cost 2(1) -> 3 (upgrade no longer lowers cost);
+        # CalculationBase 15(16), CalculationExtra 5(8) per Strength.
+        cost=3,
         card_type=CardType.SKILL,
         target_type=TargetType.SELF,
         rarity=CardRarity.UNCOMMON,
-        effect_vars={"energy": 0, "calc_base": 0, "calc_extra": 1},
+        effect_vars={"calc_base": 16 if upgraded else 15, "calc_extra": 8 if upgraded else 5},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1125,9 +1128,9 @@ def make_flame_barrier(upgraded: bool = False) -> CardInstance:
 # --- Forgotten Ritual ---
 @register_effect(CardId.FORGOTTEN_RITUAL)
 def forgotten_ritual(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
+    # v0.111.1 (Major Update #3 patch notes): no longer requires a card to be
+    # Exhausted this turn to gain Energy.
     owner = _owner(card, combat)
-    if not combat.was_card_exhausted_this_turn(owner):
-        return
     energy = card.effect_vars.get("energy", 3)
     combat.gain_energy(owner, energy)
 
@@ -1227,7 +1230,8 @@ def make_howl_from_beyond(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ALL_ENEMIES,
         rarity=CardRarity.UNCOMMON,
-        base_damage=21 if upgraded else 16,
+        # v0.111.1 (Major Update #3 patch notes): 16(21) -> 18(24)
+        base_damage=24 if upgraded else 18,
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1398,8 +1402,9 @@ def make_rampage(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.UNCOMMON,
-        base_damage=9,
-        effect_vars={"increase": 9 if upgraded else 5},
+        # v0.111.1 (Major Update #3 patch notes): base 9 -> 10, scaling 5(9) -> 5(10)
+        base_damage=10,
+        effect_vars={"increase": 10 if upgraded else 5},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1592,8 +1597,9 @@ def make_taunt(upgraded: bool = False) -> CardInstance:
         cost=1,
         card_type=CardType.SKILL,
         target_type=TargetType.ANY_ENEMY,
-        rarity=CardRarity.UNCOMMON,
-        base_block=8 if upgraded else 7,
+        # v0.111.1 (Major Update #3 patch notes): Block 7(8) -> 6(7), Uncommon -> Common
+        rarity=CardRarity.COMMON,
+        base_block=7 if upgraded else 6,
         effect_vars={"vulnerable": 2 if upgraded else 1},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -1812,7 +1818,8 @@ def make_colossus(upgraded: bool = False) -> CardInstance:
         card_type=CardType.SKILL,
         target_type=TargetType.SELF,
         rarity=CardRarity.UNCOMMON,
-        base_block=8 if upgraded else 5,
+        # v0.111.1 (Major Update #3 patch notes): Block 5(8) -> 4(7)
+        base_block=7 if upgraded else 4,
         effect_vars={"colossus": 1},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -1853,7 +1860,7 @@ def make_conflagration(upgraded: bool = False) -> CardInstance:
 @register_effect(CardId.CRIMSON_MANTLE)
 def crimson_mantle(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
     owner = _owner(card, combat)
-    amount = card.effect_vars.get("crimson_mantle_power", 8)
+    amount = card.effect_vars.get("crimson_mantle_power", 7)
     combat.apply_power_to(owner, PowerId.CRIMSON_MANTLE, amount)
     power = owner.powers.get(PowerId.CRIMSON_MANTLE)
     increment = getattr(power, "increment_self_damage", None)
@@ -1868,7 +1875,8 @@ def make_crimson_mantle(upgraded: bool = False) -> CardInstance:
         card_type=CardType.POWER,
         target_type=TargetType.SELF,
         rarity=CardRarity.RARE,
-        effect_vars={"crimson_mantle_power": 10 if upgraded else 8},
+        # v0.111.1 (Major Update #3 patch notes): Block 8(10) -> 7(10)
+        effect_vars={"crimson_mantle_power": 10 if upgraded else 7},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -1887,7 +1895,8 @@ def make_cruelty(upgraded: bool = False) -> CardInstance:
         cost=1,
         card_type=CardType.POWER,
         target_type=TargetType.SELF,
-        rarity=CardRarity.RARE,
+        # v0.111.1 (Major Update #3 patch notes): Rare -> Uncommon
+        rarity=CardRarity.UNCOMMON,
         effect_vars={"cruelty_power": 50 if upgraded else 25},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -1915,7 +1924,7 @@ def make_dark_embrace(upgraded: bool = False) -> CardInstance:
 # --- Demon Form ---
 @register_effect(CardId.DEMON_FORM_CARD)
 def demon_form(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    strength = card.effect_vars.get("strength", 2)
+    strength = card.effect_vars.get("strength", 3)
     combat.apply_power_to(_owner(card, combat), PowerId.DEMON_FORM, strength)
 
 
@@ -1926,7 +1935,8 @@ def make_demon_form(upgraded: bool = False) -> CardInstance:
         card_type=CardType.POWER,
         target_type=TargetType.SELF,
         rarity=CardRarity.RARE,
-        effect_vars={"strength": 3 if upgraded else 2},
+        # v0.111.1 (Major Update #3 patch notes): Strength 2(3) -> 3(4)
+        effect_vars={"strength": 4 if upgraded else 3},
         upgraded=upgraded,
         instance_id=_get_next_id(),
     )
@@ -2064,7 +2074,8 @@ def make_mangle(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY,
         rarity=CardRarity.RARE,
-        base_damage=20 if upgraded else 15,
+        # v0.111.1 (Major Update #3 patch notes): 15(20) -> 20(26)
+        base_damage=26 if upgraded else 20,
         effect_vars={"strength_loss": 15 if upgraded else 10},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -2140,7 +2151,8 @@ def make_pacts_end(upgraded: bool = False) -> CardInstance:
         card_type=CardType.ATTACK,
         target_type=TargetType.ALL_ENEMIES,
         rarity=CardRarity.RARE,
-        base_damage=23 if upgraded else 17,
+        # v0.111.1 (Major Update #3 patch notes): 17(23) -> 18(24)
+        base_damage=24 if upgraded else 18,
         effect_vars={"cards": 3},
         upgraded=upgraded,
         instance_id=_get_next_id(),
@@ -2409,7 +2421,6 @@ IRONCLAD_CARD_POOL = {
         make_anger,
         make_armaments,
         make_blood_wall,
-        make_bloodletting,
         make_body_slam,
         make_breakthrough,
         make_cinder,
@@ -2422,6 +2433,7 @@ IRONCLAD_CARD_POOL = {
         make_setup_strike,
         make_shrug_it_off,
         make_sword_boomerang,
+        make_taunt,
         make_thunderclap,
         make_tremble,
         make_true_grit,
@@ -2430,12 +2442,13 @@ IRONCLAD_CARD_POOL = {
     CardRarity.UNCOMMON: [
         make_ashen_strike,
         make_battle_trance,
+        make_bloodletting,
         make_bludgeon,
         make_bully,
         make_burning_pact,
+        make_cruelty,
         make_demonic_shield,
         make_dismantle,
-        make_dominate,
         make_drum_of_battle,
         make_evil_eye,
         make_expect_a_fight,
@@ -2459,7 +2472,6 @@ IRONCLAD_CARD_POOL = {
         make_stampede,
         make_stomp,
         make_stone_armor,
-        make_taunt,
         make_unrelenting,
         make_uppercut,
         make_vicious,
@@ -2473,9 +2485,9 @@ IRONCLAD_CARD_POOL = {
         make_colossus,
         make_conflagration,
         make_crimson_mantle,
-        make_cruelty,
         make_dark_embrace,
         make_demon_form,
+        make_dominate,
         make_feed,
         make_fiend_fire,
         make_hellraiser,

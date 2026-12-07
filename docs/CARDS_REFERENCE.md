@@ -622,7 +622,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** ironclad
 - **Cost:** 0
 - **Type:** Skill
-- **Rarity:** Common
+- **Rarity:** Uncommon
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
@@ -1315,7 +1315,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Colossus: 1, Block: 5}
+- **Vars:** {Colossus: 1, Block: 4}
 - **Effect:** (see decompiled Colossus.cs)
 - **Upgrade:** Block+3
 
@@ -1549,16 +1549,16 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {CrimsonMantlePower: 8}
+- **Vars:** {CrimsonMantlePower: 7}
 - **Effect:** (see decompiled CrimsonMantle.cs)
-- **Upgrade:** CrimsonMantlePower+2
+- **Upgrade:** CrimsonMantlePower+3
 
 ### Cruelty
 - **ID:** CRUELTY_CARD
 - **Color:** ironclad
 - **Cost:** 1
 - **Type:** Power
-- **Rarity:** Rare
+- **Rarity:** Uncommon
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
@@ -1965,7 +1965,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {StrengthPower: 2}
+- **Vars:** {StrengthPower: 3}
 - **Effect:** (see decompiled DemonForm.cs)
 - **Upgrade:** StrengthPower+1
 
@@ -2104,7 +2104,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** ironclad
 - **Cost:** 1
 - **Type:** Skill
-- **Rarity:** Uncommon
+- **Rarity:** Rare
 - **Target:** AnyEnemy
 - **Keywords:** Exhaust
 - **Tags:** None
@@ -2440,15 +2440,15 @@ Game version: see GAME_VERSIONS.md.
 ### ExpectAFight
 - **ID:** EXPECT_A_FIGHT
 - **Color:** ironclad
-- **Cost:** 2
+- **Cost:** 3
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Energy: 0, CalcBase: 0, CalculationExtra: 1, CalculatedEnergy: dynamic}
+- **Vars:** {CalcBase: 15, CalculationExtra: 5, CalculatedBlock: dynamic}
 - **Effect:** (see decompiled ExpectAFight.cs)
-- **Upgrade:** Cost-1
+- **Upgrade:** CalcBase+1; CalculationExtra+3
 
 ### Expertise
 - **ID:** EXPERTISE
@@ -3005,7 +3005,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 16}
+- **Vars:** {Damage: 20}
 - **Effect:** (see decompiled GiantRock.cs)
 - **Upgrade:** Damage+4
 
@@ -3525,9 +3525,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 16}
+- **Vars:** {Damage: 18}
 - **Effect:** (see decompiled HowlFromBeyond.cs)
-- **Upgrade:** Damage+5
+- **Upgrade:** Damage+6
 
 ### HuddleUp
 - **ID:** HUDDLE_UP
@@ -4097,9 +4097,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {StrengthLoss: 10, Damage: 15}
+- **Vars:** {StrengthLoss: 10, Damage: 20}
 - **Effect:** (see decompiled Mangle.cs)
-- **Upgrade:** Damage+5; StrengthLoss+5
+- **Upgrade:** Damage+6; StrengthLoss+5
 
 ### ManifestAuthority
 - **ID:** MANIFEST_AUTHORITY
@@ -4708,7 +4708,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 17, Cards: 3}
+- **Vars:** {Damage: 18, Cards: 3}
 - **Effect:** (see decompiled PactsEnd.cs)
 - **Upgrade:** Damage+6
 
@@ -5267,9 +5267,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Increase: 5, Damage: 9}
+- **Vars:** {Increase: 5, Damage: 10}
 - **Effect:** (see decompiled Rampage.cs)
-- **Upgrade:** Increase+4
+- **Upgrade:** Increase+5
 
 ### Rattle
 - **ID:** RATTLE
@@ -5800,7 +5800,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** Strike
-- **Vars:** {Damage: 7, StrengthPower: 2}
+- **Vars:** {Damage: 7, StrengthPower: 3}
 - **Effect:** (see decompiled SetupStrike.cs)
 - **Upgrade:** Damage+2; Strength+1
 
@@ -6784,11 +6784,11 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** ironclad
 - **Cost:** 1
 - **Type:** Skill
-- **Rarity:** Uncommon
+- **Rarity:** Common
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Block: 7, VulnerablePower: 1}
+- **Vars:** {Block: 6, VulnerablePower: 1}
 - **Effect:** (see decompiled Taunt.cs)
 - **Upgrade:** Block+1; Vulnerable+1
 

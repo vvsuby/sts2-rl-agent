@@ -26,6 +26,15 @@ if not (REPO_ROOT / REFERENCE_CARD_DIR).is_dir():
 MULTIPLAYER_CONSTRAINT_NONE = "None"
 MULTIPLAYER_CONSTRAINT_MULTIPLAYER_ONLY = "MultiplayerOnly"
 MULTIPLAYER_CONSTRAINT_SINGLEPLAYER_ONLY = "SingleplayerOnly"
+# v0.111.1 (Major Update #3) changes layered over the v0.107.1 decompiled source.
+# Sources: patch notes, Spire Codex changelog 1.4.0.
+V0_111_1_METADATA_OVERRIDES: dict[CardId, dict[str, object]] = {
+    CardId.BLOODLETTING: {"rarity": CardRarity.UNCOMMON},
+    CardId.CRUELTY_CARD: {"rarity": CardRarity.UNCOMMON},
+    CardId.DOMINATE: {"rarity": CardRarity.RARE},
+    CardId.TAUNT: {"rarity": CardRarity.COMMON},
+    CardId.EXPECT_A_FIGHT: {"cost": 3, "gains_block": True},
+}
 BASE_CONSTRUCTOR_RE = re.compile(
     r":\s*base\(\s*"
     r"(?P<cost>-?\d+)\s*,\s*"
@@ -550,7 +559,7 @@ def _integer_literal(value_text: str) -> int | None:
 @lru_cache(maxsize=1)
 def reference_metadata_by_card_id() -> dict[CardId, ReferenceCardStaticMetadata]:
     return {
-        metadata.card_id: metadata
+        metadata.card_id: replace(metadata, **V0_111_1_METADATA_OVERRIDES.get(metadata.card_id, {}))
         for metadata in (
             reference_metadata_from_source(path)
             for path in sorted((REPO_ROOT / REFERENCE_CARD_DIR).glob("*.cs"))
