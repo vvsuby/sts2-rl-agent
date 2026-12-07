@@ -104,8 +104,11 @@ class RitualPower(PowerInstance):
 class RegenPower(PowerInstance):
     """Heal Amount HP at end of turn, then decrement.
 
-    C# hook: AfterTurnEnd (side == Owner.Side).
+    C# hook (v0.107.1): AfterTurnEnd (side == Owner.Side).
     Heals owner, then decrements by 1. Removes at 0.
+    v0.111.1 (Major Update #3 patch notes, Regen Potion): the heal now
+    triggers before Doom, so it runs at BeforeTurnEnd (Doom on the player side
+    resolves after it, see CombatState.end_player_turn).
     """
 
     power_type = PowerType.BUFF
@@ -115,7 +118,7 @@ class RegenPower(PowerInstance):
     def __init__(self, amount: int):
         super().__init__(PowerId.REGEN, amount)
 
-    def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
+    def before_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side == owner.side and owner.is_alive:
             owner.heal(self.amount)
             self.amount -= 1
@@ -1004,19 +1007,14 @@ class DoomPower(PowerInstance):
         super().__init__(PowerId.DOOM, amount)
 
     def before_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
+        # v0.111.1 (Major Update #3 patch notes): end-of-turn Orb passives and the
+        # Regen heal now trigger before Doom, so the player side's Doom resolves
+        # in CombatState.end_player_turn after them.
+        if side == CombatSide.PLAYER:
+            return
         if side != owner.side or not owner.is_alive or owner.current_hp > self.amount:
             return
-        side_creatures = (
-            [combat.primary_player, *combat.alive_allies]
-            if side == CombatSide.PLAYER
-            else list(combat.alive_enemies)
-        )
-        doomed = [
-            creature for creature in side_creatures
-            if creature.is_alive
-            and creature.get_power_amount(PowerId.DOOM) > 0
-            and creature.current_hp <= creature.get_power_amount(PowerId.DOOM)
-        ]
+        doomed = combat.doomed_creatures_on_side(side)
         if doomed and doomed[0] is owner:
             combat.kill_doomed_creatures(doomed)
 

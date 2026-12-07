@@ -1609,6 +1609,15 @@ class CombatState:
                     self.last_turn_phase_events = list(self._phase_tagged_events)
                     return
 
+        # v0.111.1 (Major Update #3 patch notes): end-of-turn Orb passives (above)
+        # and the Regen heal (RegenPower.before_turn_end) trigger before Doom, so
+        # the player side's Doom resolves here, not in DoomPower.before_turn_end.
+        self.kill_doomed_creatures(self.doomed_creatures_on_side(CombatSide.PLAYER))
+        self._check_combat_end()
+        if self.is_over:
+            self.last_turn_phase_events = list(self._phase_tagged_events)
+            return
+
         self._current_turn_phase = "player_turn_end_in_hand"
         self._resolve_end_of_turn_hand()
         self._check_combat_end()
@@ -3304,6 +3313,20 @@ class CombatState:
             and enemy.current_hp <= enemy.get_power_amount(PowerId.DOOM)
         ]
         return self.kill_doomed_creatures(doomed)
+
+    def doomed_creatures_on_side(self, side: CombatSide) -> list[Creature]:
+        """C# DoomPower.GetDoomedCreatures over the creatures on `side`."""
+        side_creatures = (
+            [self.primary_player, *self.alive_allies]
+            if side == CombatSide.PLAYER
+            else list(self.alive_enemies)
+        )
+        return [
+            creature for creature in side_creatures
+            if creature.is_alive
+            and creature.get_power_amount(PowerId.DOOM) > 0
+            and creature.current_hp <= creature.get_power_amount(PowerId.DOOM)
+        ]
 
     def kill_doomed_creatures(self, creatures: list[Creature]) -> int:
         killed = 0
