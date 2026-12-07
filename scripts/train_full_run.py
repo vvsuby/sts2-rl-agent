@@ -295,26 +295,27 @@ def train(args):
     print(f"Final model saved to: {final_path}")
     print(f"Best model saved to: {output_dir / 'best_model'}")
 
-    print("\n--- Final Evaluation (sparse: win/loss only) ---")
-    evaluate(
-        model,
-        character_id=args.character_id,
-        ascension_level=args.ascension_level,
-        max_steps=args.max_steps,
-        max_acts=args.max_acts,
-        reward_shaping=args.reward_shaping,
-        boss_practice_mode=args.boss_practice_mode,
-        include_deck_features=args.include_deck_features,
-        include_map_options=args.include_map_options,
-        include_deck_upgrade_counts=args.include_deck_upgrade_counts,
-        include_enemy_rich_features=args.include_enemy_rich_features,
-        include_pile_contents=args.include_pile_contents,
-        include_map_lookahead=args.include_map_lookahead,
-        include_future_intents=args.include_future_intents,
-        enable_neow=not args.disable_neow,
-        n_episodes=100,
-        backend=args.backend,
-    )
+    if args.final_eval_episodes > 0:
+        print("\n--- Final Evaluation (sparse: win/loss only) ---")
+        evaluate(
+            model,
+            character_id=args.character_id,
+            ascension_level=args.ascension_level,
+            max_steps=args.max_steps,
+            max_acts=args.max_acts,
+            reward_shaping=args.reward_shaping,
+            boss_practice_mode=args.boss_practice_mode,
+            include_deck_features=args.include_deck_features,
+            include_map_options=args.include_map_options,
+            include_deck_upgrade_counts=args.include_deck_upgrade_counts,
+            include_enemy_rich_features=args.include_enemy_rich_features,
+            include_pile_contents=args.include_pile_contents,
+            include_map_lookahead=args.include_map_lookahead,
+            include_future_intents=args.include_future_intents,
+            enable_neow=not args.disable_neow,
+            n_episodes=args.final_eval_episodes,
+            backend=args.backend,
+        )
 
     train_env.close()
     eval_env.close()
@@ -680,6 +681,14 @@ def main():
              "docs/GAME_BACKEND.md).",
     )
     parser.add_argument(
+        "--baseline-episodes", type=int, default=50,
+        help="Random-policy episodes run before training (default 50; 0 skips).",
+    )
+    parser.add_argument(
+        "--final-eval-episodes", type=int, default=100,
+        help="Deterministic evaluation episodes after training (default 100; 0 skips).",
+    )
+    parser.add_argument(
         "--save-freq", type=int, default=0,
         help="If > 0, also write a checkpoint every N training steps to "
              "<output-dir>/checkpoints/. Independent of best_model. "
@@ -705,23 +714,24 @@ def main():
             backend=args.backend,
         )
     else:
-        print("Running random baseline for reference...")
-        random_baseline(
-            character_id=args.character_id,
-            ascension_level=args.ascension_level,
-            max_steps=args.max_steps,
-            max_acts=args.max_acts,
-            reward_shaping=args.reward_shaping,
-            boss_practice_mode=args.boss_practice_mode,
-            include_map_options=args.include_map_options,
-            include_enemy_rich_features=args.include_enemy_rich_features,
-            include_pile_contents=args.include_pile_contents,
-            include_map_lookahead=args.include_map_lookahead,
-            enable_neow=not args.disable_neow,
-            n_episodes=50,
-            backend=args.backend,
-        )
-        print()
+        if args.baseline_episodes > 0:
+            print("Running random baseline for reference...")
+            random_baseline(
+                character_id=args.character_id,
+                ascension_level=args.ascension_level,
+                max_steps=args.max_steps,
+                max_acts=args.max_acts,
+                reward_shaping=args.reward_shaping,
+                boss_practice_mode=args.boss_practice_mode,
+                include_map_options=args.include_map_options,
+                include_enemy_rich_features=args.include_enemy_rich_features,
+                include_pile_contents=args.include_pile_contents,
+                include_map_lookahead=args.include_map_lookahead,
+                enable_neow=not args.disable_neow,
+                n_episodes=args.baseline_episodes,
+                backend=args.backend,
+            )
+            print()
         train(args)
 
 
