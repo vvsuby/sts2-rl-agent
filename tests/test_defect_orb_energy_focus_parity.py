@@ -236,13 +236,14 @@ class TestDefectOrbEnergyFocusParity:
         combat.hand = [make_synchronize(), make_synchronize()]
         combat.energy = 2
 
+        # v0.111.1 (Major Update #3 patch notes): 2 -> 1 Focus per orb type
+        assert combat.play_card(0)
+        assert combat.player.get_power_amount(PowerId.SYNCHRONIZE) == 2
+        assert combat.player.get_power_amount(PowerId.FOCUS) == 2
+
         assert combat.play_card(0)
         assert combat.player.get_power_amount(PowerId.SYNCHRONIZE) == 4
         assert combat.player.get_power_amount(PowerId.FOCUS) == 4
-
-        assert combat.play_card(0)
-        assert combat.player.get_power_amount(PowerId.SYNCHRONIZE) == 8
-        assert combat.player.get_power_amount(PowerId.FOCUS) == 8
 
         fire_after_turn_end(CombatSide.PLAYER, combat)
 

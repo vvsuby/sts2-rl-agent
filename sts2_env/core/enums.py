@@ -443,6 +443,7 @@ class PowerId(Enum):
     HELICAL_DART = auto()
     HELLO_WORLD = auto()
     HOTFIX = auto()
+    HYPERBEAM_FOCUS_DOWN = auto()
     IMBALANCED = auto()
     IMPROVEMENT = auto()
     INFINITE_BLADES = auto()

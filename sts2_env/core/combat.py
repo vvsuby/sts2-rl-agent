@@ -1458,6 +1458,9 @@ class CombatState:
         if not spend_energy:
             energy_value = owner_state.energy if card.has_energy_cost_x else self.modified_card_cost(owner, card)
 
+        # A card auto-played from inside another card's effect (Eidolon, Uproar)
+        # must not drop the outer play, or the outer card never leaves the play pile.
+        outer_play = self._pending_play
         self._pending_play = {
             "card": card,
             "target": target,
@@ -1471,6 +1474,8 @@ class CombatState:
             "awaiting_after_hook": False,
         }
         self._resume_pending_play()
+        if self._pending_play is None and outer_play is not None:
+            self._pending_play = outer_play
 
     def _resume_pending_play(self) -> None:
         from sts2_env.core.hooks import fire_after_card_played, fire_before_card_played
@@ -1600,6 +1605,15 @@ class CombatState:
                 if self.is_over:
                     self.last_turn_phase_events = list(self._phase_tagged_events)
                     return
+
+        # v0.111.1 (Major Update #3 patch notes): end-of-turn Orb passives (above)
+        # and the Regen heal (RegenPower.before_turn_end) trigger before Doom, so
+        # the player side's Doom resolves here, not in DoomPower.before_turn_end.
+        self.kill_doomed_creatures(self.doomed_creatures_on_side(CombatSide.PLAYER))
+        self._check_combat_end()
+        if self.is_over:
+            self.last_turn_phase_events = list(self._phase_tagged_events)
+            return
 
         self._current_turn_phase = "player_turn_end_in_hand"
         self._resolve_end_of_turn_hand()
@@ -2202,13 +2216,16 @@ class CombatState:
         if not candidates:
             return
         card = self.combat_card_selection_rng.choice(candidates)
-        # C# Bookmark.cs:30 EnergyCost.AddUntilPlayed(-1): the -1 is a local
-        # cost modifier that expires when the card is played, restoring its
-        # printed cost. Multiple triggers stack until then. Tracked with
-        # combat_vars markers (RocketPunch pattern) so end_of_turn_cleanup
-        # does not clear them.
+        # C# Bookmark.cs:30 EnergyCost.AddUntilPlayed(-1).
+        self.add_until_played_cost(card, -1)
+
+    def add_until_played_cost(self, card: CardInstance, amount: int) -> None:
+        """C# CardEnergyCost.AddUntilPlayed: a local cost modifier that expires
+        when the card is played (restore_until_played_cost), restoring its
+        printed cost. Multiple triggers stack until then. Tracked with
+        combat_vars markers so end_of_turn_cleanup does not clear them."""
         base_cost = card.combat_vars.setdefault("_until_played_base_cost", card.cost)
-        delta = card.combat_vars.get("_until_played_cost_delta", 0) - 1
+        delta = card.combat_vars.get("_until_played_cost_delta", 0) + amount
         card.combat_vars["_until_played_cost_delta"] = delta
         card.cost = max(0, base_cost + delta)
 
@@ -3274,6 +3291,20 @@ class CombatState:
             and enemy.current_hp <= enemy.get_power_amount(PowerId.DOOM)
         ]
         return self.kill_doomed_creatures(doomed)
+
+    def doomed_creatures_on_side(self, side: CombatSide) -> list[Creature]:
+        """C# DoomPower.GetDoomedCreatures over the creatures on `side`."""
+        side_creatures = (
+            [self.primary_player, *self.alive_allies]
+            if side == CombatSide.PLAYER
+            else list(self.alive_enemies)
+        )
+        return [
+            creature for creature in side_creatures
+            if creature.is_alive
+            and creature.get_power_amount(PowerId.DOOM) > 0
+            and creature.current_hp <= creature.get_power_amount(PowerId.DOOM)
+        ]
 
     def kill_doomed_creatures(self, creatures: list[Creature]) -> int:
         killed = 0

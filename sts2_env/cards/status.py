@@ -1095,19 +1095,20 @@ def make_toric_toughness(upgraded: bool = False) -> CardInstance:
 
 @register_effect(CardId.FUEL)
 def fuel_effect(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    cards = card.effect_vars.get("cards", 1)
+    # v0.111.1 (Major Update #3 patch notes): Fuel no longer draws cards.
     energy = card.effect_vars.get("energy", 1)
     owner = _owner(card, combat)
     combat.gain_energy(owner, energy)
-    combat._draw_cards(cards)
 
 
 def make_fuel(upgraded: bool = False) -> CardInstance:
+    # v0.111.1 (Major Update #3 patch notes; Codex changelog 1.4.0): upgrade
+    # grants +1 Energy instead of +1 card draw.
     return CardInstance(
         card_id=CardId.FUEL, cost=0, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.STATUS,
         upgraded=upgraded, keywords=frozenset({"exhaust"}),
-        effect_vars={"cards": 2 if upgraded else 1, "energy": 1},
+        effect_vars={"energy": 2 if upgraded else 1},
         instance_id=_get_next_id(),
     )
 
@@ -1167,10 +1168,11 @@ def minion_sacrifice_effect(card: CardInstance, combat: CombatState, target: Cre
 
 def make_minion_sacrifice(upgraded: bool = False) -> CardInstance:
     # C# MinionSacrifice.cs: BlockVar(8, Move); OnUpgrade: Block.UpgradeValueBy(3m) -> 11.
+    # v0.111.1 (Major Update #3 patch notes): Block 8(11) -> 7(10).
     return CardInstance(
         card_id=CardId.MINION_SACRIFICE, cost=0, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.STATUS,
-        base_block=11 if upgraded else 8, upgraded=upgraded,
+        base_block=10 if upgraded else 7, upgraded=upgraded,
         keywords=frozenset({"exhaust"}), instance_id=_get_next_id(),
     )
 

@@ -1658,12 +1658,13 @@ class TestPowerAmountChangedHooks:
         player.current_hp = damaged_hp
         simple_combat.apply_power_to(player, PowerId.REGEN, regen_amount)
 
-        fire_after_turn_end(CombatSide.ENEMY, simple_combat)
+        # v0.111.1 (Major Update #3 patch notes): Regen heals before Doom -> before-turn-end.
+        fire_before_turn_end(CombatSide.ENEMY, simple_combat)
 
         assert player.current_hp == damaged_hp
         assert player.get_power_amount(PowerId.REGEN) == regen_amount
 
-        fire_after_turn_end(CombatSide.PLAYER, simple_combat)
+        fire_before_turn_end(CombatSide.PLAYER, simple_combat)
 
         assert player.current_hp == damaged_hp + regen_amount
         assert player.get_power_amount(PowerId.REGEN) == regen_amount - 1

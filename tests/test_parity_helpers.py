@@ -2925,7 +2925,7 @@ class TestStatusParity:
             ("Silent", create_ironclad_starter_deck(), make_survivor(), 8),
             ("Defect", create_defect_starter_deck(), make_charge_battery(), 7),
             ("Ironclad", create_ironclad_starter_deck(), make_stack(), 3),
-            ("Necrobinder", create_necrobinder_starter_deck(), make_sacrifice(), 10),
+            ("Necrobinder", create_necrobinder_starter_deck(), make_sacrifice(), 15),  # v0.111.1 (Major Update #3 patch notes): Sacrifice triple
         ]
         for character_id, deck, card, expected_block in cases:
             combat = _make_combat(deck, character_id)
@@ -3276,7 +3276,7 @@ class TestStatusParity:
         assert combat.osty is not None
         assert combat.osty.max_hp == 20
 
-    def test_sacrifice_kills_osty_and_gains_double_max_hp_block(self):
+    def test_sacrifice_kills_osty_and_gains_triple_max_hp_block(self):
         combat = _make_combat(create_necrobinder_starter_deck(), "Necrobinder")
         combat.summon_osty(combat.player, 5)
         card = make_sacrifice()
@@ -3286,7 +3286,7 @@ class TestStatusParity:
         assert combat.play_card(0)
         assert combat.osty is not None
         assert not combat.osty.is_alive
-        assert combat.player.block == 10
+        assert combat.player.block == 15  # v0.111.1 (Major Update #3 patch notes): double -> triple Osty Max HP
 
     def test_end_of_days_immediately_kills_doomed_enemies(self):
         combat = _make_combat(create_necrobinder_starter_deck(), "Necrobinder")
@@ -3377,7 +3377,9 @@ class TestStatusParity:
         assert combat.pending_choice is None
         assert target_card.is_ethereal
 
-    def test_eidolon_exhausts_hand_and_grants_intangible_when_threshold_met(self):
+    def test_eidolon_no_longer_exhausts_hand_or_grants_intangible(self):
+        """v0.111.1 (Major Update #3 patch notes): Eidolon now plays the Ethereal cards in
+        the Exhaust pile instead of exhausting the hand."""
         combat = _make_combat(create_necrobinder_starter_deck(), "Necrobinder")
         card = CardInstance(
             card_id=CardId.EIDOLON,
@@ -3386,13 +3388,13 @@ class TestStatusParity:
             target_type=TargetType.SELF,
             rarity=CardRarity.RARE,
         )
-        combat.hand = [card] + [make_strike_ironclad() for _ in range(9)]
+        strikes = [make_strike_ironclad() for _ in range(9)]
+        combat.hand = [card] + strikes
         combat.energy = 2
 
         assert combat.play_card(0)
-        assert len(combat.hand) == 0
-        assert len(combat.exhaust_pile) >= 9
-        assert combat.player.has_power(PowerId.INTANGIBLE)
+        assert combat.hand == strikes
+        assert not combat.player.has_power(PowerId.INTANGIBLE)
 
     def test_transfigure_grants_replay_and_increases_cost(self):
         combat = _make_combat(create_necrobinder_starter_deck(), "Necrobinder")

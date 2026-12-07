@@ -98,7 +98,7 @@ def test_necrobinder_factory_upgrade_dynamic_values_match_reference(card_id: Car
         # state. Assert the decompiled values instead: TheScythe.cs CanonicalVars
         # has IntVar("Increase", 4) with OnUpgrade Increase.UpgradeValueBy(1m) -> 5,
         # and base damage 13 is unchanged by the upgrade.
-        assert actual.effect_vars.get("increase") == 5
+        assert actual.effect_vars.get("increase") == 7  # v0.111.1 (Major Update #3 patch notes): 5 -> 7
         assert actual.base_damage == 13
         return
 

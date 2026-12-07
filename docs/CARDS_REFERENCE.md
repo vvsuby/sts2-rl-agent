@@ -139,7 +139,7 @@ Game version: see GAME_VERSIONS.md.
 ### Alignment
 - **ID:** ALIGNMENT
 - **Color:** regent
-- **Cost:** 0 | StarCost: 3
+- **Cost:** 0 | StarCost: 2
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** Self
@@ -535,7 +535,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {FocusPower: 4, BiasedCognitionPower: 1}
+- **Vars:** {FocusPower: 5, BiasedCognitionPower: 1}
 - **Effect:** (see decompiled BiasedCognition.cs)
 - **Upgrade:** FocusPower+1
 
@@ -1302,7 +1302,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 11}
+- **Vars:** {Damage: 10}
 - **Effect:** (see decompiled CollisionCourse.cs)
 - **Upgrade:** Damage+4
 
@@ -1575,7 +1575,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {StrengthLoss: 1, Damage: 7}
+- **Vars:** {StrengthLoss: 1, Damage: 8}
 - **Effect:** (see decompiled CrushUnder.cs)
 - **Upgrade:** Damage+1; StrengthLoss+1
 
@@ -2004,7 +2004,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 30}
+- **Vars:** {Damage: 35}
 - **Effect:** (see decompiled Devastate.cs)
 - **Upgrade:** Damage+10
 
@@ -2262,7 +2262,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Skill
 - **Rarity:** Rare
 - **Target:** Self
-- **Keywords:** None
+- **Keywords:** Exhaust
 - **Tags:** None
 - **Vars:** None
 - **Effect:** (see decompiled Eidolon.cs)
@@ -2901,9 +2901,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** Exhaust
 - **Tags:** None
-- **Vars:** {Energy: 1, Cards: 1}
+- **Vars:** {Energy: 1}
 - **Effect:** (see decompiled Fuel.cs)
-- **Upgrade:** Cards+1
+- **Upgrade:** Energy+1
 
 ### Furnace
 - **ID:** FURNACE
@@ -3194,7 +3194,7 @@ Game version: see GAME_VERSIONS.md.
 ### GuidingStar
 - **ID:** GUIDING_STAR
 - **Color:** regent
-- **Cost:** 1 | StarCost: 2
+- **Cost:** 1 | StarCost: 1
 - **Type:** Attack
 - **Rarity:** Common
 - **Target:** AnyEnemy
@@ -3304,7 +3304,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {HpLoss: 6}
+- **Vars:** {HpLoss: 7}
 - **Effect:** (see decompiled Haunt.cs)
 - **Upgrade:** HpLoss+2
 
@@ -3551,9 +3551,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AllEnemies
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 28, FocusPower: 3}
+- **Vars:** {Damage: 24, FocusPower: 3}
 - **Effect:** (see decompiled Hyperbeam.cs)
-- **Upgrade:** Damage+8
+- **Upgrade:** Damage+6
 
 ### IAmInvincible
 - **ID:** I_AM_INVINCIBLE
@@ -3586,7 +3586,7 @@ Game version: see GAME_VERSIONS.md.
 - **Color:** defect
 - **Cost:** 1
 - **Type:** Skill
-- **Rarity:** Rare
+- **Rarity:** Uncommon
 - **Target:** AnyAlly
 - **Keywords:** Exhaust
 - **Tags:** None
@@ -3952,7 +3952,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** AllAllies
-- **Keywords:** Exhaust
+- **Keywords:** None
 - **Tags:** None
 - **Vars:** {Summon: 6}
 - **Effect:** (see decompiled LegionOfBone.cs)
@@ -4292,7 +4292,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** Exhaust
 - **Tags:** Minion
-- **Vars:** {Block: 8}
+- **Vars:** {Block: 7}
 - **Effect:** (see decompiled MinionSacrifice.cs)
 - **Upgrade:** Block+3
 
@@ -4370,9 +4370,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** Strike
-- **Vars:** {Damage: 10}
+- **Vars:** {Damage: 11}
 - **Effect:** (see decompiled MomentumStrike.cs)
-- **Upgrade:** Damage+3
+- **Upgrade:** Damage+4
 
 ### MonarchsGaze
 - **ID:** MONARCHS_GAZE_CARD
@@ -4591,7 +4591,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 10, WeakPower: 2}
+- **Vars:** {Damage: 10, WeakPower: 1}
 - **Effect:** (see decompiled Null.cs)
 - **Upgrade:** Damage+3; Weak+1
 
@@ -4903,7 +4903,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Block: 3}
+- **Vars:** {Block: 2}
 - **Effect:** (see decompiled PillarOfCreation.cs)
 - **Upgrade:** Block+1
 
@@ -5332,9 +5332,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 9, Cards: 1}
+- **Vars:** {Damage: 10, Cards: 1}
 - **Effect:** (see decompiled Reave.cs)
-- **Upgrade:** Damage+2
+- **Upgrade:** Damage+3
 
 ### Reboot
 - **ID:** REBOOT
@@ -5371,7 +5371,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Forge: 9, Energy: 1}
+- **Vars:** {Forge: 8, Energy: 1}
 - **Effect:** (see decompiled RefineBlade.cs)
 - **Upgrade:** Forge+4
 
@@ -5410,7 +5410,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Repeat: 2, Damage: 9}
+- **Vars:** {Repeat: 2, Damage: 10}
 - **Effect:** (see decompiled Refract.cs)
 - **Upgrade:** Damage+3
 
@@ -5456,7 +5456,7 @@ Game version: see GAME_VERSIONS.md.
 ### Resonance
 - **ID:** RESONANCE
 - **Color:** regent
-- **Cost:** 1 | StarCost: 3
+- **Cost:** 1 | StarCost: 2
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** AllEnemies
@@ -5902,7 +5902,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Attack
 - **Rarity:** Rare
 - **Target:** AllEnemies
-- **Keywords:** None
+- **Keywords:** Exhaust
 - **Tags:** None
 - **Vars:** {Damage: 7}
 - **Effect:** (see decompiled Shatter.cs)
@@ -5956,7 +5956,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Block: 2}
+- **Vars:** {Block: 3}
 - **Effect:** (see decompiled Shroud.cs)
 - **Upgrade:** Block+1
 
@@ -6190,9 +6190,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {CalcBase: 9, ExtraDamage: 2, CalculatedDamage: dynamic}
+- **Vars:** {CalcBase: 9, ExtraDamage: 4, CalculatedDamage: dynamic}
 - **Effect:** (see decompiled SoulStorm.cs)
-- **Upgrade:** ExtraDamage+1
+- **Upgrade:** ExtraDamage+2
 
 ### SovereignBlade
 - **ID:** SOVEREIGN_BLADE
@@ -6320,7 +6320,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Forge: 5, Cards: 2}
+- **Vars:** {Forge: 6, Cards: 2}
 - **Effect:** (see decompiled SpoilsOfBattle.cs)
 - **Upgrade:** Forge+3
 
@@ -6619,7 +6619,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 24, Energy: 3}
+- **Vars:** {Damage: 26, Energy: 3}
 - **Effect:** (see decompiled Sunder.cs)
 - **Upgrade:** Damage+8
 
@@ -6734,11 +6734,11 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** Self
-- **Keywords:** Exhaust
+- **Keywords:** None
 - **Tags:** None
-- **Vars:** {CalcBase: 0, CalculationExtra: 2, CalculatedFocus: dynamic}
+- **Vars:** {CalcBase: 0, CalculationExtra: 1, CalculatedFocus: dynamic}
 - **Effect:** (see decompiled Synchronize.cs)
-- **Upgrade:** Remove Exhaust
+- **Upgrade:** CalculationExtra+1
 
 ### Synthesis
 - **ID:** SYNTHESIS
@@ -6840,9 +6840,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {VigorPower: 6}
+- **Vars:** {VigorPower: 7}
 - **Effect:** (see decompiled Terraforming.cs)
-- **Upgrade:** VigorPower+2
+- **Upgrade:** VigorPower+3
 
 ### TeslaCoil
 - **ID:** TESLA_COIL
@@ -6907,7 +6907,7 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** {CurrentDamage: dynamic, Increase: dynamic}
 - **Effect:** (see decompiled TheScythe.cs)
-- **Upgrade:** Increase+1
+- **Upgrade:** Increase+2
 
 ### TheSealedThrone
 - **ID:** THE_SEALED_THRONE
@@ -6983,9 +6983,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {ThunderPower: 6}
+- **Vars:** {ThunderPower: 8}
 - **Effect:** (see decompiled Thunder.cs)
-- **Upgrade:** ThunderPower+2
+- **Upgrade:** ThunderPower+3
 
 ### Thunderclap
 - **ID:** THUNDERCLAP
@@ -7007,7 +7007,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Attack
 - **Rarity:** Rare
 - **Target:** AnyEnemy
-- **Keywords:** Exhaust
+- **Keywords:** None
 - **Tags:** None
 - **Vars:** {CalcBase: 0, ExtraDamage: 1, CalculatedDamage: dynamic}
 - **Effect:** (see decompiled TimesUp.cs)
@@ -7089,7 +7089,7 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** None
 - **Effect:** (see decompiled TrashToTreasure.cs)
-- **Upgrade:** Add Innate
+- **Upgrade:** Cost-1
 
 ### Tremble
 - **ID:** TREMBLE
