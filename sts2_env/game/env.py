@@ -151,7 +151,9 @@ def legal_actions(
                 out[L.combat_start] = _cmd("skip_select")
         else:
             for k in range(n):
-                if k in selected or len(selected) < hi:
+                # Add-only: a picked card cannot be un-picked, so a greedy policy
+                # cannot loop on one card forever; confirm stays open once >= min.
+                if k not in selected and len(selected) < hi:
                     out[L.combat_start + 1 + k] = {"toggle": k}
             if len(selected) >= lo:
                 out[L.combat_start] = (
@@ -322,7 +324,7 @@ class STS2GameEnv(gymnasium.Env):
             cmd = fallback_command(self._state)
         try:
             if "toggle" in cmd:
-                self._selected ^= {cmd["toggle"]}
+                self._selected.add(cmd["toggle"])
             else:
                 self._send(cmd)
         except GameEngineError as exc:

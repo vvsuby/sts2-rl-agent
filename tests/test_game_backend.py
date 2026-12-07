@@ -157,7 +157,9 @@ def test_card_select_single_and_multi():
     assert legal[1] == {"toggle": 0} and 0 not in legal
     legal = legal_actions(multi, selected={0, 3})
     assert legal[0]["args"] == {"indices": "0,3"}
-    assert 1 + 1 not in legal and 1 + 3 in legal  # full: only un-toggles
+    assert 1 + 1 not in legal and 1 + 3 not in legal  # full: add-only, only confirm is left
+    legal = legal_actions(multi, selected={0})
+    assert 1 + 0 not in legal and legal[1 + 1] == {"toggle": 1}  # a picked card stays picked
     assert fallback_command(multi)["args"] == {"indices": "0,1"}
 
 
