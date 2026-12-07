@@ -52,7 +52,7 @@ Key empirical findings:
 > - They date from 2026-05-27 (commit `a910f13`) and have not been re-measured since. Simulator and bot fixes made after that (2026-06-09 and 2026-12-07) change both the environment and the heuristic bot, so the current code will not reproduce them exactly.
 > - The model rows are 500-episode evaluations with stochastic action sampling and no fixed torch seed (`scripts/evaluate_model.py`). For a 9.6% rate at n = 500 the 95% interval is roughly ±2.6 points, so 9.6% and ~10% are not distinguishable.
 > - In the pipeline below the BC dataset is collected with the lookahead bot (`--lookahead`), which is why the fine-tuned policy is compared with that bot rather than with the weaker no-lookahead one.
-> - Scope: Ironclad, Act 1 only. All numbers are simulator results from this repository's Python re-implementation of game v0.106.1; no real-game evaluation is included.
+> - Scope: Ironclad, Act 1 only. All numbers are simulator results, measured on this repository's Python re-implementation as it was for game v0.106.1, before the December 2026 update to v0.111.1; no real-game evaluation is included.
 
 ---
 
@@ -71,7 +71,7 @@ Core dependencies are `gymnasium` and `numpy`. The `train` extra adds `stable-ba
 
 ### 2. Decompile the game (needed for faithful rules)
 
-The simulator reads card metadata (card tags, end-of-turn-in-hand effects, multiplayer-only flags) from `decompiled/MegaCrit.Sts2.Core.Models.Cards/` when it is imported, and the parity tests compare against the same files. Create the folder from your own copy of the game (v0.106.1):
+The simulator reads card metadata (card tags, end-of-turn-in-hand effects, multiplayer-only flags) from `decompiled/MegaCrit.Sts2.Core.Models.Cards/` when it is imported, and the parity tests compare against the same files. Create the folder from your own copy of the game. The simulator targets game v0.111.1, but the card metadata reader and the parity tests were written against a v0.107.1 decompile (see [GAME_VERSIONS.md](GAME_VERSIONS.md)); the card changes after v0.107.1 are applied on top of it (`V0_111_1_METADATA_OVERRIDES` in `sts2_env/cards/reference_static_metadata.py`). A decompile of a newer game build gives newer metadata for the cards changed since v0.107.1, so some parity tests will not match it:
 
 ```bash
 # Install ILSpy CLI
@@ -186,9 +186,10 @@ This repository is a fork of [zhiyue/sts2-rl-agent](https://github.com/zhiyue/st
 - **Heuristic bot with 1-step combat lookahead** (`sts2_env/heuristic_bot.py`) — deepcopy-based `RunManager` simulation, ~2.8 ms/sim.
 - **BC + PPO fine-tune pipeline** — `scripts/collect_bc_dataset.py`, `scripts/bc_pretrain.py`, plus tuned PPO config in `scripts/train_full_run.py`.
 - **Streaming-write dataset collection** — bounded-memory parallel collection that survives 1,500 episodes with lookahead on 2 workers.
-- **Card mechanic patches to game v0.106.1**, validated against the decompile: Cinder, Tremble, Dominate, DrumOfBattle, FightMe, Hemokinesis, Spite, Unrelenting, Colossus, Conflagration, Stoke, Break, ForgottenRitual. Added NotYet / Wither (v0.106.1 additions), removed Grapple (v0.106.1 deletion).
-- **`NoEnergyGain` power** — required for an accurate `ExpectAFight`.
-- **Act 1/2/3 map config rebuild** — upstream's act constants were carrying STS1 jetsam (e.g. Tanx/Maul appearing in Act 1 reward pools); these are now sourced from v0.106.1 `Overgrowth.cs` / `Hive.cs` / `Glory.cs` directly.
+- **Card mechanic patches to game v0.106.1** (superseded by the v0.107.1 and v0.111.1 updates below), validated against the decompile: Cinder, Tremble, Dominate, DrumOfBattle, FightMe, Hemokinesis, Spite, Unrelenting, Colossus, Conflagration, Stoke, Break, ForgottenRitual. Added NotYet / Wither (v0.106.1 additions), removed Grapple (v0.106.1 deletion).
+- **`NoEnergyGain` power** — required for an accurate `ExpectAFight` at the time; Expect a Fight no longer uses it after its v0.111.1 rework.
+- **Act 1/2/3 map config rebuild** — upstream's act constants were carrying STS1 jetsam (e.g. Tanx/Maul appearing in Act 1 reward pools); these were sourced from v0.106.1 `Overgrowth.cs` / `Hive.cs` / `Glory.cs` directly (replaced by upstream's v0.107.1 map and act alignment in December 2026).
+- **Simulator update to game v0.111.1 (December 2026)** — upstream's v0.107.1 alignment brought in as one squashed commit (its decompiled game source stays out of this repository's history), then the cards, relics, potions, monsters, encounters and events changed in Major Update #3 (v0.111.1), from the official patch notes and the Spire Codex changelog 1.4.0. Where the sources leave a behaviour open (for example the exact end-of-turn order around Doom, or the order in which Eidolon plays cards), the behaviour was inferred and has not been checked in the real game. The multiplayer-only cards added in v0.111.1 are not implemented. Observation sizes changed, so earlier models and BC datasets do not load.
 - **Combat phase-tagged event log** — `combat._current_turn_phase` lets the narrator separate end-of-turn-in-hand effects (Wither/Burn), poison ticks, enemy actions, and next-turn-start effects (Mercury Hourglass, etc.) which previously all collapsed into one "END TURN" line.
 - **`narrate_episode.py` improvements** — Neow option category tags, relic effect descriptions, "what card did Arcane Scroll give me" deck-diff, potion-generated card-choice option list, self-target play display fix, suspicion-filtered idle-end-turn diagnostic.
 
