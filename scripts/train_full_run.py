@@ -137,7 +137,8 @@ def train(args):
     try:
         from sb3_contrib import MaskablePPO
         from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv
-        from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback, EvalCallback
+        from stable_baselines3.common.callbacks import CallbackList, CheckpointCallback
+        from sb3_contrib.common.maskable.callbacks import MaskableEvalCallback
     except ImportError:
         print("Training requires sb3-contrib and stable-baselines3.")
         print("Install with: pip install 'sts2-rl-agent[train]'")
@@ -263,7 +264,7 @@ def train(args):
     # which made every eval episode return ~REWARD_TIMEOUT and broke best_model
     # selection in earlier runs. Stochastic sampling lets the policy escape and
     # gives a meaningful eval signal at the cost of slight variance.
-    eval_callback = EvalCallback(
+    eval_callback = MaskableEvalCallback(
         eval_env,
         best_model_save_path=str(output_dir / "best_model"),
         log_path=str(output_dir / "eval_logs"),
