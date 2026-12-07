@@ -179,4 +179,4 @@ class TestNecrobinderSoulAndDoomParity:
         combat.energy = 1
 
         assert combat.play_card(0, 0)
-        assert enemy.current_hp == starting_hp - 15
+        assert enemy.current_hp == starting_hp - 21  # v0.111.1 (Major Update #3 patch notes): extra 3 -> 6 upgraded (9 + 6 * 2)

@@ -7,7 +7,7 @@ has hundreds of per-card factories, but no central constructor registry.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import importlib
 import inspect
 from functools import lru_cache
@@ -68,6 +68,10 @@ _COMBAT_GENERATION_EXCLUDED = frozenset({
     CardId.SOOT,
     CardId.THE_HUNT,
     CardId.WASTE_AWAY,
+    # v0.111.1 (Major Update #3 patch notes; Codex changelog 1.4.0
+    # can_be_generated_in_combat -> no): fallback when decompiled/ is missing.
+    CardId.EIDOLON,
+    CardId.TRANSFIGURE,
 })
 
 _MODIFIER_GENERATION_EXCLUDED = frozenset({
@@ -80,6 +84,16 @@ _MODIFIER_GENERATION_EXCLUDED = frozenset({
     CardId.POOR_SLEEP,
     CardId.SPORE_MIND,
 })
+
+# Game v0.111.1 (Major Update #3) changes on top of the static metadata that
+# reference_static_metadata parses from decompiled/, which is v0.107.1.
+# Sources: patch notes and Spire Codex changelog 1.4.0.
+_V0_111_1_STATIC_METADATA_OVERRIDES: dict[CardId, dict[str, object]] = {
+    CardId.EIDOLON: {"keywords": frozenset({"exhaust"}), "can_be_generated_in_combat": False},
+    CardId.TRANSFIGURE: {"can_be_generated_in_combat": False},
+    CardId.TIMES_UP: {"keywords": frozenset()},
+    CardId.LEGION_OF_BONE: {"keywords": frozenset()},
+}
 
 _REGISTERED_POOL_EXCLUDED_CARD_IDS = frozenset({
     CardId.DEPRECATED_CARD,
@@ -265,7 +279,11 @@ def reference_card_entry(card_id: CardId) -> str:
 def _decompiled_card_static_metadata():
     from sts2_env.cards.reference_static_metadata import reference_metadata_by_card_id
 
-    return reference_metadata_by_card_id()
+    metadata = dict(reference_metadata_by_card_id())
+    for card_id, fields in _V0_111_1_STATIC_METADATA_OVERRIDES.items():
+        if card_id in metadata:
+            metadata[card_id] = replace(metadata[card_id], **fields)
+    return metadata
 
 
 def _static_metadata_override(card_id: CardId):

@@ -2262,7 +2262,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Skill
 - **Rarity:** Rare
 - **Target:** Self
-- **Keywords:** None
+- **Keywords:** Exhaust
 - **Tags:** None
 - **Vars:** None
 - **Effect:** (see decompiled Eidolon.cs)
@@ -3304,7 +3304,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {HpLoss: 6}
+- **Vars:** {HpLoss: 7}
 - **Effect:** (see decompiled Haunt.cs)
 - **Upgrade:** HpLoss+2
 
@@ -3952,7 +3952,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Skill
 - **Rarity:** Uncommon
 - **Target:** AllAllies
-- **Keywords:** Exhaust
+- **Keywords:** None
 - **Tags:** None
 - **Vars:** {Summon: 6}
 - **Effect:** (see decompiled LegionOfBone.cs)
@@ -5332,9 +5332,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Damage: 9, Cards: 1}
+- **Vars:** {Damage: 10, Cards: 1}
 - **Effect:** (see decompiled Reave.cs)
-- **Upgrade:** Damage+2
+- **Upgrade:** Damage+3
 
 ### Reboot
 - **ID:** REBOOT
@@ -5956,7 +5956,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Block: 2}
+- **Vars:** {Block: 3}
 - **Effect:** (see decompiled Shroud.cs)
 - **Upgrade:** Block+1
 
@@ -6177,9 +6177,9 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {CalcBase: 9, ExtraDamage: 2, CalculatedDamage: dynamic}
+- **Vars:** {CalcBase: 9, ExtraDamage: 4, CalculatedDamage: dynamic}
 - **Effect:** (see decompiled SoulStorm.cs)
-- **Upgrade:** ExtraDamage+1
+- **Upgrade:** ExtraDamage+2
 
 ### SovereignBlade
 - **ID:** SOVEREIGN_BLADE
@@ -6894,7 +6894,7 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** {CurrentDamage: dynamic, Increase: dynamic}
 - **Effect:** (see decompiled TheScythe.cs)
-- **Upgrade:** Increase+1
+- **Upgrade:** Increase+2
 
 ### TheSealedThrone
 - **ID:** THE_SEALED_THRONE
@@ -6994,7 +6994,7 @@ Game version: see GAME_VERSIONS.md.
 - **Type:** Attack
 - **Rarity:** Rare
 - **Target:** AnyEnemy
-- **Keywords:** Exhaust
+- **Keywords:** None
 - **Tags:** None
 - **Vars:** {CalcBase: 0, ExtraDamage: 1, CalculatedDamage: dynamic}
 - **Effect:** (see decompiled TimesUp.cs)

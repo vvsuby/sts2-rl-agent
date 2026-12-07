@@ -585,7 +585,7 @@ def friendship(card: CardInstance, combat: CombatState, target: Creature | None)
 
 @register_effect(CardId.HAUNT)
 def haunt(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    hp_loss = card.effect_vars.get("hp_loss", 6)
+    hp_loss = card.effect_vars.get("hp_loss", 7)
     combat.apply_power_to(_owner(card, combat), PowerId.HAUNT, hp_loss)
 
 
@@ -770,7 +770,7 @@ def severance(card: CardInstance, combat: CombatState, target: Creature | None) 
 
 @register_effect(CardId.SHROUD)
 def shroud(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    block = card.effect_vars.get("block", 2)
+    block = card.effect_vars.get("block", 3)
     combat.apply_power_to(_owner(card, combat), PowerId.SHROUD, block)
 
 
@@ -881,11 +881,18 @@ def devour_life_card(card: CardInstance, combat: CombatState, target: Creature |
 
 @register_effect(CardId.EIDOLON)
 def eidolon(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
-    exhausted_count = len(combat.hand)
-    for hand_card in list(combat.hand):
-        combat.exhaust_card(hand_card)
-    if exhausted_count >= 9:
-        combat.apply_power_to(_owner(card, combat), PowerId.INTANGIBLE, 1)
+    # v0.111.1 (Major Update #3 patch notes) rework: "Play ALL Ethereal cards in
+    # your Exhaust Pile. Exhaust." Unplayable cards are not played (they stay
+    # exhausted). Order: Exhaust Pile order.
+    owner = _owner(card, combat)
+    state = combat.combat_player_state_for(owner)
+    exhaust_pile = state.exhaust if state is not None else combat.exhaust_pile
+    for ethereal_card in [c for c in exhaust_pile if c.is_ethereal and not c.is_unplayable]:
+        if combat.is_over:
+            break
+        combat.auto_play_card(ethereal_card)
+        if combat.pending_choice is not None:
+            break
 
 
 @register_effect(CardId.END_OF_DAYS)
@@ -1017,9 +1024,10 @@ def sacrifice(card: CardInstance, combat: CombatState, target: Creature | None) 
         return
     # C# Sacrifice.cs: CalculatedBlockVar.WithMultiplier(Osty.MaxHp * 2) with
     # CalculationBaseVar(0) / CalculationExtraVar(1): block = base + extra * (MaxHp * 2).
+    # v0.111.1 (Major Update #3 patch notes): double -> triple Osty's Max HP.
     calc_base = card.effect_vars.get("calc_base", 0)
     calc_extra = card.effect_vars.get("calc_extra", 1)
-    block_gain = calc_base + calc_extra * osty.max_hp * 2
+    block_gain = calc_base + calc_extra * osty.max_hp * 3
     combat.kill_osty(_owner(card, combat))
     _gain_resolved_block(owner, block_gain, combat)
 
@@ -1366,7 +1374,8 @@ def make_reave(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.REAVE, cost=1, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.COMMON,
-        base_damage=11 if upgraded else 9, upgraded=upgraded,
+        # v0.111.1 (Major Update #3 patch notes): damage 9(11) -> 10(13)
+        base_damage=13 if upgraded else 10, upgraded=upgraded,
         effect_vars={"cards": 1}, instance_id=_get_next_id(),
     )
 
@@ -1514,8 +1523,8 @@ def make_necro_mastery(upgraded: bool = False) -> CardInstance:
 
 def make_sacrifice(upgraded: bool = False) -> CardInstance:
     kw = frozenset({"retain"})
-    # C# Sacrifice.cs: CalculationBaseVar(0), CalculationExtraVar(1); block = 0 + 1 * (Osty.MaxHp * 2).
-    # OnUpgrade: EnergyCost.UpgradeBy(-1).
+    # C# Sacrifice.cs: CalculationBaseVar(0), CalculationExtraVar(1); block = 0 + 1 * (Osty.MaxHp * 2),
+    # v0.111.1: * 3 (see sacrifice()). OnUpgrade: EnergyCost.UpgradeBy(-1).
     return CardInstance(
         card_id=CardId.SACRIFICE, cost=0 if upgraded else 1,
         card_type=CardType.SKILL, target_type=TargetType.SELF,
@@ -1529,7 +1538,7 @@ def make_legion_of_bone(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.LEGION_OF_BONE, cost=2, card_type=CardType.SKILL,
         target_type=TargetType.ALL_ALLIES, rarity=CardRarity.UNCOMMON,
-        upgraded=upgraded, keywords=frozenset({"exhaust"}),
+        upgraded=upgraded,  # v0.111.1 (Major Update #3 patch notes): no longer Exhausts
         effect_vars={"summon": 8 if upgraded else 6},
         instance_id=_get_next_id(),
     )
@@ -1690,7 +1699,8 @@ def make_soul_storm(upgraded: bool = False) -> CardInstance:
     card = create_reference_card(CardId.SOUL_STORM, upgraded=upgraded, allow_generation=True)
     card.base_damage = 10 if upgraded else 9
     card.effect_vars["calc_base"] = 9
-    card.effect_vars["extra_damage"] = 3 if upgraded else 2
+    # v0.111.1 (Major Update #3 patch notes): extra damage per Soul 2(3) -> 4(6)
+    card.effect_vars["extra_damage"] = 6 if upgraded else 4
     return card
 
 
@@ -1709,9 +1719,10 @@ def make_the_scythe(upgraded: bool = False) -> CardInstance:
 
     # C# TheScythe.cs: base damage 13, IntVar("Increase", 4);
     # OnUpgrade: Increase.UpgradeValueBy(1m) -> 5. Upgrade does not change base damage.
+    # v0.111.1 (Major Update #3 patch notes): scaling 4(5) -> 5(7).
     card = create_reference_card(CardId.THE_SCYTHE, upgraded=upgraded, allow_generation=True)
     card.base_damage = 13
-    card.effect_vars["increase"] = 5 if upgraded else 4
+    card.effect_vars["increase"] = 7 if upgraded else 5
     return card
 
 

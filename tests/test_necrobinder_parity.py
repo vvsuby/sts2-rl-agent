@@ -28,7 +28,7 @@ from sts2_env.cards.necrobinder import (
     make_transfigure,
     make_undeath,
 )
-from sts2_env.cards.status import make_soul
+from sts2_env.cards.status import make_dazed, make_soul
 from sts2_env.core.combat import CombatState
 from sts2_env.core.creature import Creature
 from sts2_env.core.enums import CardId, CombatSide, PowerId, ValueProp
@@ -131,7 +131,7 @@ class TestNecrobinderParity:
         assert combat.play_card(0)
         assert combat.osty is not None
         assert not combat.osty.is_alive
-        assert combat.player.block == 10
+        assert combat.player.block == 15  # v0.111.1 (Major Update #3 patch notes): double -> triple Osty Max HP
 
     def test_transfigure_requests_choice_then_grants_replay_and_cost(self):
         """Matches Transfigure.cs: a single hand card is auto-selected."""
@@ -325,7 +325,7 @@ class TestNecrobinderParity:
         assert combat.play_card_from_creature(ally, 0)
         assert primary_osty.is_alive
         assert not ally_osty.is_alive
-        assert ally.block == 8
+        assert ally.block == 12  # v0.111.1 (Major Update #3 patch notes): double -> triple Osty Max HP
         assert combat.player.block == 0
 
     def test_ally_spur_heals_and_grows_only_ally_osty(self):
@@ -387,16 +387,25 @@ class TestNecrobinderParity:
         souls = [card for card in combat.draw_pile if card.card_id == CardId.SOUL]
         assert len(souls) == 2
 
-    def test_eidolon_exhausts_hand_and_grants_intangible_at_threshold(self):
-        """Matches Eidolon.cs: exhaust the hand, then grant Intangible if 9+ cards were exhausted."""
+    def test_eidolon_plays_ethereal_cards_in_exhaust_pile(self):
+        """v0.111.1 (Major Update #3 patch notes): Eidolon plays every playable Ethereal
+        card in the Exhaust pile (not Unplayable ones), then Exhausts."""
         combat = _make_combat()
-        combat.hand = [make_eidolon()] + [make_strike_ironclad() for _ in range(9)]
+        enemy = combat.enemies[0]
+        start_hp = enemy.current_hp
+        eidolon = make_eidolon()
+        strike = make_strike_ironclad()
+        dazed = make_dazed()
+        combat.hand = [eidolon]
+        combat.exhaust_pile.extend([create_card(CardId.DEFILE), dazed, create_card(CardId.DEFY), strike])
         combat.energy = 2
 
         assert combat.play_card(0)
-        assert len(combat.hand) == 0
-        assert len(combat.exhaust_pile) >= 9
-        assert combat.player.get_power_amount(PowerId.INTANGIBLE) == 1
+        assert enemy.current_hp == start_hp - 13
+        assert combat.player.block == 6
+        assert [c.card_id for c in combat.discard_pile] == [CardId.DEFILE, CardId.DEFY]
+        assert combat.exhaust_pile == [dazed, strike, eidolon]
+        assert combat.player.get_power_amount(PowerId.INTANGIBLE) == 0
 
     def test_protector_scales_damage_with_owner_osty_max_hp(self):
         """Matches Protector.cs: damage is based on the owner's live Osty max HP."""
