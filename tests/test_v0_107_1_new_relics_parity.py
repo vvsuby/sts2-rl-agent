@@ -242,7 +242,10 @@ class TestNeowsBonesParity:
         from sts2_env.relics.registry import RELIC_REGISTRY
         from sts2_env.relics.shop_event import NeowsBones
 
-        assert len(NeowsBones.NEOW_RELIC_IDS) == 27  # 28 options minus NeowsBones
+        # v0.111.1: + Dowsing Rod and Neow's Sacrifice (30 options minus NeowsBones)
+        assert len(NeowsBones.NEOW_RELIC_IDS) == 29
+        assert "DOWSING_ROD" in NeowsBones.NEOW_RELIC_IDS
+        assert "NEOWS_SACRIFICE" in NeowsBones.NEOW_RELIC_IDS
         for name in NeowsBones.NEOW_RELIC_IDS:
             assert name in RELIC_REGISTRY or name in RelicId.__members__
             assert name != "NEOWS_BONES"

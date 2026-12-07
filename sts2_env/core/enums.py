@@ -491,6 +491,8 @@ class PowerId(Enum):
     FREE_POWER = auto()
     # Generic placeholder
     GENERIC = auto()
+    # v0.111.1 (Major Update #3 patch notes) additions, appended to keep existing values stable
+    AMBERGRIS = auto()
 
 
 class CardId(Enum):
@@ -1124,3 +1126,7 @@ class CardId(Enum):
     DEPRECATED_CARD = auto()
 
     GENERIC = auto()
+
+    # v0.111.1 (Major Update #3 patch notes) additions, appended to keep existing values stable
+    ABUNDANCE = auto()
+    DOWSING = auto()

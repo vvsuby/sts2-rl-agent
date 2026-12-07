@@ -19,6 +19,19 @@ Game version: see GAME_VERSIONS.md.
 - **Effect:** (see decompiled Abrasive.cs)
 - **Upgrade:** ThornsPower+2
 
+### Abundance
+- **ID:** ABUNDANCE
+- **Color:** event
+- **Cost:** 1
+- **Type:** Skill
+- **Rarity:** Ancient
+- **Target:** Self
+- **Keywords:** Exhaust
+- **Tags:** None
+- **Vars:** None
+- **Effect:** (v0.111.1 patch notes; not in the v0.107.1 decompiled source)
+- **Upgrade:** Cost-1
+
 ### Accelerant
 - **ID:** ACCELERANT
 - **Color:** silent
@@ -2136,6 +2149,19 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** {WeakPower: 1}
 - **Effect:** (see decompiled Doubt.cs)
+- **Upgrade:** Cannot be upgraded
+
+### Dowsing
+- **ID:** DOWSING
+- **Color:** quest
+- **Cost:** Unplayable
+- **Type:** Quest
+- **Rarity:** Quest
+- **Target:** Self
+- **Keywords:** Unplayable
+- **Tags:** None
+- **Vars:** {Rooms: 5}
+- **Effect:** (v0.111.1 patch notes; not in the v0.107.1 decompiled source)
 - **Upgrade:** Cannot be upgraded
 
 ### DrainPower

@@ -4304,11 +4304,13 @@ class NeowsBones(RelicInstance):
         "POMANDER",
         "SMALL_CAPSULE",
         "STONE_HUMIDIFIER",
-        # CurseOptions
+        # CurseOptions (v0.111.1: + DOWSING_ROD, NEOWS_SACRIFICE)
         "CURSED_PEARL",
+        "DOWSING_ROD",
         "HEFTY_TABLET",
         "LARGE_CAPSULE",
         "LEAFY_POULTICE",
+        "NEOWS_SACRIFICE",
         "PRECARIOUS_SHEARS",
         "SILKEN_TRESS",
         "SILVER_CRUCIBLE",
@@ -4469,6 +4471,71 @@ class PhialHolster(RelicInstance):
                 continue
             potion = create_potion(model.potion_id)
             self._add_potion_to_first_empty_slot(owner, potion, combat)
+
+
+@register_relic
+class DowsingRod(RelicInstance):
+    """Upon pickup, add 1 Dowsing to the deck.
+
+    v0.111.1 (Major Update #3 patch notes) new Neow relic. Dowsing transforms
+    into Abundance after entering 5 more ? rooms.
+    """
+    relic_id = RelicId.DOWSING_ROD
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+
+    def after_obtained(self, owner: Creature) -> None:
+        if getattr(owner.run_state, "defer_followup_rewards", False):
+            from sts2_env.cards.factory import create_card
+
+            owner.offer_add_cards_reward([create_card(CardId.DOWSING)])
+            return
+        owner.add_card_to_deck("Dowsing")
+
+    def after_room_entered(self, owner: Creature, room_type: object) -> None:
+        # ponytail: the ? room count runs from this relic (no card-level room hook);
+        # a Dowsing held without the rod would never transform.
+        run_state = getattr(owner, "run_state", None)
+        visited = getattr(run_state, "visited_map_coords", None)
+        act_map = getattr(run_state, "map", None)
+        if act_map is None or not visited:
+            return
+        current = act_map.get_point(visited[-1])
+        if current is None or current.point_type != MapPointType.UNKNOWN:
+            return
+        finished = []
+        for card in owner.deck:
+            if card.card_id != CardId.DOWSING:
+                continue
+            card.effect_vars["rooms"] = card.effect_vars.get("rooms", 0) - 1
+            if card.effect_vars["rooms"] <= 0:
+                finished.append(card)
+        if finished:
+            owner.transform_specific_cards_with_mapping(finished, {CardId.DOWSING: CardId.ABUNDANCE})
+
+
+@register_relic
+class NeowsSacrifice(RelicInstance):
+    """Upon pickup, procure 1 Ambergris and add 1 Guilty to the deck.
+
+    v0.111.1 (Major Update #3 patch notes) new Neow relic.
+    """
+    relic_id = RelicId.NEOWS_SACRIFICE
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+
+    def after_obtained(self, owner: Creature) -> None:
+        from sts2_env.potions.all import AMBERGRIS_ID
+
+        owner.procure_potion(AMBERGRIS_ID)
+        if getattr(owner.run_state, "defer_followup_rewards", False):
+            from sts2_env.cards.factory import create_card
+
+            owner.offer_add_cards_reward([create_card(CardId.GUILTY)])
+            return
+        owner.add_card_to_deck("Guilty")
 
 
 @register_relic

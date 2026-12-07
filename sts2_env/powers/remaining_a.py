@@ -1123,6 +1123,27 @@ class DevourLifePower(PowerInstance):
 
 
 # =====================================================================
+#  AmbergrisPower (v0.111.1, Major Update #3 patch notes)
+# =====================================================================
+class AmbergrisPower(PowerInstance):
+    """Buff/counter from the Ambergris potion: take an extra turn after this one."""
+
+    power_type = PowerType.BUFF
+    stack_type = PowerStackType.COUNTER
+
+    def __init__(self, amount: int = 1):
+        super().__init__(PowerId.AMBERGRIS, amount)
+
+    def should_take_extra_turn(self, owner: Creature, combat: CombatState) -> bool | None:
+        return True if self.amount > 0 else None
+
+    def after_taking_extra_turn(self, owner: Creature, combat: CombatState) -> None:
+        self.amount -= 1
+        if self.amount <= 0:
+            combat._remove_power(owner, self.power_id)
+
+
+# =====================================================================
 #  29. DieForYouPower
 # =====================================================================
 class DieForYouPower(PowerInstance):
@@ -1872,6 +1893,7 @@ _ALL_POWERS: dict[PowerId, type[PowerInstance]] = {
     PowerId.DEMESNE: DemesnePower,
     PowerId.DEMISE: DemisePower,
     PowerId.DEVOUR_LIFE: DevourLifePower,
+    PowerId.AMBERGRIS: AmbergrisPower,
     PowerId.DIE_FOR_YOU: DieForYouPower,
     PowerId.DISINTEGRATION: DisintegrationPower,
     PowerId.DYING_STAR: DyingStarPower,

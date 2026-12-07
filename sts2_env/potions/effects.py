@@ -18,6 +18,8 @@ from sts2_env.core.enums import (
 from sts2_env.core.constants import PERCENT_DENOMINATOR
 from sts2_env.core.damage import calculate_damage, apply_damage
 from sts2_env.potions.all import (
+    AMBERGRIS_HEAL_PERCENT,
+    AMBERGRIS_ID,
     BLOOD_POTION_HEAL_PERCENT,
     BLOOD_POTION_ID,
     ENTROPIC_BREW_ID,
@@ -764,6 +766,12 @@ def _soldiers_stew(combat: CombatState, user: Creature, target: Creature | None)
 #  EVENT / TOKEN POTIONS (3)
 # =====================================================================
 
+def _ambergris(combat: CombatState, user: Creature, target: Creature | None) -> None:
+    """Heal 50% of max HP; in combat, take an extra turn after this one."""
+    user.heal(user.max_hp * AMBERGRIS_HEAL_PERCENT // PERCENT_DENOMINATOR)
+    combat.apply_power_to(user, PowerId.AMBERGRIS, 1, applier=user)
+
+
 def _foul_potion(combat: CombatState, user: Creature, target: Creature | None) -> None:
     """In combat: deal 12 unpowered damage to ALL creatures (enemies + self).
     Out of combat at merchant: gain 100 gold (handled outside combat).
@@ -861,6 +869,7 @@ _ALL_EFFECTS: dict[str, object] = {
     # Event / Token (3)
     FOUL_POTION_ID:        _foul_potion,
     "GlowwaterPotion":     _glowwater_potion,
+    AMBERGRIS_ID:          _ambergris,
     "PotionShapedRock":    _potion_shaped_rock,
 }
 

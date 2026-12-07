@@ -4,10 +4,10 @@ import sts2_env.powers  # noqa: F401
 
 from sts2_env.cards.factory import create_card
 from sts2_env.cards.ironclad import create_ironclad_starter_deck, make_inflame
-from sts2_env.cards.ironclad_basic import make_defend_ironclad, make_strike_ironclad
+from sts2_env.cards.ironclad_basic import make_defend_ironclad
 from sts2_env.cards.status import make_clumsy, make_wound
 from sts2_env.core.combat import CombatState
-from sts2_env.core.enums import CardId, PowerId
+from sts2_env.core.enums import CardId, CardType, MapPointType, PowerId, RoomType
 from sts2_env.core.rng import Rng
 from sts2_env.encounters import ENCOUNTER_TAGS
 from sts2_env.encounters.act1 import (
@@ -18,7 +18,13 @@ from sts2_env.encounters.act1 import (
 from sts2_env.monsters.act1_weak import create_shrinker_beetle
 from sts2_env.monsters.act3 import create_axebot, create_globe_head, create_mecha_knight
 from sts2_env.monsters.shared import create_torch_head_amalgam
+from sts2_env.events.act3 import Neow
+from sts2_env.events.shared import Orobas
+from sts2_env.potions.base import create_potion, get_potion_effect
+from sts2_env.relics.base import RelicId
 from sts2_env.run.rest_site import generate_rest_site_options
+from sts2_env.run.rooms import RoomVisitContext
+from sts2_env.run.run_manager import RunManager
 from sts2_env.run.run_state import RunState
 
 
@@ -233,3 +239,122 @@ def test_jaxfruit_encounters_carry_jaxfruit_tag():
     assert specs[setup_snapping_jaxfruit_normal].tags == frozenset({"Mushroom", "Jaxfruit"})
     assert ENCOUNTER_TAGS["setup_slithering_strangler_normal"] == frozenset({"jaxfruit", "slimes"})
     assert ENCOUNTER_TAGS["setup_snapping_jaxfruit_normal"] == frozenset({"mushroom", "jaxfruit"})
+
+
+# ---------------------------------------------------------------- events
+
+
+class _LastChoiceRng:
+    def choice(self, seq):
+        return seq[-1]
+
+    def next_float(self):
+        return 0.5
+
+    def shuffle(self, seq):
+        return None
+
+
+def test_orobas_offers_sand_castle_from_second_pool():
+    run_state = RunState(seed=31, character_id="Ironclad")
+    run_state.initialize_run()
+    event = Orobas()
+    event.rng = _LastChoiceRng()
+    event.generate_initial_options(run_state)
+
+    assert event._choices["relic_1"][0] != RelicId.SAND_CASTLE.name
+    assert event._choices["relic_2"][0] == RelicId.SAND_CASTLE.name
+
+
+def test_neow_cursed_pool_includes_new_relics():
+    assert RelicId.DOWSING_ROD.name in Neow._CURSED_POOL
+    assert RelicId.NEOWS_SACRIFICE.name in Neow._CURSED_POOL
+
+
+# ---------------------------------------------------------------- new content
+
+
+def test_neows_sacrifice_procures_ambergris_and_adds_guilty():
+    run_state = RunState(seed=41, character_id="Ironclad")
+    player = run_state.player
+
+    assert player.obtain_relic("NEOWS_SACRIFICE")
+
+    assert [potion.potion_id for potion in player.held_potions()] == ["Ambergris"]
+    assert player.deck[-1].card_id == CardId.GUILTY
+
+
+def test_dowsing_rod_dowsing_turns_into_abundance_after_five_unknown_rooms():
+    run_state = RunState(seed=42, character_id="Ironclad")
+    run_state.initialize_run()
+    player = run_state.player
+    assert player.obtain_relic("DOWSING_ROD")
+    dowsing = player.deck[-1]
+    assert dowsing.card_id == CardId.DOWSING
+    rod = next(relic for relic in player.get_relic_objects() if relic.relic_id == RelicId.DOWSING_ROD)
+
+    unknown = next(point for point in run_state.map.room_points() if point.point_type == MapPointType.UNKNOWN)
+    other = next(point for point in run_state.map.room_points() if point.point_type == MapPointType.MONSTER)
+    run_state.visited_map_coords = [other.coord]
+    rod.after_room_entered(player, RoomVisitContext(RoomType.MONSTER))
+    run_state.visited_map_coords = [unknown.coord]
+    for _ in range(4):
+        rod.after_room_entered(player, RoomVisitContext(RoomType.EVENT))
+    assert any(card.card_id == CardId.DOWSING for card in player.deck)
+
+    rod.after_room_entered(player, RoomVisitContext(RoomType.EVENT))
+    assert not any(card.card_id == CardId.DOWSING for card in player.deck)
+    assert sum(1 for card in player.deck if card.card_id == CardId.ABUNDANCE) == 1
+
+
+def test_abundance_offers_three_upgraded_powers_free_this_turn():
+    assert create_card(CardId.ABUNDANCE).cost == 1
+    assert create_card(CardId.ABUNDANCE, upgraded=True).cost == 0
+
+    combat = _combat([])
+    abundance = create_card(CardId.ABUNDANCE)
+    abundance.owner = combat.player
+    combat.hand = [abundance]
+    combat.energy = 1
+
+    assert combat.play_card(0)
+    options = [option.card for option in combat.pending_choice.options]
+    assert len(options) == 3
+    assert all(card.card_type == CardType.POWER and card.upgraded for card in options)
+
+    chosen = options[1]
+    assert combat.resolve_pending_choice(1)
+    assert chosen in combat.hand
+    assert chosen.cost == 0
+    assert abundance in combat.exhaust_pile
+
+
+def test_ambergris_in_combat_heals_half_and_grants_one_extra_turn():
+    combat = _combat([])
+    player = combat.player
+    player.current_hp = 20
+
+    get_potion_effect("Ambergris")(combat, player, player)
+    assert player.current_hp == 60
+    assert player.get_power_amount(PowerId.AMBERGRIS) == 1
+
+    hp_before = player.current_hp
+    combat.end_player_turn()
+    assert combat.round_number == 2
+    assert player.current_hp == hp_before  # enemies did not act
+    assert not player.has_power(PowerId.AMBERGRIS)
+
+    combat.end_player_turn()
+    assert combat.round_number == 3
+
+
+def test_ambergris_out_of_combat_only_heals():
+    mgr = RunManager(seed=66, character_id="Ironclad")
+    mgr.run_state.player.current_hp = 20
+    assert mgr.run_state.player.add_potion(create_potion("Ambergris"))
+
+    result = mgr.take_action({"action": "use_potion", "slot_index": 0})
+
+    assert result["description"] == "Healed 40 HP."
+    assert mgr.run_state.player.current_hp == 60
+    assert mgr.run_state.player.held_potions() == []

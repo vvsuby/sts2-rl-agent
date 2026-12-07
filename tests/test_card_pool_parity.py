@@ -63,12 +63,15 @@ def test_shared_registered_card_pools_match_reference_order() -> None:
     assert tuple(
         eligible_registered_cards(card_type=CardType.CURSE, generation_context=None)
     ) == _reference_pool("Curse")
-    assert tuple(
-        eligible_registered_cards(card_pool=CardPoolId.EVENT, generation_context=None)
-    ) == _reference_pool("Event")
-    assert tuple(
-        eligible_registered_cards(card_type=CardType.QUEST, generation_context=None)
-    ) == _reference_pool("Quest")
+    # v0.111.1 (Major Update #3 patch notes) added Abundance and Dowsing; the
+    # decompiled v0.107.1 pools do not have them yet.
+    added_after_reference = {CardId.ABUNDANCE, CardId.DOWSING}
+    event_pool = tuple(eligible_registered_cards(card_pool=CardPoolId.EVENT, generation_context=None))
+    quest_pool = tuple(eligible_registered_cards(card_type=CardType.QUEST, generation_context=None))
+    assert CardId.ABUNDANCE in event_pool
+    assert CardId.DOWSING in quest_pool
+    assert tuple(card_id for card_id in event_pool if card_id not in added_after_reference) == _reference_pool("Event")
+    assert tuple(card_id for card_id in quest_pool if card_id not in added_after_reference) == _reference_pool("Quest")
     assert tuple(
         eligible_registered_cards(card_pool=CardPoolId.STATUS, generation_context=None)
     ) == _reference_pool("Status")

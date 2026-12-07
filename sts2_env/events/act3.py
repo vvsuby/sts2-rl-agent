@@ -152,12 +152,16 @@ class Neow(EventModel):
         RelicId.PRECISE_SCISSORS.name,
         RelicId.WINGED_BOOTS.name,
     )
+    # v0.111.1: Dowsing Rod and Neow's Sacrifice join the cursed group (placement
+    # inferred from the Codex changelog 1.4.0 Neow relic list order).
     _CURSED_POOL = (
         RelicId.CURSED_PEARL.name,
+        RelicId.DOWSING_ROD.name,
         RelicId.HEFTY_TABLET.name,
         RelicId.LARGE_CAPSULE.name,
         RelicId.LEAFY_POULTICE.name,
         RelicId.NEOWS_BONES.name,
+        RelicId.NEOWS_SACRIFICE.name,
         RelicId.PRECARIOUS_SHEARS.name,
         RelicId.SILKEN_TRESS.name,
     )

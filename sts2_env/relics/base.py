@@ -344,6 +344,10 @@ class RelicId(Enum):
     CIRCLET = auto()
     DEPRECATED_RELIC = auto()
 
+    # v0.111.1 (Major Update #3 patch notes) additions, appended to keep existing values stable
+    DOWSING_ROD = auto()
+    NEOWS_SACRIFICE = auto()
+
 
 class RelicPool(Enum):
     """Which character pool a relic belongs to."""

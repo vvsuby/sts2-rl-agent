@@ -36,6 +36,8 @@ from sts2_env.core.rng import INT_MAX, Rng
 from sts2_env.map.map_point import MapCoord
 from sts2_env.core.constants import PERCENT_DENOMINATOR
 from sts2_env.potions.all import (
+    AMBERGRIS_HEAL_PERCENT,
+    AMBERGRIS_ID,
     BLOOD_POTION_HEAL_PERCENT,
     BLOOD_POTION_ID,
     ENTROPIC_BREW_ID,
@@ -1798,6 +1800,12 @@ class RunManager:
             player.remove_potion(slot)
             filled = player.fill_empty_potion_slots()
             return {"phase": self.phase, "description": f"Filled {filled} potion slot(s)."}
+
+        if potion.potion_id == AMBERGRIS_ID:
+            # Out of combat Ambergris only heals; the extra turn needs a combat.
+            player.remove_potion(slot)
+            healed = player.heal(player.max_hp * AMBERGRIS_HEAL_PERCENT // PERCENT_DENOMINATOR)
+            return {"phase": self.phase, "description": f"Healed {healed} HP."}
 
         if potion.potion_id in {BLOOD_POTION_ID, FRUIT_JUICE_ID}:
             target_player_id = action.get("target_player_id")
