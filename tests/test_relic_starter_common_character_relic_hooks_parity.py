@@ -111,16 +111,16 @@ class TestRelicStarterCommonCharacterRelicHooksParity:
         assert combat.round_number == 2
         assert combat.stars == 3
 
-    def test_divine_destiny_grants_six_stars_at_first_player_turn_start(self):
-        """Matches DivineDestiny.cs: gain 6 Stars on round 1 only."""
+    def test_divine_destiny_grants_seven_stars_at_first_player_turn_start(self):
+        """Gain 7 Stars on round 1 only (v0.111.1: 6 -> 7)."""
         combat = _make_regent_combat(["DivineDestiny"], seed=1204)
 
-        assert combat.stars == 6
-        assert combat.player.stars == 6
+        assert combat.stars == 7
+        assert combat.player.stars == 7
 
         combat.end_player_turn()
         assert combat.round_number == 2
-        assert combat.stars == 6
+        assert combat.stars == 7
 
     def test_bone_flute_triggers_block_only_when_own_osty_attacks(self):
         """Matches BoneFlute.cs: gain 2 block when owner's Osty performs an attack."""

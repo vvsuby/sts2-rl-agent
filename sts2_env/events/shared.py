@@ -1362,7 +1362,6 @@ class Orobas(EventModel):
         pool1: list[tuple[str, dict[str, object]]] = [
             (RelicId.ELECTRIC_SHRYMP.name, {}),
             (RelicId.GLASS_EYE.name, {}),
-            (RelicId.SAND_CASTLE.name, {}),
         ]
         off_character_ids = [character.character_id for character in ALL_CHARACTERS if character.character_id != run_state.player.character_id]
         sea_glass_character_id = rng.choice(off_character_ids) if off_character_ids else run_state.player.character_id
@@ -1374,6 +1373,8 @@ class Orobas(EventModel):
             (RelicId.ALCHEMICAL_COFFER.name, {}),
             (RelicId.DRIFTWOOD.name, {}),
             (RelicId.RADIANT_PEARL.name, {}),
+            # v0.111.1 (Major Update #3 patch notes): Sand Castle moved Pool 1 -> Pool 2
+            (RelicId.SAND_CASTLE.name, {}),
         ]
         pool3: list[tuple[str, dict[str, object]]] = []
         touch_of_orobas = create_relic_by_name(RelicId.TOUCH_OF_OROBAS.name)
@@ -2653,8 +2654,6 @@ class Vakuu(EventModel):
     def choose(self, run_state: RunState, option_id: str) -> EventResult:
         relic_id = self._choices.get(option_id)
         if relic_id is not None:
-            if relic_id == RelicId.DISTINGUISHED_CAPE.name:
-                run_state.player.lose_hp(9)
             if _should_defer_event_rewards(run_state):
                 return _event_result_with_rewards(
                     "Obtained a relic from Vakuu.",

@@ -38,7 +38,8 @@ from sts2_env.core.combat import CombatState
 
 BURN_DAMAGE = 2
 DECAY_DAMAGE = 2
-BRIGHTEST_FLAME_MAX_HP = 1
+# v0.111.1 (Major Update #3 patch notes): 1 -> 2
+BRIGHTEST_FLAME_MAX_HP = 2
 GUILTY_MAX_COMBATS = 5
 SOVEREIGN_BLADE_BASE_DAMAGE = 10
 
@@ -545,7 +546,8 @@ def make_maul(upgraded: bool = False) -> CardInstance:
         card_id=CardId.MAUL, cost=1, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.ANCIENT,
         base_damage=6 if upgraded else 5, upgraded=upgraded,
-        effect_vars={"increase": 2 if upgraded else 1},
+        # v0.111.1 (Major Update #3 patch notes): increase 1(2) -> 2(3)
+        effect_vars={"increase": 3 if upgraded else 2},
         instance_id=_get_next_id(),
     )
 
@@ -610,7 +612,8 @@ def make_relax(upgraded: bool = False) -> CardInstance:
     return CardInstance(
         card_id=CardId.RELAX, cost=3, card_type=CardType.SKILL,
         target_type=TargetType.SELF, rarity=CardRarity.ANCIENT,
-        base_block=17 if upgraded else 15, upgraded=upgraded,
+        # v0.111.1 (Major Update #3 patch notes): block 15(17) -> 16(18)
+        base_block=18 if upgraded else 16, upgraded=upgraded,
         keywords=frozenset({"exhaust"}),
         effect_vars={
             "cards": 3 if upgraded else 2,
@@ -629,9 +632,54 @@ def whistle_effect(card: CardInstance, combat: CombatState, target: Creature | N
 
 def make_whistle(upgraded: bool = False) -> CardInstance:
     return CardInstance(
-        card_id=CardId.WHISTLE, cost=3, card_type=CardType.ATTACK,
+        # v0.111.1 (Major Update #3 patch notes): cost 3 -> 2
+        card_id=CardId.WHISTLE, cost=2, card_type=CardType.ATTACK,
         target_type=TargetType.ANY_ENEMY, rarity=CardRarity.ANCIENT,
         base_damage=44 if upgraded else 33, upgraded=upgraded,
+        keywords=frozenset({"exhaust"}), instance_id=_get_next_id(),
+    )
+
+
+@register_effect(CardId.ABUNDANCE)
+def abundance_effect(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
+    """Choose 1 of 3 upgraded Powers to add to hand, free this turn (v0.111.1)."""
+    owner = _owner(card, combat)
+    generated = create_character_cards(
+        combat.character_id,
+        combat.combat_card_generation_rng,
+        3,
+        card_type=CardType.POWER,
+        distinct=True,
+        generation_context="combat",
+        is_multiplayer=combat.is_multiplayer,
+    )
+    if not generated:
+        return
+    for generated_card in generated:
+        generated_card.owner = owner
+        combat.upgrade_card(generated_card)
+
+    def _resolver(selected: CardInstance | None) -> None:
+        if selected is None:
+            return
+        selected.set_temporary_free_this_turn()
+        combat.add_generated_card_to_creature_hand(owner, selected)
+
+    combat.request_card_choice(
+        prompt="Choose a Power card",
+        cards=generated,
+        source_pile="generated",
+        resolver=_resolver,
+        allow_skip=True,
+        owner=owner,
+    )
+
+
+def make_abundance(upgraded: bool = False) -> CardInstance:
+    # v0.111.1 (Major Update #3 patch notes): Skill, cost 1 (upgrade -1), Exhaust
+    return CardInstance(
+        card_id=CardId.ABUNDANCE, cost=0 if upgraded else 1, card_type=CardType.SKILL,
+        target_type=TargetType.SELF, rarity=CardRarity.ANCIENT, upgraded=upgraded,
         keywords=frozenset({"exhaust"}), instance_id=_get_next_id(),
     )
 
@@ -1375,6 +1423,19 @@ def make_lantern_key() -> CardInstance:
     )
 
 
+# v0.111.1 (Major Update #3 patch notes): Dowsing transforms after 5 more ? rooms.
+DOWSING_ROOMS = 5
+
+
+def make_dowsing() -> CardInstance:
+    return CardInstance(
+        card_id=CardId.DOWSING, cost=-1, card_type=CardType.QUEST,
+        target_type=TargetType.SELF, rarity=CardRarity.QUEST,
+        keywords=frozenset({"unplayable"}),
+        effect_vars={"rooms": DOWSING_ROOMS}, instance_id=_get_next_id(),
+    )
+
+
 def make_spoils_map() -> CardInstance:
     return CardInstance(
         card_id=CardId.SPOILS_MAP, cost=-1, card_type=CardType.QUEST,
@@ -1846,6 +1907,12 @@ def lantern_key_unknown_room_types(card: CardInstance, run_state, room_types):
     if run_state.current_act_index != 2:
         return room_types
     return {RoomType.EVENT}
+
+
+@register_effect(CardId.DOWSING)
+def dowsing_effect(card: CardInstance, combat: CombatState, target: Creature | None) -> None:
+    """Unplayable quest card. The ? room count is driven by the Dowsing Rod relic."""
+    pass
 
 
 @register_effect(CardId.SPOILS_MAP)

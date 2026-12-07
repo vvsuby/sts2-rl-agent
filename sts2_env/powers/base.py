@@ -122,6 +122,14 @@ class PowerInstance:
     ) -> Creature:
         return target
 
+    # ─── Extra Turns ────────────────────────────────────────────────────
+
+    def should_take_extra_turn(self, owner: Creature, combat: CombatState) -> bool | None:
+        return None
+
+    def after_taking_extra_turn(self, owner: Creature, combat: CombatState) -> None:
+        pass
+
     # ─── Block Clearing ─────────────────────────────────────────────────
 
     def should_clear_block(self, owner: Creature, creature: Creature) -> bool | None:

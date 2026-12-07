@@ -1,4 +1,4 @@
-"""All 64 potions from STS2.
+"""All 65 potions from STS2 (v0.111.1 added Ambergris).
 
 Each potion is registered with its rarity, usage type, and target type,
 matching the decompiled MegaCrit.Sts2.Core.Models.Potions source.
@@ -30,6 +30,9 @@ FOUL_POTION_ID = "FoulPotion"
 FOUL_POTION_GOLD = 100
 FRUIT_JUICE_ID = "FruitJuice"
 FRUIT_JUICE_MAX_HP = 5
+# v0.111.1 (Major Update #3 patch notes): new Ambergris potion (from Neow's Sacrifice)
+AMBERGRIS_ID = "Ambergris"
+AMBERGRIS_HEAL_PERCENT = 50
 
 
 def _r(
@@ -121,6 +124,7 @@ _r("SneckoOil",           R,  CO, AP)
 _r("SoldiersStew",        R,  CO, AP, character_pool="Ironclad")
 
 # ── Event / Token / Deprecated ────────────────────────────────────────
+_r(AMBERGRIS_ID,          E,  AT, S)
 _r(FOUL_POTION_ID,        E,  AT, S)
 _r("GlowwaterPotion",     E,  CO, S)
 _r("PotionShapedRock",    T,  CO, AE)

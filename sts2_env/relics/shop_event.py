@@ -1045,19 +1045,19 @@ class Astrolabe(RelicInstance):
 
 @register_relic
 class BeautifulBracelet(RelicInstance):
-    """Enchant 3 cards with Swift(3)."""
+    """Enchant 4 random cards with Swift(2)."""
     relic_id = RelicId.BEAUTIFUL_BRACELET
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
-    CARDS = 3
-    SWIFT = 3
+    # v0.111.1 (Major Update #3 patch notes): choose 3 cards, Swift 3 -> 4 random cards, Swift 2
+    CARDS = 4
+    SWIFT = 2
 
     def after_obtained(self, owner: Creature) -> None:
         candidates = [card for card in owner.deck if can_enchant_card(card, "Swift")]
-        if getattr(owner.run_state, "defer_followup_rewards", False):
-            owner.offer_enchant_cards_reward("Swift", self.SWIFT, self.CARDS, cards=candidates)
-            return
-        owner.enchant_selected_cards("Swift", self.SWIFT, self.CARDS, cards=candidates)
+        owner.run_state.rng.niche.shuffle(candidates)
+        for card in candidates[:self.CARDS]:
+            card.add_enchantment("Swift", self.SWIFT)
 
 
 @register_relic
@@ -1524,51 +1524,55 @@ class DelicateFrond(RelicInstance):
 
 @register_relic
 class DiamondDiadem(RelicInstance):
-    """If <= 2 cards played this turn, gain stacking buff."""
+    """Start combat with 20 Block; it is not removed at the start of turn 2.
+
+    v0.111.1 (Major Update #3 patch notes) rework: was "Whenever you play 2 or
+    fewer cards in a turn, take half damage from enemies" (DiamondDiademPower).
+    """
     relic_id = RelicId.DIAMOND_DIADEM
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
-    CARD_THRESHOLD = 2
+    BLOCK = 20
+    RETAIN_ROUND = 2
 
-    def __init__(self, relic_id: RelicId):
-        super().__init__(relic_id)
-        self._cards_this_turn: int = 0
+    def before_combat_start(self, owner: Creature, combat: CombatState) -> None:
+        _gain_unpowered_block(owner, self.BLOCK, combat)
 
-    def after_card_played(self, owner: Creature, card: object, combat: CombatState) -> None:
-        if getattr(card, "owner", None) is owner:
-            self._cards_this_turn += 1
-
-    def before_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        if side == CombatSide.PLAYER and self._cards_this_turn <= self.CARD_THRESHOLD:
-            owner.apply_power(PowerId.DIAMOND_DIADEM, 1)
-
-    def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        if side == CombatSide.PLAYER:
-            self._cards_this_turn = 0
-
-    def after_combat_end(self, owner: Creature, combat: CombatState) -> None:
-        self._cards_this_turn = 0
+    def should_clear_block(self, owner: Creature, creature: Creature) -> bool | None:
+        combat = getattr(owner, "combat_state", None)
+        if creature is owner and combat is not None and combat.round_number == self.RETAIN_ROUND:
+            return False
+        return None
 
 
 @register_relic
 class DistinguishedCape(RelicInstance):
-    """Lose 9 max HP, add 3 Apparition cards."""
+    """Add 2 random curses and 3 Apparition cards.
+
+    v0.111.1 (Major Update #3 patch notes): downside swapped with Sere Talon
+    (was "lose 9 Max HP").
+    """
     relic_id = RelicId.DISTINGUISHED_CAPE
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     has_upon_pickup_effect = True
-    HP_LOSS = 9
+    CURSES = 2
     CARDS = 3
 
     def after_obtained(self, owner: Creature) -> None:
-        owner.lose_max_hp(self.HP_LOSS)
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            from sts2_env.cards.factory import create_card
+            from sts2_env.cards.factory import create_card, eligible_registered_cards
 
+            curse_ids = eligible_registered_cards(card_pool=CardPoolId.CURSE, generation_context="modifier")
+            chosen_curses = owner.run_state.rng.niche.sample(curse_ids, min(self.CURSES, len(curse_ids)))
+            generated = [create_card(card_id) for card_id in chosen_curses]
             card_id = owner._coerce_card_id("Apparition")
             if card_id is not None:
-                owner.offer_add_cards_reward([create_card(card_id) for _ in range(self.CARDS)])
+                generated.extend(create_card(card_id) for _ in range(self.CARDS))
+            if generated:
+                owner.offer_add_cards_reward(generated)
                 return
+        owner.add_random_curses(self.CURSES, rng=owner.run_state.rng.niche)
         for _ in range(self.CARDS):
             owner.add_card_to_deck("Apparition")
 
@@ -1986,11 +1990,12 @@ class FresnelLens(RelicInstance):
 
 @register_relic
 class FurCoat(RelicInstance):
-    """Mark 7 combat rooms; enemies there start at 1 HP."""
+    """Mark 8 combat rooms; enemies there start at 1 HP."""
     relic_id = RelicId.FUR_COAT
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
-    COMBATS = 7
+    # v0.111.1 (Major Update #3 patch notes): 7 -> 8
+    COMBATS = 8
 
     def __init__(self, relic_id: RelicId):
         super().__init__(relic_id)
@@ -2204,7 +2209,7 @@ class HandDrill(RelicInstance):
 
 @register_relic
 class HistoryCourse(RelicInstance):
-    """After round 1, auto-play last Attack/Skill from previous turn."""
+    """After round 1, auto-play last Attack from previous turn."""
     relic_id = RelicId.HISTORY_COURSE
     rarity = RelicRarity.EVENT
     pool = RelicPool.EVENT
@@ -2212,7 +2217,7 @@ class HistoryCourse(RelicInstance):
     def after_player_turn_start_early(self, owner: Creature, combat: CombatState) -> None:
         if combat.round_number <= 1:
             return
-        pending = combat.last_finished_attack_or_skill_from_previous_round(owner)
+        pending = combat.last_finished_attack_from_previous_round(owner)
         if pending is None:
             return
         replay = pending.create_dupe(new_card_instance_id())
@@ -2243,7 +2248,7 @@ class IronClub(RelicInstance):
 
 @register_relic
 class JeweledMask(RelicInstance):
-    """Round 1: pull random Power from draw pile, make free."""
+    """Round 1: pull random (non-Innate if possible) Power from draw pile, make free."""
     relic_id = RelicId.JEWELED_MASK
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
@@ -2257,6 +2262,8 @@ class JeweledMask(RelicInstance):
         candidates = [card for card in state.draw if card.card_type == CardType.POWER]
         if not candidates:
             return
+        # v0.111.1 (Major Update #3 patch notes): prefer a non-Innate Power unless all are Innate.
+        candidates = [card for card in candidates if not card.is_innate] or candidates
         selected = combat.combat_card_selection_rng.choice(candidates)
         selected.set_temporary_free_this_turn()
         combat.move_card_to_creature_hand(owner, selected)
@@ -3337,12 +3344,13 @@ class SeaGlass(RelicInstance):
 
 @register_relic
 class SealOfGold(RelicInstance):
-    """If >= 5 gold, gain 1 energy and lose 5 gold each turn."""
+    """If >= 3 gold, gain 1 energy and lose 3 gold each turn."""
     relic_id = RelicId.SEAL_OF_GOLD
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     ENERGY = 1
-    GOLD_COST = 5
+    # v0.111.1 (Major Update #3 patch notes): 5 -> 3
+    GOLD_COST = 3
 
     def after_side_turn_start(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
         if side == CombatSide.PLAYER:
@@ -3355,42 +3363,39 @@ class SealOfGold(RelicInstance):
 
 @register_relic
 class SereTalon(RelicInstance):
-    """Add 2 random curses and 3 Wish cards."""
+    """Lose 9 max HP, add 3 Wish cards.
+
+    v0.111.1 (Major Update #3 patch notes): downside swapped with
+    Distinguished Cape (was "add 2 random Curses").
+    """
     relic_id = RelicId.SERE_TALON
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     has_upon_pickup_effect = True
-    CURSES = 2
+    HP_LOSS = 9
     WISHES = 3
 
     def after_obtained(self, owner: Creature) -> None:
+        owner.lose_max_hp(self.HP_LOSS)
         if getattr(owner.run_state, "defer_followup_rewards", False):
-            from sts2_env.cards.factory import create_card, eligible_registered_cards
+            from sts2_env.cards.factory import create_card
 
-            curse_ids = eligible_registered_cards(card_pool=CardPoolId.CURSE, generation_context="modifier")
-            chosen_curses = owner.run_state.rng.niche.sample(curse_ids, min(self.CURSES, len(curse_ids)))
-            generated = [
-                create_card(card_id)
-                for card_id in chosen_curses
-            ]
             wish_id = owner._coerce_card_id("Wish")
             if wish_id is not None:
-                generated.extend(create_card(wish_id) for _ in range(self.WISHES))
-            if generated:
-                owner.offer_add_cards_reward(generated)
+                owner.offer_add_cards_reward([create_card(wish_id) for _ in range(self.WISHES)])
                 return
-        owner.add_random_curses(self.CURSES, rng=owner.run_state.rng.niche)
         for _ in range(self.WISHES):
             owner.add_card_to_deck("Wish")
 
 
 @register_relic
 class SignetRing(RelicInstance):
-    """Gain 999 gold."""
+    """Gain 888 gold."""
     relic_id = RelicId.SIGNET_RING
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
-    GOLD = 999
+    # v0.111.1 (Major Update #3 patch notes): 999 -> 888
+    GOLD = 888
 
     def after_obtained(self, owner: Creature) -> None:
         owner.gain_gold(self.GOLD)
@@ -3708,27 +3713,30 @@ class ThrowingAxe(RelicInstance):
 
 @register_relic
 class ToastyMittens(RelicInstance):
-    """Each turn: exhaust top of draw pile, gain 1 Strength."""
+    """Each turn: exhaust 1 card from hand (player's choice), gain 1 Strength.
+
+    v0.111.1 (Major Update #3 patch notes) rework: was "Exhaust the top card
+    of your Draw Pile". Timing after the hand draw and the choice being the
+    player's (not random) follow the "Exhaust 1 card from your Hand" wording.
+    """
     relic_id = RelicId.TOASTY_MITTENS
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     STRENGTH = 1
 
-    def before_hand_draw(self, owner: Creature, combat: CombatState) -> None:
-        from sts2_env.core.hooks import fire_after_card_exhausted
-
+    def after_player_turn_start(self, owner: Creature, combat: CombatState) -> None:
         state = combat.combat_player_state_for(owner)
-        if state is None:
-            return
-        combat._shuffle_if_needed(owner)  # noqa: SLF001
-        if combat.round_number == 1:
-            card = next((card for card in state.draw if not card.is_innate), None)
-            if card is not None:
-                state.draw.remove(card)
-                state.exhaust.append(card)
-                fire_after_card_exhausted(card, combat)
-        else:
-            combat.exhaust_top_of_draw_pile(owner)
+        # ponytail: only one combat choice can be pending; if another turn-start
+        # choice (e.g. Gambling Chip) is already open, the exhaust is skipped.
+        if state is not None and state.hand and combat.pending_choice is None:
+            combat.request_card_choice(
+                prompt="Choose a card to Exhaust",
+                cards=list(state.hand),
+                source_pile="hand",
+                resolver=combat.exhaust_card,
+                allow_skip=False,
+                owner=owner,
+            )
         owner.apply_power(PowerId.STRENGTH, self.STRENGTH)
 
 
@@ -3770,12 +3778,13 @@ class TouchOfOrobas(RelicInstance):
 
 @register_relic
 class ToyBox(RelicInstance):
-    """Offer 4 wax relics. Every 3 combats, melt one."""
+    """Offer 5 wax relics. Every 3 combats, melt one."""
     relic_id = RelicId.TOY_BOX
     rarity = RelicRarity.ANCIENT
     pool = RelicPool.EVENT
     has_upon_pickup_effect = True
-    RELICS = 4
+    # v0.111.1 (Major Update #3 patch notes): 4 -> 5
+    RELICS = 5
     COMBATS_PER_MELT = 3
 
     def __init__(self, relic_id: RelicId):
@@ -4295,11 +4304,13 @@ class NeowsBones(RelicInstance):
         "POMANDER",
         "SMALL_CAPSULE",
         "STONE_HUMIDIFIER",
-        # CurseOptions
+        # CurseOptions (v0.111.1: + DOWSING_ROD, NEOWS_SACRIFICE)
         "CURSED_PEARL",
+        "DOWSING_ROD",
         "HEFTY_TABLET",
         "LARGE_CAPSULE",
         "LEAFY_POULTICE",
+        "NEOWS_SACRIFICE",
         "PRECARIOUS_SHEARS",
         "SILKEN_TRESS",
         "SILVER_CRUCIBLE",
@@ -4460,6 +4471,71 @@ class PhialHolster(RelicInstance):
                 continue
             potion = create_potion(model.potion_id)
             self._add_potion_to_first_empty_slot(owner, potion, combat)
+
+
+@register_relic
+class DowsingRod(RelicInstance):
+    """Upon pickup, add 1 Dowsing to the deck.
+
+    v0.111.1 (Major Update #3 patch notes) new Neow relic. Dowsing transforms
+    into Abundance after entering 5 more ? rooms.
+    """
+    relic_id = RelicId.DOWSING_ROD
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+
+    def after_obtained(self, owner: Creature) -> None:
+        if getattr(owner.run_state, "defer_followup_rewards", False):
+            from sts2_env.cards.factory import create_card
+
+            owner.offer_add_cards_reward([create_card(CardId.DOWSING)])
+            return
+        owner.add_card_to_deck("Dowsing")
+
+    def after_room_entered(self, owner: Creature, room_type: object) -> None:
+        # ponytail: the ? room count runs from this relic (no card-level room hook);
+        # a Dowsing held without the rod would never transform.
+        run_state = getattr(owner, "run_state", None)
+        visited = getattr(run_state, "visited_map_coords", None)
+        act_map = getattr(run_state, "map", None)
+        if act_map is None or not visited:
+            return
+        current = act_map.get_point(visited[-1])
+        if current is None or current.point_type != MapPointType.UNKNOWN:
+            return
+        finished = []
+        for card in owner.deck:
+            if card.card_id != CardId.DOWSING:
+                continue
+            card.effect_vars["rooms"] = card.effect_vars.get("rooms", 0) - 1
+            if card.effect_vars["rooms"] <= 0:
+                finished.append(card)
+        if finished:
+            owner.transform_specific_cards_with_mapping(finished, {CardId.DOWSING: CardId.ABUNDANCE})
+
+
+@register_relic
+class NeowsSacrifice(RelicInstance):
+    """Upon pickup, procure 1 Ambergris and add 1 Guilty to the deck.
+
+    v0.111.1 (Major Update #3 patch notes) new Neow relic.
+    """
+    relic_id = RelicId.NEOWS_SACRIFICE
+    rarity = RelicRarity.ANCIENT
+    pool = RelicPool.EVENT
+    has_upon_pickup_effect = True
+
+    def after_obtained(self, owner: Creature) -> None:
+        from sts2_env.potions.all import AMBERGRIS_ID
+
+        owner.procure_potion(AMBERGRIS_ID)
+        if getattr(owner.run_state, "defer_followup_rewards", False):
+            from sts2_env.cards.factory import create_card
+
+            owner.offer_add_cards_reward([create_card(CardId.GUILTY)])
+            return
+        owner.add_card_to_deck("Guilty")
 
 
 @register_relic

@@ -4,7 +4,6 @@ import sts2_env.powers  # noqa: F401
 
 from sts2_env.cards.ironclad import create_ironclad_starter_deck, make_inflame
 from sts2_env.cards.ironclad_basic import make_strike_ironclad
-from sts2_env.cards.silent import make_backstab
 from sts2_env.cards.status import make_clumsy, make_luminesce, make_wound
 from sts2_env.core.combat import CombatState
 from sts2_env.core.enums import CardId, CombatSide, PowerId
@@ -259,28 +258,6 @@ class TestRelicEventObtainOpeningRestHooksParity:
         assert len(combat.hand) == 7
         assert relic._turns_seen == 0  # noqa: SLF001
 
-    def test_toasty_mittens_round_one_exhausts_non_innate_card(self):
-        combat = CombatState(
-            player_hp=80,
-            player_max_hp=80,
-            deck=create_ironclad_starter_deck(),
-            rng_seed=892,
-            character_id="Ironclad",
-            relics=["ToastyMittens"],
-        )
-        innate = make_backstab()
-        non_innate = make_strike_ironclad()
-        combat.draw_pile = [innate, non_innate]
-        combat.hand = []
-        combat.discard_pile = []
-        combat.exhaust_pile = []
-
-        combat._start_player_turn()  # noqa: SLF001
-
-        assert innate in combat.hand
-        assert non_innate in combat.exhaust_pile
-        assert combat.player.get_power_amount(PowerId.STRENGTH) == 1
-
     def test_pomander_queues_single_upgrade_reward_when_followups_are_deferred(self):
         run_state = RunState(seed=882, character_id="Ironclad")
         run_state.defer_followup_rewards = True
@@ -398,12 +375,12 @@ class TestRelicEventObtainOpeningRestHooksParity:
         assert combat.player.block == 7
         assert enemy.current_hp == start_hp - 5
 
-    def test_signet_ring_grants_nine_hundred_ninety_nine_gold_on_obtain(self):
+    def test_signet_ring_grants_eight_hundred_eighty_eight_gold_on_obtain(self):
         run_state = RunState(seed=888, character_id="Ironclad")
         starting_gold = run_state.player.gold
 
         assert run_state.player.obtain_relic("SIGNET_RING")
-        assert run_state.player.gold == starting_gold + 999
+        assert run_state.player.gold == starting_gold + 888
 
     def test_small_capsule_queues_one_relic_reward(self):
         run_state = RunState(seed=889, character_id="Ironclad")

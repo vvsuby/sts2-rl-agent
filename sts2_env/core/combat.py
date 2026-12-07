@@ -3441,14 +3441,15 @@ class CombatState:
             for _, logged_target, _, unblocked in current_turn_events
         )
 
-    def last_finished_attack_or_skill_from_previous_round(self, owner: Creature) -> CardInstance | None:
+    def last_finished_attack_from_previous_round(self, owner: Creature) -> CardInstance | None:
         for entry in reversed(self._card_play_finished_entries_combat):
             card = entry.card
             if entry.round_number != self.round_number - 1:
                 continue
             if getattr(card, "owner", None) is not owner:
                 continue
-            if card.card_type not in {CardType.ATTACK, CardType.SKILL}:
+            # v0.111.1 (Major Update #3 patch notes, History Course): Attacks only, Skills no longer repeat.
+            if card.card_type != CardType.ATTACK:
                 continue
             if bool(card.combat_vars.get("_is_dupe")):
                 continue

@@ -206,6 +206,7 @@ DEPRECATED_CARD_POOL: tuple[CardId, ...] = (
 )
 
 EVENT_CARD_POOL: tuple[CardId, ...] = (
+    CardId.ABUNDANCE,
     CardId.APOTHEOSIS,
     CardId.APPARITION,
     CardId.BRIGHTEST_FLAME,
@@ -418,6 +419,7 @@ NECROBINDER_CARD_POOL: tuple[CardId, ...] = (
 
 QUEST_CARD_POOL: tuple[CardId, ...] = (
     CardId.BYRDONIS_EGG,
+    CardId.DOWSING,
     CardId.LANTERN_KEY,
     CardId.SPOILS_MAP,
 )

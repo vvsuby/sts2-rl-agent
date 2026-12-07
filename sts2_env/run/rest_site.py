@@ -154,11 +154,12 @@ class LiftOption(RestSiteOption):
 
 
 class CookOption(RestSiteOption):
-    """Remove 2 cards, gain +9 Max HP."""
+    """Remove 2 cards, gain +5 Max HP."""
 
     OPTION_ID = "COOK"
     CARD_COUNT = 2
-    MAX_HP = 9
+    # v0.111.1 (Major Update #3 patch notes, Meat Cleaver): 9 -> 5
+    MAX_HP = 5
 
     def __init__(self, has_enough_removable: bool = True) -> None:
         super().__init__(

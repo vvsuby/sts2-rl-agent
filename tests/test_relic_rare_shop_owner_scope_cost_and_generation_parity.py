@@ -19,11 +19,8 @@ from sts2_env.core.hooks import (
     fire_after_card_exhausted,
     fire_after_card_discarded,
     fire_after_card_played,
-    fire_after_side_turn_start,
     fire_after_turn_end,
     fire_before_card_played,
-    fire_before_side_turn_start,
-    fire_before_turn_end,
 )
 from sts2_env.core.rng import Rng
 from sts2_env.monsters.act1_weak import create_shrinker_beetle
@@ -401,7 +398,6 @@ class TestRelicRareShopOwnerScopeCostAndGenerationParity:
             [
                 "BrilliantScarf",
                 "DaughterOfTheWind",
-                "DiamondDiadem",
                 "IronClub",
                 "LostWisp",
                 "MusicBox",
@@ -443,9 +439,6 @@ class TestRelicRareShopOwnerScopeCostAndGenerationParity:
         assert _combat_relic(combat, "VELVET_CHOKER").should_play(combat.player, owner_attack, combat) is None
         assert _combat_relic(combat, "PAELS_EYE").should_take_extra_turn(combat.player, combat) is True
 
-        fire_before_turn_end(CombatSide.PLAYER, combat)
-        assert combat.player.get_power_amount(PowerId.DIAMOND_DIADEM) == 1
-
     def test_daughter_of_the_wind_block_triggers_after_block_gained_hooks(self):
         combat = _make_ironclad_combat(["DaughterOfTheWind"], seed=1927)
         enemy = combat.enemies[0]
@@ -461,24 +454,6 @@ class TestRelicRareShopOwnerScopeCostAndGenerationParity:
 
         assert combat.player.block == 1
         assert enemy.current_hp == start_hp - 11
-
-    def test_diamond_diadem_resets_after_side_turn_start(self):
-        combat = _make_ironclad_combat(["DiamondDiadem"], seed=1912)
-        relic = _combat_relic(combat, "DIAMOND_DIADEM")
-        card = make_strike_ironclad()
-        card.owner = combat.player
-
-        for _ in range(3):
-            fire_after_card_played(card, combat)
-
-        fire_before_turn_end(CombatSide.PLAYER, combat)
-        assert PowerId.DIAMOND_DIADEM not in combat.player.powers
-
-        fire_before_side_turn_start(CombatSide.PLAYER, combat)
-        assert relic._cards_this_turn == 3
-
-        fire_after_side_turn_start(CombatSide.PLAYER, combat)
-        assert relic._cards_this_turn == 0
 
     def test_brilliant_scarf_makes_fifth_owner_card_energy_and_star_cost_free(self):
         combat = _make_ironclad_combat(["BrilliantScarf"], seed=1918)

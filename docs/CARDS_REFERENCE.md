@@ -19,6 +19,19 @@ Game version: see GAME_VERSIONS.md.
 - **Effect:** (see decompiled Abrasive.cs)
 - **Upgrade:** ThornsPower+2
 
+### Abundance
+- **ID:** ABUNDANCE
+- **Color:** event
+- **Cost:** 1
+- **Type:** Skill
+- **Rarity:** Ancient
+- **Target:** Self
+- **Keywords:** Exhaust
+- **Tags:** None
+- **Vars:** None
+- **Effect:** (v0.111.1 patch notes; not in the v0.107.1 decompiled source)
+- **Upgrade:** Cost-1
+
 ### Accelerant
 - **ID:** ACCELERANT
 - **Color:** silent
@@ -821,7 +834,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {MaxHp: 1, Energy: 2, Cards: 2}
+- **Vars:** {MaxHp: 2, Energy: 2, Cards: 2}
 - **Effect:** (see decompiled BrightestFlame.cs)
 - **Upgrade:** Energy+1; Cards+1
 
@@ -2136,6 +2149,19 @@ Game version: see GAME_VERSIONS.md.
 - **Tags:** None
 - **Vars:** {WeakPower: 1}
 - **Effect:** (see decompiled Doubt.cs)
+- **Upgrade:** Cannot be upgraded
+
+### Dowsing
+- **ID:** DOWSING
+- **Color:** quest
+- **Cost:** Unplayable
+- **Type:** Quest
+- **Rarity:** Quest
+- **Target:** Self
+- **Keywords:** Unplayable
+- **Tags:** None
+- **Vars:** {Rooms: 5}
+- **Effect:** (v0.111.1 patch notes; not in the v0.107.1 decompiled source)
 - **Upgrade:** Cannot be upgraded
 
 ### DrainPower
@@ -4149,7 +4175,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** AnyEnemy
 - **Keywords:** None
 - **Tags:** None
-- **Vars:** {Increase: 1, Damage: 5}
+- **Vars:** {Increase: 2, Damage: 5}
 - **Effect:** (see decompiled Maul.cs)
 - **Upgrade:** Damage+1; Increase+1
 
@@ -5436,7 +5462,7 @@ Game version: see GAME_VERSIONS.md.
 - **Target:** Self
 - **Keywords:** Exhaust
 - **Tags:** None
-- **Vars:** {Block: 15, Cards: 2, Energy: 2}
+- **Vars:** {Block: 16, Cards: 2, Energy: 2}
 - **Effect:** (see decompiled Relax.cs)
 - **Upgrade:** Block+2; Cards+1; Energy+1
 
@@ -7419,7 +7445,7 @@ Game version: see GAME_VERSIONS.md.
 ### Whistle
 - **ID:** WHISTLE
 - **Color:** event
-- **Cost:** 3
+- **Cost:** 2
 - **Type:** Attack
 - **Rarity:** Ancient
 - **Target:** AnyEnemy

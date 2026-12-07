@@ -1123,33 +1123,23 @@ class DevourLifePower(PowerInstance):
 
 
 # =====================================================================
-#  28. DiamondDiademPower
+#  AmbergrisPower (v0.111.1, Major Update #3 patch notes)
 # =====================================================================
-class DiamondDiademPower(PowerInstance):
-    """Buff/single. Owner takes 50% damage from powered attacks.
-    Removed at end of enemy turn.
-
-    C# ref: DiamondDiademPower.cs
-    - ModifyDamageMultiplicative: 0.5 for powered attacks targeting owner.
-    - AfterTurnEnd (Enemy side): remove self.
-    StackType.Single.
-    """
+class AmbergrisPower(PowerInstance):
+    """Buff/counter from the Ambergris potion: take an extra turn after this one."""
 
     power_type = PowerType.BUFF
-    stack_type = PowerStackType.SINGLE
+    stack_type = PowerStackType.COUNTER
 
     def __init__(self, amount: int = 1):
-        super().__init__(PowerId.DIAMOND_DIADEM, amount)
+        super().__init__(PowerId.AMBERGRIS, amount)
 
-    def modify_damage_multiplicative(
-        self, owner: Creature, dealer: Creature | None, target: Creature, props: ValueProp
-    ) -> float:
-        if self.amount > 0 and target is owner and props.is_powered_attack():
-            return 0.5
-        return 1.0
+    def should_take_extra_turn(self, owner: Creature, combat: CombatState) -> bool | None:
+        return True if self.amount > 0 else None
 
-    def after_turn_end(self, owner: Creature, side: CombatSide, combat: CombatState) -> None:
-        if side == CombatSide.ENEMY:
+    def after_taking_extra_turn(self, owner: Creature, combat: CombatState) -> None:
+        self.amount -= 1
+        if self.amount <= 0:
             combat._remove_power(owner, self.power_id)
 
 
@@ -1903,7 +1893,7 @@ _ALL_POWERS: dict[PowerId, type[PowerInstance]] = {
     PowerId.DEMESNE: DemesnePower,
     PowerId.DEMISE: DemisePower,
     PowerId.DEVOUR_LIFE: DevourLifePower,
-    PowerId.DIAMOND_DIADEM: DiamondDiademPower,
+    PowerId.AMBERGRIS: AmbergrisPower,
     PowerId.DIE_FOR_YOU: DieForYouPower,
     PowerId.DISINTEGRATION: DisintegrationPower,
     PowerId.DYING_STAR: DyingStarPower,

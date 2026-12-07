@@ -344,7 +344,8 @@ from sts2_env.monsters.shared import (
     TORCH_HEAD_AMALGAM_BEAM_MOVE,
     TORCH_HEAD_AMALGAM_MINION,
     TORCH_HEAD_AMALGAM_MONSTER_ID,
-    TORCH_HEAD_AMALGAM_TACKLE_1_MOVE,
+    TORCH_HEAD_AMALGAM_STRONG_TACKLE_MOVE,
+    TORCH_HEAD_AMALGAM_TACKLE_2_MOVE,
     TORCH_HEAD_AMALGAM_TACKLE_3_MOVE,
     create_battle_friend_v2,
     create_battle_friend_v3,
@@ -388,7 +389,8 @@ from sts2_env.monsters.act3 import (
     FROG_KNIGHT_MONSTER_ID,
     FROG_KNIGHT_STRIKE_DOWN_EVIL_MOVE,
     FROG_KNIGHT_TONGUE_LASH_MOVE,
-    GLOBE_HEAD_GALVANIC_AMOUNT,
+    GLOBE_HEAD_BASE_GALVANIC_AMOUNT,
+    GLOBE_HEAD_DEADLY_GALVANIC_AMOUNT,
     GLOBE_HEAD_GALVANIC_BURST_MOVE,
     GLOBE_HEAD_MONSTER_ID,
     GLOBE_HEAD_SHOCKING_SLAP_MOVE,
@@ -600,6 +602,8 @@ LOUSE_PROGENITOR_WEB_DAMAGE_A9 = 10
 LOUSE_PROGENITOR_WEB_FRAIL = 2
 LOUSE_PROGENITOR_CURL_BLOCK_A8 = 18
 LOUSE_PROGENITOR_GROW_STRENGTH = 5
+# v0.111.1 (Major Update #3 patch notes): A9 Strength gain 5 -> 7
+LOUSE_PROGENITOR_GROW_STRENGTH_A9 = 7
 LOUSE_PROGENITOR_POUNCE_DAMAGE_A9 = 16
 MYTE_FIRST_SLOT = "first"
 MYTE_TOXIC_MOVE = "TOXIC_MOVE"
@@ -635,7 +639,7 @@ THE_OBSCURA_HARDENING_STRIKE_DAMAGE_A9 = 7
 THE_OBSCURA_HARDENING_STRIKE_BLOCK_A9 = 7
 THE_OBSCURA_SAIL_STRENGTH = 3
 ENTOMANCER_BASE_HP = 145
-ENTOMANCER_A8_HP = 155
+ENTOMANCER_A8_HP = 165
 ENTOMANCER_BEES_DAMAGE = 3
 ENTOMANCER_BEES_HITS_A9 = 8
 ENTOMANCER_SPEAR_DAMAGE_A9 = 20
@@ -749,8 +753,11 @@ DOORMAKER_DOOR_HP_SCALE_A8 = 25
 DOORMAKER_DOOR_STRENGTH_SCALE_A9 = 4
 TORCH_HEAD_AMALGAM_BASE_HP = 199
 TORCH_HEAD_AMALGAM_A8_HP = 211
-TORCH_HEAD_AMALGAM_TACKLE_DAMAGE_A9 = 19
-TORCH_HEAD_AMALGAM_WEAK_TACKLE_DAMAGE_A9 = 15
+# v0.111.1 (Major Update #3 patch notes): Tackle A9 19 -> 22, Weak Tackle A9 15 -> 16,
+# new Strong Tackle 26(32)
+TORCH_HEAD_AMALGAM_TACKLE_DAMAGE_A9 = 22
+TORCH_HEAD_AMALGAM_WEAK_TACKLE_DAMAGE_A9 = 16
+TORCH_HEAD_AMALGAM_STRONG_TACKLE_DAMAGE_A9 = 32
 TORCH_HEAD_AMALGAM_SOUL_BEAM_DAMAGE = 8
 TORCH_HEAD_AMALGAM_SOUL_BEAM_HITS = 3
 QUEEN_BASE_HP = 400
@@ -3129,12 +3136,12 @@ class TestFixedRotation:
         assert louse_combat.player.get_power_amount(PowerId.FRAIL) == LOUSE_PROGENITOR_WEB_FRAIL
         louse_ai.states[LOUSE_PROGENITOR_CURL_AND_GROW_MOVE].perform(louse_combat)
         assert louse.block == LOUSE_PROGENITOR_CURL_BLOCK_A8
-        assert louse.get_power_amount(PowerId.STRENGTH) == LOUSE_PROGENITOR_GROW_STRENGTH
+        assert louse.get_power_amount(PowerId.STRENGTH) == LOUSE_PROGENITOR_GROW_STRENGTH_A9
         pounce = louse_ai.states[LOUSE_PROGENITOR_POUNCE_MOVE]
         assert pounce.intents[0].damage == LOUSE_PROGENITOR_POUNCE_DAMAGE_A9
         player_hp_before_pounce = louse_combat.player.current_hp
         pounce.perform(louse_combat)
-        expected_pounce_damage = LOUSE_PROGENITOR_POUNCE_DAMAGE_A9 + LOUSE_PROGENITOR_GROW_STRENGTH
+        expected_pounce_damage = LOUSE_PROGENITOR_POUNCE_DAMAGE_A9 + LOUSE_PROGENITOR_GROW_STRENGTH_A9
         assert louse_combat.player.current_hp == player_hp_before_pounce - expected_pounce_damage
 
         myte_combat = _make_combat(rng_seed)
@@ -4297,7 +4304,7 @@ class TestFixedRotation:
         combat.add_enemy(creature, ai)
 
         assert creature.max_hp == GLOBE_HEAD_BASE_HP
-        assert creature.get_power_amount(PowerId.GALVANIC) == GLOBE_HEAD_GALVANIC_AMOUNT
+        assert creature.get_power_amount(PowerId.GALVANIC) == GLOBE_HEAD_BASE_GALVANIC_AMOUNT
         assert ai.current_move.state_id == GLOBE_HEAD_SHOCKING_SLAP_MOVE
 
         expected_moves = [
@@ -4764,7 +4771,7 @@ class TestFixedRotation:
         globe, globe_ai = create_globe_head(Rng(rng_seed), ascension_level=9)
         globe_combat.add_enemy(globe, globe_ai)
         assert globe.max_hp == GLOBE_HEAD_A8_HP
-        assert globe.get_power_amount(PowerId.GALVANIC) == GLOBE_HEAD_GALVANIC_AMOUNT
+        assert globe.get_power_amount(PowerId.GALVANIC) == GLOBE_HEAD_DEADLY_GALVANIC_AMOUNT
 
         slap = globe_ai.states[GLOBE_HEAD_SHOCKING_SLAP_MOVE]
         assert slap.intents[0].damage == GLOBE_HEAD_SHOCKING_SLAP_DAMAGE_A9
@@ -5384,10 +5391,11 @@ class TestFixedRotation:
         ally_character_id = "Silent"
         ally_hp = 70
         osty_hp = 40
-        # C# Axebot.cs:30/36/48-52 base values (no ascension in _make_combat).
-        one_two_damage = 9
+        # C# Axebot.cs:30/36/48-52 base values (no ascension in _make_combat),
+        # v0.111.1 (Major Update #3 patch notes): One-Two 9 -> 10, Hammer Uppercut 12 -> 14.
+        one_two_damage = 10
         one_two_hits = 2
-        hammer_uppercut_damage = 12
+        hammer_uppercut_damage = 14
         hammer_uppercut_debuff = 2
         no_debuff = 0
         combat = _make_combat(rng_seed)
@@ -5671,7 +5679,7 @@ class TestFixedRotation:
 
         assert amalgam.max_hp == TORCH_HEAD_AMALGAM_BASE_HP
         assert amalgam.get_power_amount(PowerId.MINION) == TORCH_HEAD_AMALGAM_MINION
-        assert amalgam_ai.current_move.state_id == TORCH_HEAD_AMALGAM_TACKLE_1_MOVE
+        assert amalgam_ai.current_move.state_id == TORCH_HEAD_AMALGAM_STRONG_TACKLE_MOVE
         assert queen.max_hp == QUEEN_BASE_HP
         assert queen_ai.current_move.state_id == QUEEN_PUPPET_STRINGS_MOVE
 
@@ -5737,7 +5745,11 @@ class TestFixedRotation:
         assert queen.monster_id == QUEEN_MONSTER_ID
         assert queen.max_hp == QUEEN_A8_HP
 
-        tackle = amalgam_ai.states[TORCH_HEAD_AMALGAM_TACKLE_1_MOVE]
+        strong_tackle = amalgam_ai.states[TORCH_HEAD_AMALGAM_STRONG_TACKLE_MOVE]
+        assert strong_tackle.intents[0].damage == TORCH_HEAD_AMALGAM_STRONG_TACKLE_DAMAGE_A9
+        assert strong_tackle.follow_up_id == TORCH_HEAD_AMALGAM_TACKLE_2_MOVE
+
+        tackle = amalgam_ai.states[TORCH_HEAD_AMALGAM_TACKLE_2_MOVE]
         assert tackle.intents[0].damage == TORCH_HEAD_AMALGAM_TACKLE_DAMAGE_A9
         player_hp_before_tackle = combat.player.current_hp
         tackle.perform(combat)

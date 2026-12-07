@@ -306,8 +306,9 @@ ALL_ENCOUNTER_SPECS: list[EncounterSpec] = [
     EncounterSpec(setup_shrinker_beetle_weak, tags=frozenset({"Shrinker"}), is_weak=True),
     EncounterSpec(setup_slimes_normal, tags=frozenset({"Slimes"})),
     EncounterSpec(setup_slimes_weak, tags=frozenset({"Slimes"}), is_weak=True),
-    EncounterSpec(setup_slithering_strangler_normal),
-    EncounterSpec(setup_snapping_jaxfruit_normal, tags=frozenset({"Mushroom"})),
+    # v0.111.1 (Codex changelog 1.4.0): Jaxfruit tags added
+    EncounterSpec(setup_slithering_strangler_normal, tags=frozenset({"Jaxfruit", "Slimes"})),
+    EncounterSpec(setup_snapping_jaxfruit_normal, tags=frozenset({"Mushroom", "Jaxfruit"})),
     EncounterSpec(setup_the_kin_boss, room_type=ROOM_TYPE_BOSS),
     EncounterSpec(setup_vantom_boss, room_type=ROOM_TYPE_BOSS),
     EncounterSpec(setup_vine_shambler_normal),
