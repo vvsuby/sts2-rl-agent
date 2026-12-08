@@ -2,7 +2,7 @@
 
 Builds the simulator combat matching a recorded live-game state, so
 compare_combat_replay can validate the simulator against the real game's
-transitions (L5 in docs/PARITY_ASSURANCE_PLAN.md).
+transitions (L5 in docs/legacy/PARITY_ASSURANCE_PLAN.md).
 """
 
 from __future__ import annotations
