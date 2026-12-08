@@ -36,7 +36,8 @@ from sts2_env.core.constants import (
 from sts2_env.core.enums import PotionUsageType
 from sts2_env.core.rng import INT_MAX_EXCLUSIVE
 from sts2_env.game.client import GameClient, GameEngineError
-from sts2_env.game.observation import UNMAPPED, encode_state, potion_id
+from sts2_env.game.entities import encode_entities
+from sts2_env.game.observation import UNMAPPED, encode_state, potion_id, relic_name
 from sts2_env.gym_env import run_env as R
 from sts2_env.potions.base import get_potion_model
 from sts2_env.run.run_manager import RunManager
@@ -86,6 +87,23 @@ def _cmd_key(cmd: dict) -> str:
     return json.dumps(cmd, sort_keys=True)
 
 
+# Moves that cannot help, masked so no policy learns or keeps them (AlphaDefect masks resting at
+# full HP too, but its networks still drink heal potions at full HP).
+HEAL_ONLY_POTIONS = {"BloodPotion"}  # the game's only potion whose sole effect is a heal
+REST_REWARD_RELICS = {"DREAM_CATCHER", "TINY_MAILBOX", "STONE_HUMIDIFIER"}  # resting gives more than HP
+
+
+def _full_hp(state: dict) -> bool:
+    p = state.get("player") or {}
+    return (p.get("hp") or 0) >= (p.get("max_hp") or 1)
+
+
+def _pointless_rest(state: dict, opts: list) -> bool:
+    """Resting heals nothing and gives nothing else, and something else is on offer."""
+    relics = {relic_name(r.get("name")) for r in (state.get("player") or {}).get("relics") or []}
+    return len(opts) > 1 and _full_hp(state) and not relics & REST_REWARD_RELICS
+
+
 def _potion_usable(name: str | None) -> bool:
     pid = potion_id(name)
     model = get_potion_model(pid) if pid else None
@@ -121,6 +139,8 @@ def legal_actions(
         for pot in (state.get("player") or {}).get("potions") or []:
             slot = pot.get("index", -1)
             if not 0 <= slot < MAX_POTION_SLOTS or not _potion_usable(pot.get("name")):
+                continue
+            if potion_id(pot.get("name")) in HEAL_ONLY_POTIONS and _full_hp(state):
                 continue
             base = c0 + POTION_ACTION_START + slot * POTION_TARGET_OPTIONS
             if pot.get("target_type") == "AnyEnemy":
@@ -167,6 +187,8 @@ def legal_actions(
             o for o in state.get("options") or []
             if not o.get("is_locked") and o.get("is_enabled", True)
         ]
+        if d == "rest_site" and _pointless_rest(state, opts):
+            opts = [o for o in opts if o.get("option_id") != "HEAL"]
         start, size = (L.event_start, L.event_size) if d == "event_choice" else (L.rest_start, L.rest_size)
         for k, o in enumerate(opts[:size]):
             out[start + k] = _cmd("choose_option", option_index=o["index"])
@@ -276,8 +298,12 @@ class STS2GameEnv(gymnasium.Env):
 
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         super().reset(seed=seed)
-        self._run_seed = str(int(self.np_random.integers(0, INT_MAX_EXCLUSIVE)))
+        # options={"run_seed": "15TVL3A6FFVV", "acts": [...]} replays a recorded run's setup.
+        opts = options or {}
+        self._run_seed = opts.get("run_seed") or str(int(self.np_random.integers(0, INT_MAX_EXCLUSIVE)))
         start = self._start_cmd(self._run_seed)
+        if opts.get("acts"):
+            start["acts"] = list(opts["acts"])
         self._stats: Counter = Counter()
         state = self._take_spare(self._run_seed)
         error = None
@@ -422,6 +448,10 @@ class STS2GameEnv(gymnasium.Env):
             self._is_over, self._won = terminated, won
             self._client.close()
         return obs, float(reward), terminated, truncated, self._build_info()
+
+    def entities(self) -> dict:
+        """Token view of the current decision, one candidate per legal action (game/entities.py)."""
+        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level)
 
     def action_masks(self) -> np.ndarray:
         mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)

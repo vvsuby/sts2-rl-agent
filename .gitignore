@@ -23,6 +23,8 @@ Thumbs.db
 
 # Training outputs
 output/
+runs/
+data/
 *.zip
 *.pt
 *.pth

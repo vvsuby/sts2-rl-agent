@@ -1,0 +1,203 @@
+"""Entity view of an sts2-cli decision state, for the token policy (entity_model.py).
+
+One token per thing the player can see: the run (global), hand cards, deck cards
+(duplicates merged), enemies, enemy intents, powers, relics, potions and the
+offers of the current decision (map nodes, reward / shop / selectable cards,
+event and rest options, shop relics and potions).  Every legal action of
+:func:`sts2_env.game.env.legal_actions` becomes a candidate that points at its
+source token (the card, potion, node or option) and target token (the enemy),
+so the policy scores candidates instead of fixed action slots.
+
+Ids are hashed into a fixed table (no vocabulary file to keep in sync); numeric
+features sit in a slice per token type, so one linear layer reads them all.
+"""
+
+from __future__ import annotations
+
+import zlib
+
+import numpy as np
+
+VOCAB = 4096
+TYPES = ["pad", "global", "hand", "deck", "offer", "enemy", "intent", "power", "relic", "potion", "map", "option"]
+T = {name: i for i, name in enumerate(TYPES)}
+KINDS = ["end_turn", "play_card", "use_potion", "select_map_node", "select_card_reward", "skip_card_reward",
+         "select_bundle", "toggle", "select_cards", "skip_select", "choose_option", "leave_room",
+         "buy_card", "buy_relic", "buy_potion", "remove_card", "other"]
+K = {name: i for i, name in enumerate(KINDS)}
+# numeric slice per token type: (offset, width)
+WIDTH = {"global": 18, "hand": 21, "deck": 21, "offer": 21, "enemy": 10, "intent": 4, "power": 3,
+         "relic": 2, "potion": 4, "map": 3, "option": 4}
+_OFF, NUM_DIM = {}, 0
+for _name, _w in WIDTH.items():
+    _OFF[_name], NUM_DIM = NUM_DIM, NUM_DIM + _w
+CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
+TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
+DECISIONS = ["combat_play", "map_select", "card_reward", "bundle_select", "card_select", "shop",
+             "rest_site", "event_choice"]
+
+
+def hid(key: str) -> int:
+    """Stable hashed id in 1..VOCAB-1 (0 is padding)."""
+    return 1 + zlib.crc32(key.encode("utf-8")) % (VOCAB - 1)
+
+
+def _n(x, scale: float) -> float:
+    return float(x or 0) / scale
+
+
+def _onehot(value, names) -> list[float]:
+    return [float(value == n) for n in names]
+
+
+class _Tokens:
+    def __init__(self):
+        self.type, self.id, self.slot, self.num = [], [], [], []
+
+    def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0) -> int:
+        row = np.zeros(NUM_DIM, np.float32)
+        o, w = _OFF[kind], WIDTH[kind]
+        assert len(feats) <= w, (kind, len(feats))
+        row[o:o + len(feats)] = feats
+        self.type.append(T[kind])
+        self.id.append(hid(key) if key else 0)
+        self.slot.append(slot)
+        self.num.append(row)
+        return len(self.type) - 1
+
+
+def _card_feats(c: dict, *, price: float = 0.0, selected: bool = False, count: int = 1) -> list[float]:
+    stats = c.get("stats") or {}
+    dmg = stats.get("damage") or stats.get("calculateddamage") or 0
+    by_target = max((t.get("damage") or 0 for t in c.get("damage_by_target") or []), default=0)
+    cost = c.get("card_cost", c.get("cost"))
+    return [_n(cost, 5), float(bool(c.get("upgraded"))), float(bool(c.get("can_play"))),
+            *_onehot(c.get("type"), CARD_TYPES), *_onehot(c.get("target_type"), TARGETS),
+            _n(dmg, 30), _n(stats.get("block"), 30), _n(by_target, 30), _n(stats.get("repeat"), 5),
+            float(bool(c.get("enchantment"))), _n(price, 300), float(selected), _n(count, 5),
+            float(bool(c.get("keywords")) and "Exhaust" in (c.get("keywords") or []))]
+
+
+def _vars0(x: dict) -> float:
+    v = x.get("vars") or {}
+    return _n(next((x for x in v.values() if isinstance(x, (int, float))), 0), 10) if v else 0.0
+
+
+def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0) -> dict:
+    """Token arrays plus candidates (one per *legal* action, in sorted action order).
+
+    *legal* is what :func:`legal_actions` returned for this state and *selected*.
+    """
+    tk = _Tokens()
+    d = state.get("decision") or ""
+    p = state.get("player") or {}
+    ctx = state.get("context") or {}
+    potions = p.get("potions") or []
+    tk.add("global", f"decision:{d}|char:{p.get('name')}", [
+        _n(p.get("hp"), 100), _n(p.get("max_hp"), 100), _n(p.get("hp"), max(p.get("max_hp") or 1, 1)),
+        _n(p.get("block"), 50), _n(state.get("energy"), 5), _n(state.get("max_energy"), 5),
+        _n(p.get("gold"), 500), _n(ctx.get("floor"), 20), _n(ctx.get("act"), 3), _n(state.get("round"), 20),
+        _n(state.get("draw_pile_count"), 40), _n(state.get("discard_pile_count"), 40),
+        _n(p.get("deck_size"), 50), _n(len(potions), 5), _n(ascension, 10), _n(state.get("stars"), 10),
+        _n(len(selected), 5), float(d == "combat_play")])
+    boss = (ctx.get("boss") or {}).get("id")
+    if boss:
+        tk.add("option", f"boss:{boss}", [0, 0, 0, 1])
+
+    hand = {}
+    for i, c in enumerate(state.get("hand") or []):
+        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c))
+    merged: dict[tuple, list] = {}
+    for c in p.get("deck") or []:
+        key = (c.get("id"), bool(c.get("upgraded")), c.get("enchantment"))
+        merged.setdefault(key, [c, 0])[1] += 1
+    for (cid, _, ench), (c, n) in merged.items():
+        tk.add("deck", cid + (f"|{ench}" if ench else ""), _card_feats(c, count=n))
+
+    enemy = {}
+    for j, e in enumerate(state.get("enemies") or []):
+        slot = j + 1
+        intents = e.get("intents") or []
+        total = sum((it.get("total_damage") or (it.get("damage") or 0) * (it.get("hits") or 1)) for it in intents)
+        enemy[e.get("index", j)] = tk.add("enemy", f"monster:{e.get('name')}", [
+            _n(e.get("hp"), 100), _n(e.get("max_hp"), 100), _n(e.get("hp"), max(e.get("max_hp") or 1, 1)),
+            _n(e.get("block"), 50), float(bool(e.get("intends_attack"))), _n(total, 50), _n(len(intents), 3),
+            _n(j, 5), float((e.get("hp") or 0) > 0), 0.0], slot)
+        for it in intents:
+            tk.add("intent", f"intent:{it.get('type')}", [_n(it.get("damage"), 30), _n(it.get("hits"), 5),
+                                                         _n(total, 50), 1.0], slot)
+        for pw in e.get("powers") or []:
+            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot)
+    for pw in state.get("player_powers") or []:
+        tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)])
+    for r in p.get("relics") or []:
+        tk.add("relic", r.get("id") or f"relic:{r.get('name')}", [_vars0(r), float(bool(r.get("vars")))])
+    potion = {}
+    for k, pot in enumerate(potions):
+        potion[pot.get("index", k)] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}",
+                                             _onehot(pot.get("target_type"), ["AnyEnemy", "AllEnemies", "AnyPlayer", "None"]))
+
+    offer: dict[tuple, int] = {}
+    if d == "map_select":
+        for k, ch in enumerate(state.get("choices") or []):
+            offer[("map", ch.get("col"), ch.get("row"))] = tk.add(
+                "map", f"node:{ch.get('type')}", [_n(ch.get("col"), 7), _n(ch.get("row"), 16), _n(k, 5)])
+    elif d in ("card_reward", "card_select"):
+        for k, c in enumerate(state.get("cards") or []):
+            offer[("card", c.get("index", k))] = tk.add("offer", c.get("id"), _card_feats(c, selected=c.get("index", k) in selected))
+    elif d == "bundle_select":
+        for k, b in enumerate(state.get("bundles") or []):
+            ids = "+".join(sorted(str(c.get("id")) for c in b.get("cards") or []))
+            offer[("bundle", b.get("index", k))] = tk.add("option", f"bundle:{ids}", [0, _n(k, 5), 0, 0])
+    elif d == "shop":
+        for c in state.get("cards") or []:
+            offer[("buy_card", c.get("index"))] = tk.add("offer", c.get("id"), _card_feats(
+                c, price=c.get("cost") or 0) )
+        for r in state.get("relics") or []:
+            offer[("buy_relic", r.get("index"))] = tk.add("relic", r.get("id") or f"relic:{r.get('name')}",
+                                                          [_n(r.get("cost"), 300), 1.0])
+        for pot in state.get("potions") or []:
+            offer[("buy_potion", pot.get("index"))] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}",
+                                                             [0, 0, 0, _n(pot.get("cost"), 300)])
+    elif d in ("event_choice", "rest_site"):
+        for o in state.get("options") or []:
+            key = o.get("text_key") or o.get("option_id") or o.get("title")
+            offer[("option", o.get("index"))] = tk.add("option", f"{d}:{key}", [
+                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")])
+
+    kind, src, tgt, action = [], [], [], []
+    for a in sorted(legal):
+        cmd = legal[a]
+        args = cmd.get("args") or {}
+        name = "toggle" if "toggle" in cmd else cmd.get("action", "other")
+        s = t = -1
+        if name == "play_card":
+            s = hand.get(args.get("card_index"), -1)
+        elif name == "use_potion":
+            s = potion.get(args.get("potion_index"), -1)
+        elif name == "select_map_node":
+            s = offer.get(("map", args.get("col"), args.get("row")), -1)
+        elif name == "select_card_reward":
+            s = offer.get(("card", args.get("card_index")), -1)
+        elif name == "select_bundle":
+            s = offer.get(("bundle", args.get("bundle_index")), -1)
+        elif name == "toggle":
+            s = offer.get(("card", cmd["toggle"]), -1)
+        elif name == "select_cards" and "," not in str(args.get("indices", "")) and len(selected) == 0:
+            s = offer.get(("card", int(args["indices"])), -1) if str(args.get("indices", "")).isdigit() else -1
+        elif name == "choose_option":
+            s = offer.get(("option", args.get("option_index")), -1)
+        elif name in ("buy_card", "buy_relic", "buy_potion"):
+            s = offer.get((name, next(iter(args.values()), None)), -1)
+        if "target_index" in args:
+            t = enemy.get(args["target_index"], -1)
+        kind.append(K.get(name, K["other"]))
+        src.append(s)
+        tgt.append(t)
+        action.append(a)
+    return {
+        "tok_type": np.asarray(tk.type, np.int64), "tok_id": np.asarray(tk.id, np.int64),
+        "tok_slot": np.asarray(tk.slot, np.int64), "tok_num": np.stack(tk.num),
+        "cand_kind": np.asarray(kind, np.int64), "cand_src": np.asarray(src, np.int64),
+        "cand_tgt": np.asarray(tgt, np.int64), "cand_action": np.asarray(action, np.int64),
+    }

@@ -4,8 +4,9 @@
 game code instead of the Python simulator. It drives
 [sts2-cli](https://github.com/wuhao21/sts2-cli) (MIT, by wuhao21), which runs
 Slay the Spire 2's own `sts2.dll` headless and talks JSON over stdin/stdout.
-sts2-cli is an external dependency: nothing of it, and nothing of the game, is
-copied into this repository.
+sts2-cli is an external dependency: nothing of the game is copied into this
+repository, and of sts2-cli only a patch against it
+(`patches/sts2-cli-fec723a.patch`, MIT, by wuhao21).
 
 The env exposes the same observation `Dict` (built by
 `_build_observation_space` from the same `include_*` flags), the same
@@ -15,22 +16,23 @@ backend.
 
 ## Install
 
-Needs Slay the Spire 2 installed through Steam (sts2-cli copies its DLLs) and a
-.NET 9+ SDK.
+Needs Slay the Spire 2 installed through Steam (sts2-cli copies its DLLs), a
+.NET 9+ SDK and Python.
 
 ```bash
-git clone https://github.com/wuhao21/sts2-cli.git
-cd sts2-cli
-git checkout fec723a        # the commit this backend was written against
-./setup.sh                  # copies the game DLLs into lib/, patches them, builds
-export STS2_CLI_DIR=$PWD
+PYTHON=$PWD/.venv/Scripts/python.exe scripts/setup_sts2_cli.sh [dest_dir] [game_dir]
 ```
 
-On Windows run `setup.sh` from Git Bash. The client starts
+It clones sts2-cli next to this repo, checks out fec723a, applies
+`patches/sts2-cli-fec723a.patch`, runs sts2-cli's `setup.sh` (copies the game
+DLLs into lib/, patches them, builds), installs the .NET 9.0.7 runtime and
+prints `STS2_CLI_DIR` and `STS2_DOTNET` to set.
+On Windows run it from Git Bash. The client starts
 `dotnet <STS2_CLI_DIR>/src/Sts2Headless/bin/<config>/<tfm>/Sts2Headless.dll`
-directly (not `dotnet run`). The build targets net9.0; on a machine that only
-has a newer runtime (e.g. .NET 10) it needs `DOTNET_ROLL_FORWARD=Major`, which
-the client sets for the engine process unless the variable is already set.
+directly (not `dotnet run`), with `$STS2_DOTNET` when set. The build targets
+net9.0; on a machine that only has a newer runtime (e.g. .NET 10) the client
+sets `DOTNET_ROLL_FORWARD=Major`, but there the game's Harmony patches fail
+silently and runs differ, so point `STS2_DOTNET` at the 9.0.7 runtime.
 
 ## Use
 

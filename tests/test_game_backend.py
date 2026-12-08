@@ -140,6 +140,20 @@ def test_non_combat_actions():
     assert legal_actions(STATES["game_over"]) == {}
 
 
+def test_pointless_moves_are_masked():
+    rest = copy.deepcopy(STATES["rest_site"])
+    rest["player"]["hp"] = rest["player"]["max_hp"]
+    assert [v["args"]["option_index"] for v in legal_actions(rest).values()] == [1]  # no HEAL at full HP
+    rest["player"]["relics"].append({"name": "Dream Catcher"})  # resting still gives a card reward
+    assert len(legal_actions(rest)) == 2
+    fight = copy.deepcopy(STATES["combat_multi"])
+    fight["player"]["potions"] = [{"index": 0, "name": "Blood Potion", "target_type": "AnyPlayer"}]
+    blood = POTION_ACTION_START
+    assert blood in legal_actions(fight)
+    fight["player"]["hp"] = fight["player"]["max_hp"]
+    assert blood not in legal_actions(fight)
+
+
 def test_bundle_select_uses_the_card_reward_slots():
     legal = legal_actions({"decision": "bundle_select", "bundles": [{"index": 0}, {"index": 1}]})
     assert legal == {

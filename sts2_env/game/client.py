@@ -75,20 +75,20 @@ class GameClient:
 
     def start(self) -> dict:
         self.close()
-        env = dict(os.environ)
-        # The DLL targets net9.0; a machine with only a newer runtime needs this.
-        env.setdefault("DOTNET_ROLL_FORWARD", "Major")
+        # The game runs on .NET 9 (its runtimeconfig pins 9.0.7). On a newer runtime the
+        # bundled Harmony cannot patch, and the engine plays differently from the game.
+        # STS2_DOTNET points at a .NET 9 dotnet.exe when the default one has no 9.x.
         self._proc = subprocess.Popen(
-            ["dotnet", str(self.dll)],
+            [os.environ.get("STS2_DOTNET", "dotnet"), str(self.dll)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            # STS2_ENGINE_LOG=path keeps the engine's diagnostics (debugging only)
+            stderr=open(os.environ["STS2_ENGINE_LOG"], "a", encoding="utf-8") if os.environ.get("STS2_ENGINE_LOG") else subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
             errors="replace",
             bufsize=1,
             cwd=str(self.cli_dir),
-            env=env,
         )
         self._finalizer = weakref.finalize(self, self._proc.kill)
         self._lines = queue.Queue()

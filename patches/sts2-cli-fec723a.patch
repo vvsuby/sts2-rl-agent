@@ -1,0 +1,582 @@
+diff --git a/src/GodotStubs/Core.cs b/src/GodotStubs/Core.cs
+index b80bedc..346bfad 100644
+--- a/src/GodotStubs/Core.cs
++++ b/src/GodotStubs/Core.cs
+@@ -7,6 +7,8 @@ public class GodotObject
+     public class SignalName { }
+ 
+     public static bool IsInstanceValid(GodotObject? obj) => obj != null;
++    public Error Connect(StringName signal, Callable callable, uint flags = 0) => Error.Ok;
++    public Variant CallDeferred(StringName method, params Variant[] args) => default;
+     public virtual bool IsQueuedForDeletion() => false;
+ 
+     // ToSignal - must be on GodotObject (not Node) to match real Godot
+@@ -32,6 +34,7 @@ public class Node : GodotObject
+ 
+     private Node? _parent;
+     private readonly List<Node> _children = new();
++    public int GetIndex(bool includeInternal = false) => _parent?._children.IndexOf(this) ?? -1;
+ 
+     public class MethodName
+     {
+@@ -90,7 +93,6 @@ public class Node : GodotObject
+     public bool IsInsideTree() => false;
+     public int GetChildCount(bool includeInternal = false) => _children.Count;
+ 
+-    public void CallDeferred(StringName method, params Variant[] args) { }
+ 
+     public virtual void _Ready() { }
+     public virtual void _EnterTree() { }
+diff --git a/src/GodotStubs/Math.cs b/src/GodotStubs/Math.cs
+index e1be94d..28d0e64 100644
+--- a/src/GodotStubs/Math.cs
++++ b/src/GodotStubs/Math.cs
+@@ -141,11 +141,38 @@ public static class Mathf
+     public static float Lerp(float from, float to, float weight) => from + (to - from) * weight;
+     public static float DegToRad(float deg) => deg * (Pi / 180f);
+     public static float RadToDeg(float rad) => rad * (180f / Pi);
+-    public static float Sign(float s) => MathF.Sign(s);
++    // Godot returns int here; a float stub makes calls to it fail with MissingMethodException.
++    public static int Sign(float s) => s < 0 ? -1 : s > 0 ? 1 : 0;
++    public static int Sign(int s) => Math.Sign(s);
++    public static int Abs(int s) => Math.Abs(s);
++    public static float Log(float s) => MathF.Log(s);
++    public static float Atan2(float y, float x) => MathF.Atan2(y, x);
++    public static float InverseLerp(float from, float to, float weight) => (weight - from) / (to - from);
++    public static float LerpAngle(float from, float to, float weight)
++    {
++        float d = (to - from) % Tau;
++        return from + ((2 * d) % Tau - d) * weight;
++    }
++    public static float LinearToDb(float linear) => MathF.Log(linear) * 8.6858896380650365530225783783321f;
++    public static float Wrap(float value, float min, float max)
++    {
++        float range = max - min;
++        if (MathF.Abs(range) < Epsilon) return min;
++        float result = value - range * MathF.Floor((value - min) / range);
++        return IsEqualApprox(result, max) ? min : result;
++    }
++    public static double DegToRad(double deg) => deg * (Math.PI / 180.0);
++    public static double Lerp(double from, double to, double weight) => from + (to - from) * weight;
++    public static double Max(double a, double b) => Math.Max(a, b);
++    public static double Sin(double s) => Math.Sin(s);
+     public static float Remap(float value, float istart, float istop, float ostart, float ostop)
+     {
+         return ostart + (ostop - ostart) * ((value - istart) / (istop - istart));
+     }
+-    public static bool IsEqualApprox(float a, float b) => MathF.Abs(a - b) < Epsilon;
++    public static bool IsEqualApprox(float a, float b)
++    {
++        if (a == b) return true;  // Godot: relative tolerance, at least Epsilon
++        return MathF.Abs(a - b) < MathF.Max(Epsilon * MathF.Abs(a), Epsilon);
++    }
+     public static float Snapped(float value, float step) => step != 0 ? MathF.Round(value / step) * step : value;
+ }
+diff --git a/src/GodotStubs/UI.cs b/src/GodotStubs/UI.cs
+index 7017644..c00aeac 100644
+--- a/src/GodotStubs/UI.cs
++++ b/src/GodotStubs/UI.cs
+@@ -9,6 +9,11 @@ public class CanvasItem : Node
+     public virtual void Show() => Visible = true;
+     public virtual void Hide() => Visible = false;
+     public bool IsVisibleInTree() => Visible;
++    public bool IsVisible() => Visible;
++    public void SetVisible(bool visible) => Visible = visible;
++    public void SetSelfModulate(Color c) => SelfModulate = c;
++    public int ZIndex { get; set; }
++    public void MoveToFront() { }
+     public Tween CreateTween() => new Tween();
+     public Rect2 GetViewportRect() => new Rect2(Vector2.Zero, new Vector2(1920, 1080));
+ }
+diff --git a/src/Sts2Headless/Program.cs b/src/Sts2Headless/Program.cs
+index 68d74ca..21c2752 100644
+--- a/src/Sts2Headless/Program.cs
++++ b/src/Sts2Headless/Program.cs
+@@ -118,7 +118,13 @@ class Program
+                     cmd.TryGetProperty("character", out var ch) ? ch.GetString() ?? "Ironclad" : "Ironclad",
+                     cmd.TryGetProperty("ascension", out var asc) ? asc.GetInt32() : 0,
+                     cmd.TryGetProperty("seed", out var s) ? s.GetString() : null,
+-                    cmd.TryGetProperty("lang", out var lang) ? lang.GetString() ?? "en" : "en"
++                    cmd.TryGetProperty("lang", out var lang) ? lang.GetString() ?? "en" : "en",
++                    cmd.TryGetProperty("acts", out var actsElem)
++                        ? actsElem.EnumerateArray().Select(a => a.GetString() ?? "").ToArray()
++                        : null,
++                    cmd.TryGetProperty("unlock", out var unlockElem) && unlockElem.ValueKind == JsonValueKind.Object
++                        ? unlockElem.GetRawText()
++                        : null
+                 );
+ 
+             case "action":
+@@ -161,6 +167,9 @@ class Program
+             case "get_map":
+                 return sim.GetFullMap();
+ 
++            case "get_rng":
++                return sim.GetRng();
++
+             case "set_player":
+             {
+                 var args = new Dictionary<string, JsonElement>();
+diff --git a/src/Sts2Headless/RunSimulator.cs b/src/Sts2Headless/RunSimulator.cs
+index 1b2c41e..82883c2 100644
+--- a/src/Sts2Headless/RunSimulator.cs
++++ b/src/Sts2Headless/RunSimulator.cs
+@@ -231,14 +231,15 @@ public class RunSimulator
+     private IReadOnlyList<IReadOnlyList<CardModel>>? _pendingBundles;
+     private TaskCompletionSource<IEnumerable<CardModel>>? _pendingBundleTcs;
+ 
+-    public Dictionary<string, object?> StartRun(string character, int ascension = 0, string? seed = null, string lang = "en")
++    public Dictionary<string, object?> StartRun(string character, int ascension = 0, string? seed = null, string lang = "en", string[]? actIds = null, string? unlockJson = null)
+     {
+         try
+         {
+             _loc.Lang = lang;
+             EnsureModelDbInitialized();
+ 
+-            var player = CreatePlayer(character);
++            var unlocks = ParseUnlocks(unlockJson);
++            var player = CreatePlayer(character, unlocks);
+             if (player == null)
+                 return Error($"Unknown character: {character}");
+ 
+@@ -246,8 +247,20 @@ public class RunSimulator
+             Log($"Creating RunState with seed={seedStr}");
+ 
+             // Use CreateForTest which properly handles mutable copies internally
++            // Pick the acts as the released game does (StartRunLobby.BeginRunLocally), so a
++            // seed gives the same acts as in the game. isMultiplayer: true only skips the
++            // "first undiscovered act" rule, which needs a profile and does not apply to a
++            // player who has seen every act.
++            var actRng = new MegaCrit.Sts2.Core.Random.Rng((uint)StringHelper.GetDeterministicHashCode(seedStr), "act_selection");
++            var acts = ActModel.GetRandomList(actRng, unlocks, isMultiplayer: true).ToList();
++            // A recorded run names its acts (e.g. a player who has not unlocked an act);
++            // "acts": ["UNDERDOCKS", "HIVE", "GLORY"] replays them exactly.
++            for (var i = 0; actIds != null && i < Math.Min(actIds.Length, acts.Count); i++)
++                acts[i] = ModelDb.ActsByIndex[i].FirstOrDefault(a => a.Id.Entry == actIds[i])
++                    ?? throw new ArgumentException($"Unknown act {actIds[i]} at index {i}");
+             _runState = RunState.CreateForTest(
+                 players: new[] { player },
++                acts: acts,
+                 ascensionLevel: ascension,
+                 seed: seedStr
+             );
+@@ -261,7 +274,9 @@ public class RunSimulator
+             // Force Neow event (blessing selection at start)
+             _runState.ExtraFields.StartedWithNeow = true;
+ 
+-            // Generate rooms for all acts
++            // Generate rooms for all acts (the real game applies the unlock-based
++            // discovery order in standard runs; TestMode alone skips it)
++            RunManager.Instance.ForceDiscoveryOrderModifications = true;
+             RunManager.Instance.GenerateRooms();
+             Log("Rooms generated");
+ 
+@@ -453,6 +468,18 @@ public class RunSimulator
+         catch (Exception ex) { return ErrorWithTrace("EnterRoom failed", ex); }
+     }
+ 
++    // Replay check: RNG counters under the same keys as Spire Codex combat_start.rng_state.
++    public Dictionary<string, object?> GetRng()
++    {
++        if (_runState == null) return Error("No run in progress");
++        var d = new Dictionary<string, object?> { ["type"] = "rng" };
++        foreach (var (k, v) in _runState.Rng.ToSerializable().Rngs)
++            d[StringHelper.SnakeCase(k.ToString())] = v.counter;
++        foreach (var (k, v) in _runState.Players[0].PlayerRng.ToSerializable().Rngs)
++            d["player_" + StringHelper.SnakeCase(k.ToString())] = v.counter;
++        return d;
++    }
++
+     public Dictionary<string, object?> SetDrawOrder(List<string> cardIds)
+     {
+         try
+@@ -941,6 +968,8 @@ public class RunSimulator
+         _rewardsProcessed = false;
+         _pendingCardReward = null;
+         _pendingRewards = null;
++        _queuedCardRewards.Clear();
++        _extraRewards.Clear();
+         _lastKnownHp = player.Creature?.CurrentHp ?? 0;
+ 
+         var col = Convert.ToInt32(args["col"]);
+@@ -1246,14 +1275,14 @@ public class RunSimulator
+             }
+             if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null)
+             {
+-                Log($"Buy relic {entry.Model.GetType().Name}: yielded for pending selection");
++                Log($"Buy relic {entry.Model?.GetType().Name}: yielded for pending selection");
+                 return DetectDecisionPoint();
+             }
+             if (!task.IsCompleted) task.Wait(2000);
+             _syncCtx.Pump();
+-            Log($"Bought relic: {entry.Model.GetType().Name} for {entry.Cost}g");
++            Log($"Bought relic: {entry.Model?.GetType().Name} for {entry.Cost}g");
+         }
+-        catch (Exception ex) { return Error($"Buy relic failed: {ex.Message}"); }
++        catch (Exception ex) { return ErrorWithTrace("Buy relic failed", ex); }
+ 
+         return DetectDecisionPoint();
+     }
+@@ -1277,7 +1306,7 @@ public class RunSimulator
+         {
+             entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()).GetAwaiter().GetResult();
+             _syncCtx.Pump();
+-            Log($"Bought potion: {entry.Model.GetType().Name} for {entry.Cost}g");
++            Log($"Bought potion: {entry.Model?.GetType().Name} for {entry.Cost}g");
+         }
+         catch (Exception ex)
+         {
+@@ -1371,6 +1400,8 @@ public class RunSimulator
+             _syncCtx.Pump();
+             WaitForActionExecutor();
+             // Force to map after SMITH completes (same pattern as HEAL)
++            if (RunManager.Instance.RestSiteSynchronizer.GetLocalOptions().Count > 0 && _runState.CurrentRoom is RestSiteRoom tentRoom)
++                return RestSiteState(tentRoom);  // Miniature Tent: other options stay open
+             Log("Card selection in rest site (SMITH), forcing to map");
+             ForceToMap();
+             return MapSelectState();
+@@ -1544,6 +1575,9 @@ public class RunSimulator
+                 Thread.Sleep(200);
+                 _syncCtx.Pump();
+                 WaitForActionExecutor();
++                // Miniature Tent keeps the other options open (the game removes only the chosen one).
++                if (RunManager.Instance.RestSiteSynchronizer.GetLocalOptions().Count > 0)
++                    return RestSiteState(restSiteRoom);
+                 ForceToMap();
+                 return MapSelectState();
+             }
+@@ -1604,36 +1638,6 @@ public class RunSimulator
+         return DetectDecisionPoint();
+     }
+ 
+-    /// <summary>
+-    /// Headless mode skips Godot transition callbacks that normally trigger between-act healing
+-    /// (AncientEventModel.BeforeEventStarted). Replicates the original sts2.dll formula:
+-    ///   healAmount = MaxHp - CurrentHp  (i.e. heal to full)
+-    ///   if Ascension >= 2: healAmount *= 0.8
+-    /// No-op if the engine already healed (missingHp &lt;= 0), so this is safe alongside any
+-    /// future engine path that does fire the callback.
+-    /// Adapted from PR #83 commit cf75bec by @tianyumyum.
+-    /// </summary>
+-    private void HealBetweenActs()
+-    {
+-        if (_runState == null) return;
+-        var player = _runState.Players[0];
+-        if (player.Creature == null) return;
+-
+-        var currentHp = player.Creature.CurrentHp;
+-        var maxHp = player.Creature.MaxHp;
+-        var missingHp = maxHp - currentHp;
+-        if (missingHp <= 0) return;
+-
+-        decimal healAmount = missingHp;
+-        if (RunManager.Instance.HasAscension((AscensionLevel)2))
+-            healAmount *= 0.8m;
+-
+-        var newHp = currentHp + (int)Math.Ceiling(healAmount);
+-        if (newHp > maxHp) newHp = maxHp;
+-        SetField(player.Creature, "_currentHp", newHp);
+-        Log($"Between-act heal: {currentHp} → {newHp} (missing={missingHp}, ascension2+={RunManager.Instance.HasAscension((AscensionLevel)2)})");
+-    }
+-
+     private Dictionary<string, object?> DoProceed(Player player)
+     {
+         Log("Proceeding");
+@@ -1652,7 +1656,6 @@ public class RunSimulator
+                 }
+                 RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
+                 WaitForActionExecutor();
+-                HealBetweenActs();
+                 return DetectDecisionPoint();
+             }
+         }
+@@ -1822,6 +1825,16 @@ public class RunSimulator
+                 goto checkCardSelect;  // Jump back to card_select handling
+             }
+ 
++            // The last enemy is dead but the combat has not ended: the killing card may still be
++            // resolving (Feed's max HP comes after the kill). Let it finish before answering.
++            for (int i = 0; i < 200 && CombatManager.Instance.IsInProgress
++                && CombatManager.Instance.DebugOnlyGetState()?.Enemies?.Any(e => e != null && e.IsAlive) == false; i++)
++            {
++                _syncCtx.Pump();
++                Thread.Sleep(5);
++                WaitForActionExecutor();
++            }
++
+             if (CombatManager.Instance.IsInProgress && IsPlayPhase())
+             {
+                 return CombatPlayState(player);
+@@ -2077,6 +2090,7 @@ public class RunSimulator
+                 ["index"] = i,
+                 ["id"] = c.Id.ToString(),
+                 ["name"] = _loc.Card(c.Id.Entry),
++                ["upgraded"] = c.IsUpgraded,
+                 ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
+                 ["type"] = c.Type.ToString(),
+                 ["rarity"] = c.Rarity.ToString(),
+@@ -2252,6 +2266,22 @@ public class RunSimulator
+         return result;
+     }
+ 
++    private readonly Queue<CardReward> _queuedCardRewards = new();
++    private readonly Queue<Reward> _extraRewards = new();
++    private Task? _extraRewardTask;
++
++    private void WaitExtraReward()
++    {
++        for (int i = 0; _extraRewardTask != null && !_extraRewardTask.IsCompleted && i < 200; i++)
++        {
++            _syncCtx.Pump();
++            Thread.Sleep(10);
++        }
++        if (_extraRewardTask is { IsFaulted: true }) Log($"Extra reward: {_extraRewardTask.Exception?.GetBaseException().Message}");
++        _extraRewardTask = null;
++        _syncCtx.Pump();
++    }
++
+     private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
+     {
+         Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
+@@ -2267,11 +2297,13 @@ public class RunSimulator
+                 // build 23372702: GenerateWithoutOffering() now returns Task (void);
+                 // generated rewards live on rewardsSet.Rewards afterwards.
+                 rewardsSet.GenerateWithoutOffering().GetAwaiter().GetResult();
++                // CombatRoom.OfferRoomEndRewards runs this hook between generating and offering
++                // (e.g. Lasting Candy counts combats here).
++                MegaCrit.Sts2.Core.Hooks.Hook.BeforeCombatRewardOffered(rewardsSet, _runState!, combatRoom).GetAwaiter().GetResult();
+                 var rewards = rewardsSet.Rewards;
+                 _syncCtx.Pump();
+ 
+                 // Auto-collect gold and potions, but present card choices to agent
+-                var cardRewards = new List<CardReward>();
+                 foreach (var reward in rewards)
+                 {
+                     if (reward is GoldReward || reward is MegaCrit.Sts2.Core.Rewards.RelicReward
+@@ -2281,21 +2313,37 @@ public class RunSimulator
+                         catch (Exception ex) { Log($"Auto-collect reward: {ex.Message}"); }
+                     }
+                     else if (reward is CardReward cr)
+-                    {
+-                        cardRewards.Add(cr);
+-                    }
++                        _queuedCardRewards.Enqueue(cr);
++                    else  // e.g. Forbidden Grimoire's card removal
++                        _extraRewards.Enqueue(reward);
+                 }
++                _pendingRewards = rewards;
++            }
++            catch (Exception ex) { Log($"Generate rewards: {ex.Message}"); }
++        }
+ 
+-                if (cardRewards.Count > 0)
++        // Every card reward in turn, then the other rewards (they may open a card selection).
++        if (_pendingRewards != null && !_rewardsProcessed)
++        {
++            WaitExtraReward();
++            if (_queuedCardRewards.Count > 0)
++            {
++                _pendingCardReward = _queuedCardRewards.Dequeue();
++                return CardRewardState(player, combatRoom);
++            }
++            while (_extraRewards.Count > 0)
++            {
++                var extra = _extraRewards.Dequeue();
++                Log($"Extra reward: {extra.GetType().Name}");
++                _extraRewardTask = Task.Run(() => extra.SelectUnsynchronized());
++                for (int i = 0; i < 200 && !_extraRewardTask.IsCompleted && !_cardSelector.HasPending; i++)
+                 {
+-                    _pendingCardReward = cardRewards[0];
+-                    _pendingRewards = rewards;
+-                    return CardRewardState(player, combatRoom);
++                    _syncCtx.Pump();
++                    Thread.Sleep(10);
+                 }
+-
+-                _pendingRewards = null;
++                if (_cardSelector.HasPending) return DetectDecisionPoint();
++                WaitExtraReward();
+             }
+-            catch (Exception ex) { Log($"Generate rewards: {ex.Message}"); }
+         }
+ 
+         // No more pending rewards — proceed
+@@ -2320,7 +2368,6 @@ public class RunSimulator
+                 RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
+                 _syncCtx.Pump();
+                 WaitForActionExecutor();
+-                HealBetweenActs();
+             }
+             catch (Exception ex) { Log($"EnterNextAct: {ex.Message}"); }
+             return DetectDecisionPoint();
+@@ -2620,6 +2667,7 @@ public class RunSimulator
+                 return new Dictionary<string, object?>
+                 {
+                     ["index"] = i,
++                    ["id"] = card?.Id.ToString(),
+                     ["name"] = _loc.Card(entry),
+                     ["type"] = card?.Type.ToString() ?? "?",
+                     ["rarity"] = card?.Rarity.ToString() ?? "?",
+@@ -2637,6 +2685,7 @@ public class RunSimulator
+         var relics = inv.RelicEntries.Select((e, i) => new Dictionary<string, object?>
+         {
+             ["index"] = i,
++            ["id"] = e.Model?.Id.ToString(),
+             ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
+             ["description"] = _loc.Bilingual("relics", (e.Model?.Id.Entry ?? "?") + ".description"),
+             ["cost"] = e.Cost,
+@@ -2646,6 +2695,7 @@ public class RunSimulator
+         var potions = inv.PotionEntries.Select((e, i) => new Dictionary<string, object?>
+         {
+             ["index"] = i,
++            ["id"] = e.Model?.Id.ToString(),
+             ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
+             ["description"] = _loc.Bilingual("potions", (e.Model?.Id.Entry ?? "?") + ".description"),
+             ["cost"] = e.Cost,
+@@ -2921,6 +2971,7 @@ public class RunSimulator
+                 try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
+                 return new Dictionary<string, object?>
+                 {
++                    ["id"] = r.Id.ToString(),
+                     ["name"] = _loc.Relic(r.Id.Entry),
+                     ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
+                     ["vars"] = vars.Count > 0 ? vars : null,
+@@ -2934,6 +2985,7 @@ public class RunSimulator
+                 return new Dictionary<string, object?>
+                 {
+                     ["index"] = i,
++                    ["id"] = p.Id.ToString(),
+                     ["name"] = _loc.Potion(p.Id.Entry),
+                     ["description"] = _loc.Bilingual("potions", p.Id.Entry + ".description"),
+                     ["vars"] = pvars.Count > 0 ? pvars : null,
+@@ -3060,6 +3112,10 @@ public class RunSimulator
+         // moves (e.g. BygoneEffigy.WakeMove) NRE in headless and break the enemy turn.
+         PatchTalkCmd();
+ 
++        // TestMode skips some real-game code that draws RNG or picks rewards; restore it
++        // so recorded runs replay exactly.
++        PatchRealGame();
++
+         // Initialize localization system (needed for events, cards, etc.)
+         InitLocManager();
+ 
+@@ -3109,19 +3165,58 @@ public class RunSimulator
+         }
+     }
+ 
+-    private Player? CreatePlayer(string characterName)
++    private Player? CreatePlayer(string characterName, UnlockState unlocks)
+     {
+         return characterName.ToLowerInvariant() switch
+         {
+-            "ironclad" => Player.CreateForNewRun<Ironclad>(UnlockState.all, 1uL),
+-            "silent" => Player.CreateForNewRun<Silent>(UnlockState.all, 1uL),
+-            "defect" => Player.CreateForNewRun<Defect>(UnlockState.all, 1uL),
+-            "regent" => Player.CreateForNewRun<Regent>(UnlockState.all, 1uL),
+-            "necrobinder" => Player.CreateForNewRun<Necrobinder>(UnlockState.all, 1uL),
++            "ironclad" => Player.CreateForNewRun<Ironclad>(unlocks, 1uL),
++            "silent" => Player.CreateForNewRun<Silent>(unlocks, 1uL),
++            "defect" => Player.CreateForNewRun<Defect>(unlocks, 1uL),
++            "regent" => Player.CreateForNewRun<Regent>(unlocks, 1uL),
++            "necrobinder" => Player.CreateForNewRun<Necrobinder>(unlocks, 1uL),
+             _ => null
+         };
+     }
+ 
++    /// <summary>
++    /// A recorded run's unlock_state ({"unlocked_epochs", "encounters_seen", "number_of_runs"}):
++    /// card, relic, potion and Neow pools depend on it. Null means everything unlocked.
++    /// </summary>
++    private static UnlockState ParseUnlocks(string? json)
++    {
++        if (json == null) return UnlockState.all;
++        using var doc = System.Text.Json.JsonDocument.Parse(json);
++        var r = doc.RootElement;
++        return UnlockState.FromSerializable(new SerializableUnlockState
++        {
++            UnlockedEpochs = r.GetProperty("unlocked_epochs").EnumerateArray().Select(e => e.GetString() ?? "").ToList(),
++            EncountersSeen = r.GetProperty("encounters_seen").EnumerateArray().Select(e => ModelId.Deserialize(e.GetString() ?? "")).ToList(),
++            NumberOfRuns = r.GetProperty("number_of_runs").GetInt32(),
++        });
++    }
++
++    private static void PatchRealGame()
++    {
++        var harmony = new Harmony("sts2headless.realgame");
++        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
++            | System.Reflection.BindingFlags.DeclaredOnly;  // SoulNexus.AfterDeath also has an inherited namesake
++        void Patch(Type t, string method, string fix, string kind)
++        {
++            var target = t.GetMethod(method, flags) ?? throw new MissingMethodException(t.Name, method);
++            var hm = new HarmonyMethod(typeof(RealGamePatches).GetMethod(fix));
++            harmony.Patch(target, prefix: kind == "prefix" ? hm : null, postfix: kind == "postfix" ? hm : null,
++                finalizer: kind == "finalizer" ? hm : null);
++        }
++        Patch(typeof(MerchantPotionEntry), "CalcCost", nameof(RealGamePatches.PotionCostPostfix), "postfix");
++        Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.CallingBell), "GenerateRewards", nameof(RealGamePatches.CallingBellPrefix), "prefix");
++        Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.Cauldron), "GenerateRewards", nameof(RealGamePatches.CauldronPrefix), "prefix");
++        // Death hooks that reach for UI singletons (null here) before any null check; the
++        // exception would cut short the card that dealt the kill (e.g. Feed's max HP).
++        Patch(typeof(MegaCrit.Sts2.Core.Models.Monsters.SoulNexus), "AfterDeath", nameof(RealGamePatches.SwallowUiNre), "finalizer");
++        Patch(typeof(MegaCrit.Sts2.Core.Models.Monsters.Crusher), "BeforeDeath", nameof(RealGamePatches.SwallowUiNreTask), "finalizer");
++        Patch(typeof(MegaCrit.Sts2.Core.Models.Monsters.Rocket), "BeforeDeath", nameof(RealGamePatches.SwallowUiNreTask), "finalizer");
++    }
++
+     private static void PatchCmdWait()
+     {
+         try
+@@ -3867,3 +3962,42 @@ public class RunSimulator
+ 
+     #endregion
+ }
++
++
++/// Real-game branches that TestMode turns off (see PatchRealGame).
++public static class RealGamePatches
++{
++    // MerchantPotionEntry.CalcCost draws a price jitter from the shop RNG only when TestMode is off.
++    public static void PotionCostPostfix(MerchantPotionEntry __instance, ref int ____cost, Player ____player)
++    {
++        if (TestMode.IsOn && __instance.Model != null)
++            ____cost = (int)MathF.Round((float)____cost * ____player.PlayerRng.Shops.NextFloat(0.95f, 1.05f));
++    }
++
++    public static Exception? SwallowUiNre(Exception? __exception) =>
++        __exception is NullReferenceException ? null : __exception;
++
++    public static Exception? SwallowUiNreTask(Exception? __exception, ref Task __result)
++    {
++        if (__exception is not NullReferenceException) return __exception;
++        __result = Task.CompletedTask;
++        return null;
++    }
++
++    // In TestMode these relics hand out fixed test rewards.
++    public static bool CallingBellPrefix(MegaCrit.Sts2.Core.Models.Relics.CallingBell __instance, ref List<Reward> __result)
++    {
++        var p = __instance.Owner;
++        __result = new List<Reward> { new RelicReward(MegaCrit.Sts2.Core.Entities.Relics.RelicRarity.Common, p),
++            new RelicReward(MegaCrit.Sts2.Core.Entities.Relics.RelicRarity.Uncommon, p),
++            new RelicReward(MegaCrit.Sts2.Core.Entities.Relics.RelicRarity.Rare, p) };
++        return false;
++    }
++
++    public static bool CauldronPrefix(MegaCrit.Sts2.Core.Models.Relics.Cauldron __instance, ref List<Reward> __result)
++    {
++        __result = Enumerable.Range(0, __instance.DynamicVars["Potions"].IntValue)
++            .Select(_ => (Reward)new PotionReward(__instance.Owner)).ToList();
++        return false;
++    }
++}
+diff --git a/src/Sts2Headless/Sts2Headless.csproj b/src/Sts2Headless/Sts2Headless.csproj
+index 8ae438a..0827085 100644
+--- a/src/Sts2Headless/Sts2Headless.csproj
++++ b/src/Sts2Headless/Sts2Headless.csproj
+@@ -4,7 +4,6 @@
+     <TargetFramework>net9.0</TargetFramework>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <Nullable>enable</Nullable>
+-    <RollForward>LatestMajor</RollForward>
+   </PropertyGroup>
+ 
+   <ItemGroup>

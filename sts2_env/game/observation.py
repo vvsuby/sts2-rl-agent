@@ -193,7 +193,7 @@ def _fill_combat(state: dict, obs: dict[str, np.ndarray]) -> None:
         f[0] = max(0, card.get("cost") or 0) / 5.0
         f[1] = (stats.get("damage") or 0) / 50.0
         f[2] = (stats.get("block") or 0) / 50.0
-        # f[3] upgraded and f[12] X-cost: not in the combat JSON (stay 0).
+        f[3] = 1.0 if card.get("upgraded") else 0.0  # sts2-cli patch adds it; f[12] X-cost: not in the JSON
         ctype = CardType.__members__.get(enum_name(card.get("type")))
         for j, t in enumerate((CardType.ATTACK, CardType.SKILL, CardType.POWER,
                                CardType.STATUS, CardType.CURSE)):
