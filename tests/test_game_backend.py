@@ -295,6 +295,24 @@ def test_same_seed_same_run():
 
 
 @needs_engine
+def test_prefetched_reset_plays_the_same_runs():
+    from sts2_env.game.env import STS2GameEnv
+
+    def two_runs(prefetch):
+        env = STS2GameEnv(reward_shaping=True, prefetch_reset=prefetch)
+        try:
+            first, _, _ = _play(env, seed=11, action_seed=0)
+            spare = env._spare[1] if prefetch else None
+            second, _, _ = _play(env, seed=None, action_seed=1)
+            assert not prefetch or env._client is spare  # the second run used the prefetched engine
+            return first, second
+        finally:
+            env.close()
+
+    assert two_runs(True) == two_runs(False)
+
+
+@needs_engine
 @pytest.mark.parametrize("character", CHARACTERS)
 def test_bot_finishes_a_run(character):
     from sts2_env.game.env import STS2GameEnv

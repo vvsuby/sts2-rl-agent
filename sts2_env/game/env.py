@@ -14,8 +14,10 @@ Differences from the simulator are listed in docs/GAME_BACKEND.md.
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
+import threading
 from collections import Counter
 from typing import Any
 
@@ -235,6 +237,7 @@ class STS2GameEnv(gymnasium.Env):
         render_mode: str | None = None,
         cli_dir: str | None = None,
         response_timeout: float = 30.0,
+        prefetch_reset: bool = True,
     ):
         super().__init__()
         if boss_practice_mode:
@@ -263,6 +266,9 @@ class STS2GameEnv(gymnasium.Env):
         self.end_on_act_clear = end_on_act_clear
         self.render_mode = render_mode
         self._client = GameClient(cli_dir, timeout=response_timeout)
+        self._cli_dir, self._timeout = cli_dir, response_timeout
+        self.prefetch_reset = prefetch_reset
+        self._spare = None
         self._state: dict | None = None
         self._episode_ended = False
 
@@ -271,11 +277,11 @@ class STS2GameEnv(gymnasium.Env):
     def reset(self, *, seed: int | None = None, options: dict | None = None):
         super().reset(seed=seed)
         self._run_seed = str(int(self.np_random.integers(0, INT_MAX_EXCLUSIVE)))
-        start = {"cmd": "start_run", "character": self.character_id,
-                 "seed": self._run_seed, "ascension": self.ascension_level}
+        start = self._start_cmd(self._run_seed)
         self._stats: Counter = Counter()
+        state = self._take_spare(self._run_seed)
         error = None
-        for _ in range(2):  # one retry with a fresh process
+        for _ in range(0 if state is not None else 2):  # one retry with a fresh process
             try:
                 self._client.start()
                 state = self._auto_resolve(self._client.request(start))
@@ -283,7 +289,7 @@ class STS2GameEnv(gymnasium.Env):
             except GameEngineError as exc:
                 error = exc
                 self._client.close()
-        else:
+        if state is None:
             raise GameEngineError(f"could not start a {self.character_id} run: {error}")
 
         self._step_count = 0
@@ -306,7 +312,52 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_curses = self._curses()
         self._prev_phase_was_rest = self._phase == RunManager.PHASE_REST_SITE
         self._prev_floor = self.total_floor
+        if self.prefetch_reset:
+            self._prefetch()
         return self._encode(), self._build_info()
+
+    def _start_cmd(self, seed: str) -> dict:
+        return {"cmd": "start_run", "character": self.character_id,
+                "seed": seed, "ascension": self.ascension_level}
+
+    def _prefetch(self) -> None:
+        """Start the next run's engine in the background while this run plays.
+
+        Every run needs a fresh process and start_run costs ~0.7 s, which in a
+        lockstep VecEnv stalls all envs. The next seed is peeked from a copy of
+        np_random, so runs are unchanged; a reset with a new seed just misses
+        the prefetch and starts synchronously.
+        """
+        seed = str(int(copy.deepcopy(self.np_random).integers(0, INT_MAX_EXCLUSIVE)))
+        client, box = GameClient(self._cli_dir, timeout=self._timeout), {}
+
+        def run() -> None:
+            try:
+                client.start()
+                box["state"] = client.request(self._start_cmd(seed))
+            except GameEngineError as exc:
+                box["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        self._spare = (seed, client, thread, box)
+
+    def _take_spare(self, seed: str) -> dict | None:
+        spare, self._spare = self._spare, None
+        if spare is None:
+            return None
+        spare_seed, client, thread, box = spare
+        thread.join()
+        if spare_seed != seed or "state" not in box:
+            client.close()
+            return None
+        self._client.close()
+        self._client = client
+        try:
+            return self._auto_resolve(box["state"])
+        except GameEngineError:
+            self._client.close()
+            return None
 
     def step(self, action: int):
         if self._episode_ended:
@@ -384,6 +435,7 @@ class STS2GameEnv(gymnasium.Env):
         return mask
 
     def close(self) -> None:
+        self._take_spare("")
         self._client.close()
 
     @property
