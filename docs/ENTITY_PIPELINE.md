@@ -21,7 +21,17 @@ train and run the deployed model:
 token, hand cards, the deck (duplicates merged with a count), card offers,
 enemies with their intents and powers, relics, potions, map nodes and options.
 Each token has a hashed id (crc32 of the name, 4,096 buckets), a type, a slot
-and its own numeric features. Every legal action becomes a candidate that
+and its own numeric features.
+
+Each enemy also gets one token per move: the one it shows now (step 0) and
+the next three. The patched engine rolls those ahead on a copy of the game's
+MonsterAi random stream, in the order the game rolls them at the start of each
+player turn (`next_moves` in the state JSON, with `random` and `cond` flags
+for moves that passed a random or conditional branch). A prediction breaks
+only when something changes before the roll: the player stuns or kills an
+enemy, an HP or power condition flips, or a spawn draws from the same stream.
+Same walk over the monster state machine as AlphaDefect-Public (MIT), which
+gives the policy only probabilities; here the policy sees the rolled result. Every legal action becomes a candidate that
 points at a source and an optional target token.
 `sts2_env/game/entity_model.py` runs a pre-LN transformer over the tokens and
 scores each candidate from (source, target, action kind, global); the value
@@ -108,3 +118,4 @@ $T eval    --ckpt runs/student/last.pt --episodes 50
 | BC student | best validation accuracy 0.553 (371 samples) after ~5 epochs, overfits later |
 | BC student, A10 Ironclad, 4 runs | floors 12, 6, 7, 14 (mean 9.75), no wins, no engine errors |
 | PPO, 16 engines | ~300 decisions/s including updates |
+| `next_moves` vs the move actually rolled, 4 human A10 wins replayed | next turn: 408/417 (98%) predicted just before ending the turn, 382/414 (92%) at turn start; 2 turns ahead 244/271 (90%); 3 turns ahead 134/162 (83%). The 4 replays still reproduce exactly. |

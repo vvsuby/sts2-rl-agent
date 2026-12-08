@@ -118,10 +118,18 @@ index 68d74ca..21c2752 100644
              {
                  var args = new Dictionary<string, JsonElement>();
 diff --git a/src/Sts2Headless/RunSimulator.cs b/src/Sts2Headless/RunSimulator.cs
-index 1b2c41e..82883c2 100644
+index 1b2c41e..f1dc6a7 100644
 --- a/src/Sts2Headless/RunSimulator.cs
 +++ b/src/Sts2Headless/RunSimulator.cs
-@@ -231,14 +231,15 @@ public class RunSimulator
+@@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Entities.RestSite;
+ using MegaCrit.Sts2.Core.Rewards;
+ using MegaCrit.Sts2.Core.Rooms;
+ using MegaCrit.Sts2.Core.Models.Powers;
++using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+ using MegaCrit.Sts2.Core.Runs;
+ using MegaCrit.Sts2.Core.TestSupport;
+@@ -231,14 +232,15 @@ public class RunSimulator
      private IReadOnlyList<IReadOnlyList<CardModel>>? _pendingBundles;
      private TaskCompletionSource<IEnumerable<CardModel>>? _pendingBundleTcs;
  
@@ -139,7 +147,7 @@ index 1b2c41e..82883c2 100644
              if (player == null)
                  return Error($"Unknown character: {character}");
  
-@@ -246,8 +247,20 @@ public class RunSimulator
+@@ -246,8 +248,20 @@ public class RunSimulator
              Log($"Creating RunState with seed={seedStr}");
  
              // Use CreateForTest which properly handles mutable copies internally
@@ -160,7 +168,7 @@ index 1b2c41e..82883c2 100644
                  ascensionLevel: ascension,
                  seed: seedStr
              );
-@@ -261,7 +274,9 @@ public class RunSimulator
+@@ -261,7 +275,9 @@ public class RunSimulator
              // Force Neow event (blessing selection at start)
              _runState.ExtraFields.StartedWithNeow = true;
  
@@ -171,10 +179,100 @@ index 1b2c41e..82883c2 100644
              RunManager.Instance.GenerateRooms();
              Log("Rooms generated");
  
-@@ -453,6 +468,18 @@ public class RunSimulator
+@@ -453,6 +469,108 @@ public class RunSimulator
          catch (Exception ex) { return ErrorWithTrace("EnterRoom failed", ex); }
      }
  
++static List<Dictionary<string, object?>> IntentList(MoveState move, Creature e, List<Creature>? players)
++    {
++        var intents = new List<Dictionary<string, object?>>();
++        foreach (var intent in move.Intents)
++        {
++            var intentInfo = new Dictionary<string, object?>
++            {
++                ["type"] = intent.IntentType.ToString(),
++            };
++            // Get damage for attack intents
++            if (intent is MegaCrit.Sts2.Core.MonsterMoves.Intents.AttackIntent atk && players != null)
++            {
++                try
++                {
++                    // For multi-hit attacks, expose per-hit `damage` (matching the
++                    // game's intent description, which pairs GetSingleDamage with
++                    // Repeat) plus an explicit `total_damage`. Reporting the total in
++                    // `damage` while also reporting `hits` let clients compute
++                    // damage*hits and double-count incoming damage (#67).
++                    var hits = atk.Repeats;
++                    if (hits > 1)
++                    {
++                        intentInfo["damage"] = atk.GetSingleDamage(players, e);
++                        intentInfo["hits"] = hits;
++                        intentInfo["total_damage"] = atk.GetTotalDamage(players, e);
++                    }
++                    else
++                    {
++                        intentInfo["damage"] = atk.GetTotalDamage(players, e);
++                    }
++                }
++                catch { }
++            }
++            intents.Add(intentInfo);
++        }
++        return intents;
++    }
++
++    // Each enemy's next moves, rolled ahead on a copy of the MonsterAi stream in the order the game rolls
++    // them (start of every player turn, CombatManager: foreach enemy in Enemies -> RollMove). Exact unless
++    // something else draws from that stream first (Fabricator spawns, Flutter), a branch condition
++    // changes before the roll ("cond"), or a move is forced (stun). Walk as in AlphaDefect-Public (MIT).
++    static Dictionary<Creature, List<Dictionary<string, object?>>> PlanMoves(
++        IReadOnlyList<Creature> enemies, MegaCrit.Sts2.Core.Random.Rng live, List<Creature>? players, int steps = 3)
++    {
++        var rng = new MegaCrit.Sts2.Core.Random.Rng(live.ToSerializable());
++        var plans = new Dictionary<Creature, List<Dictionary<string, object?>>>();
++        var cur = new Dictionary<Creature, MonsterState>();
++        var pushed = new Dictionary<Creature, int>();
++        foreach (var c in enemies)
++            if (c.Monster?.MoveStateMachine != null && c.Monster.NextMove != null)
++            { cur[c] = c.Monster.NextMove; plans[c] = new(); pushed[c] = 0; }
++        try
++        {
++            for (int k = 1; k <= steps; k++)
++                foreach (var c in enemies)
++                {
++                    if (!cur.TryGetValue(c, out var st)) continue;
++                    var sm = c.Monster!.MoveStateMachine;
++                    try
++                    {
++                        bool cond = false, rand = false;
++                        MonsterState? s = st;
++                        for (int i = 0; i < 8 && s is not null && (i == 0 || s is not MoveState); i++)
++                        {
++                            var id = s.GetNextState(c, rng);
++                            s = !string.IsNullOrEmpty(id) && sm.States.TryGetValue(id, out var ns) ? ns : null;
++                            cond |= s is ConditionalBranchState;
++                            rand |= s is RandomBranchState;
++                        }
++                        if (s is not MoveState mv) { cur.Remove(c); continue; }
++                        plans[c].Add(new() { ["step"] = k, ["id"] = mv.StateId, ["random"] = rand, ["cond"] = cond,
++                                             ["intents"] = IntentList(mv, c, players) });
++                        sm.StateLog.Add(mv); pushed[c]++;  // repeat limits and cooldowns read the log
++                        cur[c] = mv;
++                    }
++                    catch { cur.Remove(c); }
++                }
++        }
++        finally
++        {
++            foreach (var (c, n) in pushed)
++            {
++                var log = c.Monster!.MoveStateMachine.StateLog;
++                log.RemoveRange(log.Count - n, n);
++            }
++        }
++        return plans;
++    }
++
 +    // Replay check: RNG counters under the same keys as Spire Codex combat_start.rng_state.
 +    public Dictionary<string, object?> GetRng()
 +    {
@@ -190,7 +288,7 @@ index 1b2c41e..82883c2 100644
      public Dictionary<string, object?> SetDrawOrder(List<string> cardIds)
      {
          try
-@@ -941,6 +968,8 @@ public class RunSimulator
+@@ -941,6 +1059,8 @@ public class RunSimulator
          _rewardsProcessed = false;
          _pendingCardReward = null;
          _pendingRewards = null;
@@ -199,7 +297,7 @@ index 1b2c41e..82883c2 100644
          _lastKnownHp = player.Creature?.CurrentHp ?? 0;
  
          var col = Convert.ToInt32(args["col"]);
-@@ -1246,14 +1275,14 @@ public class RunSimulator
+@@ -1246,14 +1366,14 @@ public class RunSimulator
              }
              if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null)
              {
@@ -217,7 +315,7 @@ index 1b2c41e..82883c2 100644
  
          return DetectDecisionPoint();
      }
-@@ -1277,7 +1306,7 @@ public class RunSimulator
+@@ -1277,7 +1397,7 @@ public class RunSimulator
          {
              entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()).GetAwaiter().GetResult();
              _syncCtx.Pump();
@@ -226,7 +324,7 @@ index 1b2c41e..82883c2 100644
          }
          catch (Exception ex)
          {
-@@ -1371,6 +1400,8 @@ public class RunSimulator
+@@ -1371,6 +1491,8 @@ public class RunSimulator
              _syncCtx.Pump();
              WaitForActionExecutor();
              // Force to map after SMITH completes (same pattern as HEAL)
@@ -235,7 +333,7 @@ index 1b2c41e..82883c2 100644
              Log("Card selection in rest site (SMITH), forcing to map");
              ForceToMap();
              return MapSelectState();
-@@ -1544,6 +1575,9 @@ public class RunSimulator
+@@ -1544,6 +1666,9 @@ public class RunSimulator
                  Thread.Sleep(200);
                  _syncCtx.Pump();
                  WaitForActionExecutor();
@@ -245,7 +343,7 @@ index 1b2c41e..82883c2 100644
                  ForceToMap();
                  return MapSelectState();
              }
-@@ -1604,36 +1638,6 @@ public class RunSimulator
+@@ -1604,36 +1729,6 @@ public class RunSimulator
          return DetectDecisionPoint();
      }
  
@@ -282,7 +380,7 @@ index 1b2c41e..82883c2 100644
      private Dictionary<string, object?> DoProceed(Player player)
      {
          Log("Proceeding");
-@@ -1652,7 +1656,6 @@ public class RunSimulator
+@@ -1652,7 +1747,6 @@ public class RunSimulator
                  }
                  RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
                  WaitForActionExecutor();
@@ -290,7 +388,7 @@ index 1b2c41e..82883c2 100644
                  return DetectDecisionPoint();
              }
          }
-@@ -1822,6 +1825,16 @@ public class RunSimulator
+@@ -1822,6 +1916,16 @@ public class RunSimulator
                  goto checkCardSelect;  // Jump back to card_select handling
              }
  
@@ -307,7 +405,7 @@ index 1b2c41e..82883c2 100644
              if (CombatManager.Instance.IsInProgress && IsPlayPhase())
              {
                  return CombatPlayState(player);
-@@ -2077,6 +2090,7 @@ public class RunSimulator
+@@ -2077,6 +2181,7 @@ public class RunSimulator
                  ["index"] = i,
                  ["id"] = c.Id.ToString(),
                  ["name"] = _loc.Card(c.Id.Entry),
@@ -315,7 +413,71 @@ index 1b2c41e..82883c2 100644
                  ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
                  ["type"] = c.Type.ToString(),
                  ["rarity"] = c.Rarity.ToString(),
-@@ -2252,6 +2266,22 @@ public class RunSimulator
+@@ -2111,50 +2216,16 @@ public class RunSimulator
+ 
+         var playerCreatures = combatState?.PlayerCreatures?.ToList();
+ 
++        var plans = combatState?.Enemies != null && _runState != null
++            ? PlanMoves(combatState.Enemies, _runState.Rng.MonsterAi, playerCreatures)
++            : new();
+         var enemies = combatState?.Enemies?
+             .Where(e => e != null && e.IsAlive)
+             .Select((e, i) =>
+             {
+                 // Extract detailed intent info
+                 var intents = new List<Dictionary<string, object?>>();
+-                try
+-                {
+-                    if (e.Monster?.NextMove?.Intents != null)
+-                    {
+-                        foreach (var intent in e.Monster.NextMove.Intents)
+-                        {
+-                            var intentInfo = new Dictionary<string, object?>
+-                            {
+-                                ["type"] = intent.IntentType.ToString(),
+-                            };
+-                            // Get damage for attack intents
+-                            if (intent is MegaCrit.Sts2.Core.MonsterMoves.Intents.AttackIntent atk && playerCreatures != null)
+-                            {
+-                                try
+-                                {
+-                                    // For multi-hit attacks, expose per-hit `damage` (matching the
+-                                    // game's intent description, which pairs GetSingleDamage with
+-                                    // Repeat) plus an explicit `total_damage`. Reporting the total in
+-                                    // `damage` while also reporting `hits` let clients compute
+-                                    // damage*hits and double-count incoming damage (#67).
+-                                    var hits = atk.Repeats;
+-                                    if (hits > 1)
+-                                    {
+-                                        intentInfo["damage"] = atk.GetSingleDamage(playerCreatures, e);
+-                                        intentInfo["hits"] = hits;
+-                                        intentInfo["total_damage"] = atk.GetTotalDamage(playerCreatures, e);
+-                                    }
+-                                    else
+-                                    {
+-                                        intentInfo["damage"] = atk.GetTotalDamage(playerCreatures, e);
+-                                    }
+-                                }
+-                                catch { }
+-                            }
+-                            intents.Add(intentInfo);
+-                        }
+-                    }
+-                }
++                try { if (e.Monster?.NextMove != null) intents = IntentList(e.Monster.NextMove, e, playerCreatures); }
+                 catch { }
+ 
+                 // Enemy powers
+@@ -2175,6 +2246,8 @@ public class RunSimulator
+                     ["intents"] = intents.Count > 0 ? intents : null,
+                     ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
+                     ["powers"] = ePowers?.Count > 0 ? ePowers : null,
++                    ["move_id"] = e.Monster?.NextMove?.StateId,
++                    ["next_moves"] = plans.TryGetValue(e, out var plan) && plan.Count > 0 ? plan : null,
+                 };
+             }).ToList() ?? new();
+ 
+@@ -2252,6 +2325,22 @@ public class RunSimulator
          return result;
      }
  
@@ -338,7 +500,7 @@ index 1b2c41e..82883c2 100644
      private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
      {
          Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
-@@ -2267,11 +2297,13 @@ public class RunSimulator
+@@ -2267,11 +2356,13 @@ public class RunSimulator
                  // build 23372702: GenerateWithoutOffering() now returns Task (void);
                  // generated rewards live on rewardsSet.Rewards afterwards.
                  rewardsSet.GenerateWithoutOffering().GetAwaiter().GetResult();
@@ -353,7 +515,7 @@ index 1b2c41e..82883c2 100644
                  foreach (var reward in rewards)
                  {
                      if (reward is GoldReward || reward is MegaCrit.Sts2.Core.Rewards.RelicReward
-@@ -2281,21 +2313,37 @@ public class RunSimulator
+@@ -2281,21 +2372,37 @@ public class RunSimulator
                          catch (Exception ex) { Log($"Auto-collect reward: {ex.Message}"); }
                      }
                      else if (reward is CardReward cr)
@@ -401,7 +563,7 @@ index 1b2c41e..82883c2 100644
          }
  
          // No more pending rewards — proceed
-@@ -2320,7 +2368,6 @@ public class RunSimulator
+@@ -2320,7 +2427,6 @@ public class RunSimulator
                  RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
                  _syncCtx.Pump();
                  WaitForActionExecutor();
@@ -409,7 +571,7 @@ index 1b2c41e..82883c2 100644
              }
              catch (Exception ex) { Log($"EnterNextAct: {ex.Message}"); }
              return DetectDecisionPoint();
-@@ -2620,6 +2667,7 @@ public class RunSimulator
+@@ -2620,6 +2726,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -417,7 +579,7 @@ index 1b2c41e..82883c2 100644
                      ["name"] = _loc.Card(entry),
                      ["type"] = card?.Type.ToString() ?? "?",
                      ["rarity"] = card?.Rarity.ToString() ?? "?",
-@@ -2637,6 +2685,7 @@ public class RunSimulator
+@@ -2637,6 +2744,7 @@ public class RunSimulator
          var relics = inv.RelicEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -425,7 +587,7 @@ index 1b2c41e..82883c2 100644
              ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("relics", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2646,6 +2695,7 @@ public class RunSimulator
+@@ -2646,6 +2754,7 @@ public class RunSimulator
          var potions = inv.PotionEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -433,7 +595,7 @@ index 1b2c41e..82883c2 100644
              ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("potions", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2921,6 +2971,7 @@ public class RunSimulator
+@@ -2921,6 +3030,7 @@ public class RunSimulator
                  try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
                  return new Dictionary<string, object?>
                  {
@@ -441,7 +603,7 @@ index 1b2c41e..82883c2 100644
                      ["name"] = _loc.Relic(r.Id.Entry),
                      ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
                      ["vars"] = vars.Count > 0 ? vars : null,
-@@ -2934,6 +2985,7 @@ public class RunSimulator
+@@ -2934,6 +3044,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -449,7 +611,7 @@ index 1b2c41e..82883c2 100644
                      ["name"] = _loc.Potion(p.Id.Entry),
                      ["description"] = _loc.Bilingual("potions", p.Id.Entry + ".description"),
                      ["vars"] = pvars.Count > 0 ? pvars : null,
-@@ -3060,6 +3112,10 @@ public class RunSimulator
+@@ -3060,6 +3171,10 @@ public class RunSimulator
          // moves (e.g. BygoneEffigy.WakeMove) NRE in headless and break the enemy turn.
          PatchTalkCmd();
  
@@ -460,7 +622,7 @@ index 1b2c41e..82883c2 100644
          // Initialize localization system (needed for events, cards, etc.)
          InitLocManager();
  
-@@ -3109,19 +3165,58 @@ public class RunSimulator
+@@ -3109,19 +3224,58 @@ public class RunSimulator
          }
      }
  
@@ -525,7 +687,7 @@ index 1b2c41e..82883c2 100644
      private static void PatchCmdWait()
      {
          try
-@@ -3867,3 +3962,42 @@ public class RunSimulator
+@@ -3867,3 +4021,42 @@ public class RunSimulator
  
      #endregion
  }

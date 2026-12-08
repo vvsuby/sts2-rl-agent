@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from sts2_env.game.entities import K, encode_entities
+from sts2_env.game.entities import K, T, encode_entities
 from sts2_env.game.entity_model import SIZES, EntityPolicy, collate
 from sts2_env.game.env import legal_actions
 
@@ -27,6 +27,18 @@ def test_candidates_are_the_legal_actions(name):
     for kind, src in zip(e["cand_kind"], e["cand_src"]):
         if kind in (K["play_card"], K["use_potion"], K["select_map_node"]):
             assert src >= 0
+
+
+def test_enemy_moves_become_tokens_on_the_enemy_slot():
+    s = json.loads(json.dumps(next(v for v in STATES.values() if v.get("enemies"))))
+    e = s["enemies"][0]
+    e["move_id"] = "BITE_MOVE"
+    e["next_moves"] = [{"step": 1, "id": "GROWL_MOVE", "random": True, "cond": False, "intents": [{"type": "Buff"}]},
+                       {"step": 2, "id": "BITE_MOVE", "random": False, "cond": False,
+                        "intents": [{"type": "Attack", "damage": 7, "hits": 2, "total_damage": 14}]}]
+    x = encode_entities(s, legal_actions(s))
+    moves = [i for i, t in enumerate(x["tok_type"]) if t == T["move"]]
+    assert len(moves) == 3 and {int(x["tok_slot"][i]) for i in moves} == {1}
 
 
 def test_model_scores_only_real_candidates():

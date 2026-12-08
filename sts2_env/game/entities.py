@@ -19,7 +19,8 @@ import zlib
 import numpy as np
 
 VOCAB = 4096
-TYPES = ["pad", "global", "hand", "deck", "offer", "enemy", "intent", "power", "relic", "potion", "map", "option"]
+TYPES = ["pad", "global", "hand", "deck", "offer", "enemy", "intent", "power", "relic", "potion", "map", "option",
+         "move"]
 T = {name: i for i, name in enumerate(TYPES)}
 KINDS = ["end_turn", "play_card", "use_potion", "select_map_node", "select_card_reward", "skip_card_reward",
          "select_bundle", "toggle", "select_cards", "skip_select", "choose_option", "leave_room",
@@ -27,7 +28,7 @@ KINDS = ["end_turn", "play_card", "use_potion", "select_map_node", "select_card_
 K = {name: i for i, name in enumerate(KINDS)}
 # numeric slice per token type: (offset, width)
 WIDTH = {"global": 18, "hand": 21, "deck": 21, "offer": 21, "enemy": 10, "intent": 4, "power": 3,
-         "relic": 2, "potion": 4, "map": 3, "option": 4}
+         "relic": 2, "potion": 4, "map": 3, "option": 4, "move": 8}
 _OFF, NUM_DIM = {}, 0
 for _name, _w in WIDTH.items():
     _OFF[_name], NUM_DIM = NUM_DIM, NUM_DIM + _w
@@ -44,6 +45,10 @@ def hid(key: str) -> int:
 
 def _n(x, scale: float) -> float:
     return float(x or 0) / scale
+
+
+def _total(intents: list[dict]) -> float:
+    return sum((it.get("total_damage") or (it.get("damage") or 0) * (it.get("hits") or 1)) for it in intents)
 
 
 def _onehot(value, names) -> list[float]:
@@ -118,7 +123,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     for j, e in enumerate(state.get("enemies") or []):
         slot = j + 1
         intents = e.get("intents") or []
-        total = sum((it.get("total_damage") or (it.get("damage") or 0) * (it.get("hits") or 1)) for it in intents)
+        total = _total(intents)
         enemy[e.get("index", j)] = tk.add("enemy", f"monster:{e.get('name')}", [
             _n(e.get("hp"), 100), _n(e.get("max_hp"), 100), _n(e.get("hp"), max(e.get("max_hp") or 1, 1)),
             _n(e.get("block"), 50), float(bool(e.get("intends_attack"))), _n(total, 50), _n(len(intents), 3),
@@ -128,6 +133,15 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                                                          _n(total, 50), 1.0], slot)
         for pw in e.get("powers") or []:
             tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot)
+        # this turn's move (step 0) and the engine's roll-ahead of the next three (next_moves)
+        plan = [{"step": 0, "id": e.get("move_id"), "intents": intents}] if e.get("move_id") else []
+        for mv in plan + (e.get("next_moves") or []):
+            its = mv.get("intents") or []
+            hit = [it for it in its if it.get("damage")]
+            tk.add("move", f"move:{e.get('name')}:{mv.get('id')}", [
+                _n(mv.get("step"), 3), float(bool(mv.get("random"))), float(bool(mv.get("cond"))), _n(_total(its), 50),
+                _n(max((it["damage"] for it in hit), default=0), 30), _n(max((it.get("hits") or 1 for it in hit), default=0), 5),
+                float(bool(hit)), _n(len(its), 3)], slot)
     for pw in state.get("player_powers") or []:
         tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)])
     for r in p.get("relics") or []:

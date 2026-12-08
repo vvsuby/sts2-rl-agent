@@ -116,7 +116,9 @@ Always zero on this backend:
 - `pile_summary[2]` exhaust pile size (only draw and discard counts are sent;
   `[3:6]` are zero on the simulator too).
 - `pile_contents` (whole slice): only pile counts are sent.
-- `future_intents` (whole slice): the monster AI state machine is not exposed.
+- `future_intents` (whole slice): not filled. The engine does send each enemy's
+  `move_id` and `next_moves` (see docs/ENTITY_PIPELINE.md); only the token
+  policy reads them.
 - All combat slices while a `card_select` interrupts a combat (that JSON has
   no hand or enemies).
 - `run_scalar` phase bits TREASURE and BOSS_RELIC (no such decisions).

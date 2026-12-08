@@ -347,6 +347,34 @@ def test_bot_finishes_a_run(character):
     assert steps > 10
 
 
+@needs_engine
+def test_next_moves_predict_the_next_roll():
+    from sts2_env.game.env import STS2GameEnv
+
+    env = STS2GameEnv(reward_shaping=True)
+    bot = GameHeuristicBot()
+    hits = total = 0
+    try:
+        env.reset(seed=0)
+        last, done = None, False
+        while not done:
+            s = env._state
+            if s.get("decision") == "combat_play":
+                if last and s["round"] == last["round"] + 1:  # last = final state before the roll
+                    now = {(e["index"], e["name"]): e.get("move_id") for e in s["enemies"]}
+                    for e in last["enemies"]:
+                        plan = (e.get("next_moves") or [{}])[0]
+                        if plan.get("step") == 1 and (e["index"], e["name"]) in now:
+                            total += 1
+                            hits += plan["id"] == now[(e["index"], e["name"])]
+                last = s
+            _, _, terminated, truncated, _ = env.step(bot.select(env))
+            done = terminated or truncated
+    finally:
+        env.close()
+    assert total > 20 and hits / total > 0.9, (hits, total)
+
+
 def _run_script(name, *args, timeout=600):
     repo = Path(__file__).resolve().parents[1]
     env = dict(os.environ, PYTHONPATH=str(repo), PYTHONUTF8="1")
