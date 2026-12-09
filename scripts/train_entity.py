@@ -162,6 +162,7 @@ def evaluate(a) -> None:
     w = max(1, min(a.workers, len(seeds)))
     jobs = [(a.ckpt, seeds[i::w], kw, not a.sample) for i in range(w)]
     t0 = time.time()
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"  # see Collector: ~0.7 GB commit per worker otherwise
     with mp.get_context("spawn").Pool(w) as pool:
         results = sorted((r for rs in pool.map(_eval_worker, jobs) for r in rs), key=lambda r: int(r["seed"]))
     floors = [r["floor"] for r in results]
@@ -243,61 +244,31 @@ def resources() -> dict:
 
 # ---------------------------------------------------------------- collection
 
-def _worker(conn, env_kwargs: dict, seed: int) -> None:
-    import logging
-    logging.disable(logging.WARNING)
-    from sts2_env.game.env import STS2GameEnv
-    env = STS2GameEnv(**env_kwargs)
-    rng = np.random.default_rng(seed)
-    draw = lambda: str(int(rng.integers(TRAIN_SEED_MIN, 1 << 30)))  # never an evaluation seed
-    upcoming = [draw()]
-
-    def fresh():
-        cur, upcoming[0] = upcoming[0], draw()
-        env.reset(options={"run_seed": cur, "next_run_seed": upcoming[0]})
-        return 0.0
-
-    def observe(reward):
-        # Decisions with no candidate (nothing mapped) are stepped with the env's default.
-        done, ep = False, None
-        e = env.entities()
-        while len(e["cand_action"]) == 0:
-            _, r, term, trunc, info = env.step(int(np.flatnonzero(env.action_masks())[0]))
-            reward += r
-            if term or trunc:
-                return e, reward, True, info
-            e = env.entities()
-        return e, reward, done, ep
-
-    fresh()
-    conn.send(observe(0.0))
-    while True:
-        a = conn.recv()
-        if a is None:
-            env.close()
-            return
-        _, r, term, trunc, info = env.step(int(a))
-        if term or trunc:
-            fresh()
-            e, _, _, _ = observe(0.0)
-            conn.send((e, r, True, {k: info[k] for k in ("floor", "player_won", "engine_error", "act")}))
-        else:
-            conn.send(observe(r))
-
-
 class Collector:
     """N engine workers; collect(n) plays n decisions with *policy* and returns per-worker trajectories."""
 
     def __init__(self, n: int, env_kwargs: dict, seed: int = 0):
         import multiprocessing as mp
+        import sys
+        from sts2_env.game.rollout_worker import worker
         ctx = mp.get_context("spawn")
         self.conns, self.procs = [], []
-        for i in range(n):
-            a, b = ctx.Pipe()
-            p = ctx.Process(target=_worker, args=(b, env_kwargs, seed * 1000 + i), daemon=True)
-            p.start()
-            self.conns.append(a)
-            self.procs.append(p)
+        # Spawned children normally re-run this script (and import torch, ~1.6 GB commit each on Windows);
+        # without __main__.__file__ they import only the worker's own module.
+        # numpy's OpenBLAS also commits ~0.7 GB per process for one buffer per CPU thread; workers do no math.
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"
+        main = sys.modules["__main__"]
+        path = main.__dict__.pop("__file__", None)
+        try:
+            for i in range(n):
+                a, b = ctx.Pipe()
+                p = ctx.Process(target=worker, args=(b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN), daemon=True)
+                p.start()
+                self.conns.append(a)
+                self.procs.append(p)
+        finally:
+            if path is not None:
+                main.__file__ = path
         self.obs = {i: c.recv()[0] for i, c in enumerate(self.conns)}  # obs waiting for an action
         self.episodes: list[dict] = []
 
