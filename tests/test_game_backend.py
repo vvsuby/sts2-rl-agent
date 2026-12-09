@@ -21,7 +21,7 @@ from sts2_env.core.constants import MAX_ENEMIES, MAX_HAND_SIZE, POTION_ACTION_ST
 from sts2_env.core.enums import CardId, IntentType, PowerId
 from sts2_env.game import observation as gobs
 from sts2_env.game.bot import GameHeuristicBot, choose_action
-from sts2_env.game.env import L, fallback_command, legal_actions
+from sts2_env.game.env import L, _cmd_key, fallback_command, legal_actions
 from sts2_env.gym_env import run_env as R
 from sts2_env.gym_env.observation import (
     _ENEMY_INTENT_SLOT_OFFSETS as SLOT,
@@ -152,6 +152,13 @@ def test_pointless_moves_are_masked():
     assert blood in legal_actions(fight)
     fight["player"]["hp"] = fight["player"]["max_hp"]
     assert blood not in legal_actions(fight)
+
+
+def test_no_op_event_options_can_be_skipped():
+    event = {"decision": "event_choice", "options": [{"index": 0}, {"index": 1}]}
+    nab = legal_actions(event)[L.event_start]
+    assert set(legal_actions(event)) == {L.event_start, L.event_start + 1}
+    assert set(legal_actions(event, skip={_cmd_key(nab)})) == {L.event_start + 1}
 
 
 def test_bundle_select_uses_the_card_reward_slots():

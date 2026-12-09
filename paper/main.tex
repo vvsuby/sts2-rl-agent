@@ -1,0 +1,70 @@
+% Build: latexmk -pdf main.tex   (or: pdflatex main && bibtex main && pdflatex main && pdflatex main)
+% For a venue, swap \documentclass and the style package (NeurIPS / ICML / AAAI / IEEE CoG) and keep the body.
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+\title{Small Entity-Transformer Policies for Full Runs of \emph{Slay the Spire 2}}
+\author{Anonymous}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+% One paragraph: problem, method, main number (test pool, 95% CI), what is new.
+TODO.
+\end{abstract}
+
+\section{Introduction}
+% Why the game is hard (long horizon, stochastic, deck building); prior agents \citep{alphadefect,zerosearch,spirezero};
+% our angle: a policy small enough to train and run on a consumer GPU, started from human play.
+TODO.
+
+\section{Related work}
+% Game RL with entity inputs \citep{alphastar,openaifive}; PPO \citep{ppo,gae}; search \citep{gumbelmuzero};
+% imitation and distillation \citep{dagger,kickstarting,ppd}; critic-free methods \citep{grpo,lgpo}.
+TODO.
+
+\section{Environment}
+% Headless real game engine \citep{sts2cli}, game build, ascension 10, Ironclad, three acts.
+% Observation (entity tokens), action candidates, masks, reward, the enemy next-move information and why it is given.
+TODO.
+
+\section{Method}
+\subsection{Model}
+\subsection{Behaviour cloning from human runs}
+\subsection{Reinforcement learning}
+\subsection{Distillation into the student}
+TODO.
+
+\section{Experimental protocol}
+% Seed pools: dev (choices) and test (reported numbers), training seeds disjoint from both.
+% Greedy policy, n runs, Wilson 95% interval for win rate, bootstrap for mean floor,
+% exact McNemar for paired win comparisons on common seeds. Hardware and wall-clock.
+TODO.
+
+\section{Results}
+% \input{tables/main.tex}
+% \begin{figure}[t]\centering\includegraphics[width=\linewidth]{figures/curves.pdf}
+% \caption{Training curves.}\label{fig:curves}\end{figure}
+TODO.
+
+\section{Ablations}
+TODO.
+
+\section{Limitations}
+TODO.
+
+\section{Reproducibility}
+% Code commit, engine commit and patch, game build hash, library versions (meta.jsonl / eval JSON "env").
+TODO.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

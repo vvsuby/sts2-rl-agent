@@ -334,4 +334,4 @@ class GameHeuristicBot:
 
     def select(self, env) -> int:
         g = env.unwrapped
-        return choose_action(g._state or {}, g.action_masks(), g._selected, g._dead_shop)
+        return choose_action(g._state or {}, g.action_masks(), g._selected, g._dead)

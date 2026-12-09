@@ -12,11 +12,18 @@
 
 Engine workers run in separate processes; the learner batches whichever workers are
 ready (asynchronous collection), so slow decisions do not stall fast ones.
+
+Seeds: evaluation uses fixed pools ("dev" for choosing, "test" for reporting, see
+SEED_POOLS); training draws run seeds from TRAIN_SEED_MIN up, so it never plays an
+evaluation seed. ppo / distill write last.pt (model + optimizer) every update and
+continue from it with --resume.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import time
 import zlib
 from collections import Counter, defaultdict
@@ -27,9 +34,21 @@ import torch.nn.functional as F
 
 from sts2_env.game.entity_model import EntityPolicy, SIZES, collate, n_params
 
+SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
+TRAIN_SEED_MIN = 10_000_000
 
-def save(model: EntityPolicy, path: str, **meta) -> None:
-    torch.save({"config": model.config, "state": model.state_dict(), "meta": meta}, path)
+
+def pool_seeds(pool: str, n: int, offset: int = 0) -> list[str]:
+    return [str(SEED_POOLS[pool] + offset + i) for i in range(n)]
+
+
+def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
+    """Atomic: a run killed mid-write keeps the previous file."""
+    ck = {"config": model.config, "state": model.state_dict(), "meta": meta}
+    if opt is not None:
+        ck["opt"] = opt.state_dict()
+    torch.save(ck, path + ".tmp")
+    os.replace(path + ".tmp", path)
 
 
 def load(path: str, device="cpu") -> EntityPolicy:
@@ -93,10 +112,13 @@ def accuracy(model, data, dev) -> tuple[float, dict]:
 
 
 @torch.no_grad()
-def play(model, env, seed: int, greedy: bool = True) -> dict:
-    """One run; returns the final info."""
+def play(model, env, run_seed: str, next_seed: str | None = None, greedy: bool = True) -> dict:
+    """One run; returns the final info (+ "last_moves" when the run hit the step limit).
+    next_seed lets the env start that run's engine early."""
+    from collections import deque
     dev = next(model.parameters()).device
-    env.reset(seed=seed)
+    env.reset(options={"run_seed": run_seed, "next_run_seed": next_seed})
+    recent: deque = deque(maxlen=12)
     while True:
         e = env.entities()
         if len(e["cand_action"]) == 0:
@@ -105,27 +127,118 @@ def play(model, env, seed: int, greedy: bool = True) -> dict:
             logits, _ = model(collate([e], dev))
             k = int(logits[0].argmax()) if greedy else int(torch.distributions.Categorical(logits=logits[0]).sample())
             action = int(e["cand_action"][k])
+        recent.append(f'{(env._state or {}).get("decision")}:{env._legal().get(action)}')
         _, _, term, trunc, info = env.step(action)
         if term or trunc:
+            if info.get("truncated_by_max_steps"):
+                info["last_moves"] = list(recent)
             return info
 
 
-def evaluate(a) -> None:
+def _eval_worker(job) -> list[dict]:
+    import logging
+    logging.disable(logging.WARNING)
     from sts2_env.game.env import STS2GameEnv
-    model = load(a.ckpt)
-    env = STS2GameEnv(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts)
-    floors, wins, errors = [], 0, 0
-    t0 = time.time()
-    for ep in range(a.episodes):
-        info = play(model, env, a.seed + ep, greedy=not a.sample)
-        floors.append(info["floor"])
-        wins += bool(info["player_won"])
-        errors += bool(info["engine_error"])
-        print(f"run {ep}: floor {info['floor']} {'WIN' if info['player_won'] else ''} "
-              f"{info['engine_error'] or ''}", flush=True)
+    torch.set_num_threads(1)
+    ckpt, seeds, env_kwargs, greedy = job
+    model = load(ckpt).eval()
+    env = STS2GameEnv(**env_kwargs)
+    out = []
+    for j, s in enumerate(seeds):
+        info = play(model, env, s, seeds[j + 1] if j + 1 < len(seeds) else None, greedy=greedy)
+        out.append({"seed": s, "floor": int(info["floor"]), "won": bool(info["player_won"]),
+                    "act": info.get("act"), "steps": info.get("step"),
+                    "timed_out": bool(info.get("truncated_by_max_steps")),
+                    "engine_error": info["engine_error"] or None, "last_moves": info.get("last_moves")})
     env.close()
-    print(f"{a.episodes} runs: win {wins / a.episodes:.1%}, mean floor {np.mean(floors):.2f}, "
-          f"engine errors {errors}, {time.time() - t0:.0f}s")
+    return out
+
+
+def evaluate(a) -> None:
+    """Fixed seed pool, one engine per worker; per-seed results go to --out (JSON)."""
+    import multiprocessing as mp
+    seeds = pool_seeds(a.pool, a.episodes, a.offset)
+    kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts)
+    w = max(1, min(a.workers, len(seeds)))
+    jobs = [(a.ckpt, seeds[i::w], kw, not a.sample) for i in range(w)]
+    t0 = time.time()
+    with mp.get_context("spawn").Pool(w) as pool:
+        results = sorted((r for rs in pool.map(_eval_worker, jobs) for r in rs), key=lambda r: int(r["seed"]))
+    floors = [r["floor"] for r in results]
+    wins = sum(r["won"] for r in results)
+    errors = sum(bool(r["engine_error"]) for r in results)
+    stuck = sum(r["timed_out"] for r in results)
+    summary = {"n": len(results), "win": wins / len(results), "mean_floor": float(np.mean(floors)),
+               "engine_errors": errors, "timed_out": stuck, "seconds": round(time.time() - t0)}
+    print(f"{summary['n']} runs ({a.pool} pool): win {summary['win']:.1%}, mean floor {summary['mean_floor']:.2f}, "
+          f"engine errors {errors}, step limit hit {stuck}, {summary['seconds']}s")
+    if a.out:
+        ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
+        meta = {k: os.path.basename(v) if isinstance(v, str) and os.path.isabs(v) else v  # no local paths in shared results
+                for k, v in ck.get("meta", {}).items()}
+        rec = {"ckpt": a.ckpt, "ckpt_meta": meta, "pool": a.pool, "offset": a.offset,
+               "greedy": not a.sample, **kw, "summary": summary, "results": results, "env": run_info()}
+        os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+        with open(a.out, "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=1)
+        print(f"-> {a.out}")
+
+
+def run_info() -> dict:
+    """What a paper's reproducibility section needs: code, engine, game and library versions."""
+    import platform
+    import subprocess
+
+    def git(*args, cwd=None):
+        try:
+            return subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd, timeout=10, check=False).stdout.strip()
+        except OSError:
+            return None
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cli = os.environ.get("STS2_CLI_DIR")
+    game = None
+    try:  # the engine runs the game's own assembly; its hash identifies the game build
+        import hashlib
+        with open(os.path.join(cli or "", "lib", "sts2.dll"), "rb") as f:
+            game = {"sts2_dll_sha256": hashlib.sha256(f.read()).hexdigest()[:16]}
+    except OSError:
+        pass
+    dotnet = None
+    try:  # runtime version only: the install path names the machine's user folder
+        out = subprocess.run([os.environ.get("STS2_DOTNET", "dotnet"), "--list-runtimes"], capture_output=True,
+                             text=True, timeout=10, check=False).stdout
+        dotnet = next((ln.split()[1] for ln in out.splitlines() if ln.startswith("Microsoft.NETCore.App")), None)
+    except OSError:
+        pass
+    return {"time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "git_commit": git("rev-parse", "HEAD", cwd=repo), "git_dirty": bool(git("status", "--porcelain", cwd=repo)),
+            "sts2_cli_commit": git("rev-parse", "HEAD", cwd=cli) if cli else None, "game": game,
+            "python": platform.python_version(), "torch": torch.__version__, "numpy": np.__version__,
+            "cuda": torch.version.cuda, "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+            "cpu": platform.processor(), "dotnet": dotnet}
+
+
+def resources() -> dict:
+    """RAM of this process and its children (engine workers + their dotnet), free RAM, GPU peak."""
+    import psutil
+    me = psutil.Process()
+    procs = [me] + me.children(recursive=True)
+    rss = 0
+    for p in procs:
+        try:
+            rss += p.memory_info().rss
+        except psutil.Error:
+            pass
+    engines = 0
+    for p in procs:
+        try:
+            engines += "dotnet" in p.name().lower()
+        except psutil.Error:
+            pass
+    out = {"ram_gb": rss / 2**30, "free_gb": psutil.virtual_memory().available / 2**30, "engines": engines}
+    if torch.cuda.is_available():
+        out["gpu_gb"] = torch.cuda.max_memory_allocated() / 2**30
+    return out
 
 
 # ---------------------------------------------------------------- collection
@@ -136,9 +249,12 @@ def _worker(conn, env_kwargs: dict, seed: int) -> None:
     from sts2_env.game.env import STS2GameEnv
     env = STS2GameEnv(**env_kwargs)
     rng = np.random.default_rng(seed)
+    draw = lambda: str(int(rng.integers(TRAIN_SEED_MIN, 1 << 30)))  # never an evaluation seed
+    upcoming = [draw()]
 
     def fresh():
-        env.reset(seed=int(rng.integers(1 << 30)))
+        cur, upcoming[0] = upcoming[0], draw()
+        env.reset(options={"run_seed": cur, "next_run_seed": upcoming[0]})
         return 0.0
 
     def observe(reward):
@@ -245,20 +361,89 @@ def _env_kwargs(a) -> dict:
                 reward_shaping=a.shaping, prefetch_reset=True)
 
 
+class Run:
+    """A run folder: model + optimizer from last.pt on --resume, meta.jsonl, log.jsonl,
+    TensorBoard events, and a clean stop (checkpoint kept) when free RAM runs low."""
+
+    def __init__(self, a, model, opt, kind: str):
+        os.makedirs(a.out, exist_ok=True)
+        self.a, self.model, self.opt, self.kind = a, model, opt, kind
+        self.steps, self.upd, self.episodes = 0, 0, 0
+        last = os.path.join(a.out, "last.pt")
+        if a.resume and os.path.exists(last):
+            ck = torch.load(last, map_location=next(model.parameters()).device, weights_only=False)
+            model.load_state_dict(ck["state"])
+            if "opt" in ck:
+                opt.load_state_dict(ck["opt"])
+            m = ck.get("meta", {})
+            self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)
+            print(f"resumed {last}: {self.steps:,} steps, update {self.upd}"
+                  f"{'' if 'opt' in ck else ' (no optimizer state saved: Adam restarts)'}", flush=True)
+        elif a.resume:
+            print(f"--resume: no {last}, starting fresh", flush=True)
+        with open(os.path.join(a.out, "meta.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"start_steps": self.steps, "start_update": self.upd, "args": vars(a),
+                                "parameters": n_params(model), **run_info()}) + "\n")
+        self.log = open(os.path.join(a.out, "log.jsonl"), "a", encoding="utf-8")  # noqa: SIM115 (open for the run)
+        from torch.utils.tensorboard import SummaryWriter
+        self.tb = SummaryWriter(os.path.join(a.out, "tb"))
+        self.t0, self.steps0 = time.time(), self.steps
+
+    @property
+    def seed(self) -> int:  # a resumed run must not replay the seeds it already played
+        return self.a.seed + 1000 * self.upd
+
+    def done(self) -> bool:
+        return self.steps >= self.a.steps
+
+    def end_update(self, n: int, col, **stats) -> bool:
+        """Log, checkpoint; False when the run should stop because RAM is short."""
+        self.steps += n
+        self.upd += 1
+        eps = col.episodes[-200:]
+        row = {"update": self.upd, "steps": self.steps,
+               "sps": (self.steps - self.steps0) / (time.time() - self.t0),
+               "episodes": self.episodes + len(col.episodes),
+               "win": float(np.mean([e["player_won"] for e in eps])) if eps else None,
+               "floor": float(np.mean([e["floor"] for e in eps])) if eps else None,
+               **stats, **resources()}
+        self.log.write(json.dumps(row) + "\n")
+        self.log.flush()
+        for k, v in row.items():
+            if isinstance(v, (int, float)) and k not in ("update", "steps"):
+                self.tb.add_scalar(k, v, self.steps)
+        print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()), flush=True)
+        meta = dict(steps=self.steps, update=self.upd, episodes=row["episodes"], kind=self.kind,
+                    init=getattr(self.a, "init", None), teacher=getattr(self.a, "teacher", None))
+        save(self.model, os.path.join(self.a.out, "last.pt"), opt=self.opt, **meta)
+        if self.upd % self.a.save_every == 0:
+            save(self.model, os.path.join(self.a.out, f"{self.kind}_{self.steps}.pt"), **meta)
+        stop = os.path.join(self.a.out, "STOP")
+        if os.path.exists(stop):
+            os.remove(stop)
+            print("STOP file found: checkpoint saved, continue with --resume", flush=True)
+            return False
+        if row["free_gb"] < self.a.min_free_gb:
+            print(f"STOP: {row['free_gb']:.1f} GB RAM free < --min-free-gb {self.a.min_free_gb}; "
+                  f"checkpoint saved, continue with --resume", flush=True)
+            return False
+        return True
+
+    def close(self) -> None:
+        self.log.close()
+        self.tb.close()
+
+
 def ppo(a) -> None:
-    import json
-    import os
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    os.makedirs(a.out, exist_ok=True)
     model = load(a.init, dev) if a.init else EntityPolicy(**SIZES[a.size]).to(dev)
     anchor = load(a.init, dev).eval() if a.init and a.anchor_coef > 0 else None
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.0)
-    col = Collector(a.envs, _env_kwargs(a), a.seed)
-    log = open(os.path.join(a.out, "log.jsonl"), "a", encoding="utf-8")
-    done_steps, t0, upd = 0, time.time(), 0
+    run = Run(a, model, opt, "ppo")
+    col = Collector(a.envs, _env_kwargs(a), run.seed)
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
     try:
-        while done_steps < a.steps:
+        while not run.done():
             model.eval()
             trajs = col.collect(model, a.rollout)
             with torch.no_grad():
@@ -266,22 +451,12 @@ def ppo(a) -> None:
                 _, v = model(collate([col.obs[i] for i in idx], dev))
                 last = dict(zip(idx, v.tolist()))
             data = _gae(trajs, last, a.gamma, a.lam)
-            done_steps += len(data)
             stats = _ppo_update(model, opt, data, a, dev, anchor)
-            upd += 1
-            eps = col.episodes[-200:]
-            row = {"update": upd, "steps": done_steps, "sps": done_steps / (time.time() - t0),
-                   "episodes": len(col.episodes),
-                   "win": float(np.mean([e["player_won"] for e in eps])) if eps else None,
-                   "floor": float(np.mean([e["floor"] for e in eps])) if eps else None, **stats}
-            log.write(json.dumps(row) + "\n")
-            log.flush()
-            print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()), flush=True)
-            save(model, os.path.join(a.out, "last.pt"), steps=done_steps)
-            if upd % a.save_every == 0:
-                save(model, os.path.join(a.out, f"ppo_{done_steps}.pt"), steps=done_steps)
+            if not run.end_update(len(data), col, **stats):
+                break
     finally:
         col.close()
+        run.close()
 
 
 def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
@@ -325,25 +500,20 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
 
 
 def distill(a) -> None:
-    import json
-    import os
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    os.makedirs(a.out, exist_ok=True)
     teacher = load(a.teacher, dev).eval()
     student = load(a.init, dev) if a.init else EntityPolicy(**SIZES[a.size]).to(dev)
     opt = torch.optim.AdamW(student.parameters(), lr=a.lr, weight_decay=0.01)
-    col = Collector(a.envs, _env_kwargs(a), a.seed)
-    log = open(os.path.join(a.out, "log.jsonl"), "a", encoding="utf-8")
+    run = Run(a, student, opt, "distill")
+    col = Collector(a.envs, _env_kwargs(a), run.seed)
     print(f"distill {n_params(teacher):,} -> {n_params(student):,} parameters, {a.envs} engines", flush=True)
-    done_steps, t0, upd = 0, time.time(), 0
     try:
-        while done_steps < a.steps:
+        while not run.done():
             # The teacher acts at first (beta) and hands over to the student (DAgger).
-            beta = max(0.0, 1.0 - done_steps / max(a.handover, 1))
+            beta = max(0.0, 1.0 - run.steps / max(a.handover, 1))
             actor = teacher if np.random.rand() < beta else student.eval()
             trajs = col.collect(actor, a.rollout)
             obs = [t["obs"] for tr in trajs.values() for t in tr]
-            done_steps += len(obs)
             student.train()
             tot, n = Counter(), 0
             for _ in range(a.epochs):
@@ -365,18 +535,11 @@ def distill(a) -> None:
                     tot["kl"] += kl.item()
                     tot["vf"] += vf.item()
                     n += 1
-            upd += 1
-            eps = col.episodes[-200:]
-            row = {"update": upd, "steps": done_steps, "beta": beta, "sps": done_steps / (time.time() - t0),
-                   "win": float(np.mean([e["player_won"] for e in eps])) if eps else None,
-                   "floor": float(np.mean([e["floor"] for e in eps])) if eps else None,
-                   **{k: v / n for k, v in tot.items()}}
-            log.write(json.dumps(row) + "\n")
-            log.flush()
-            print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()), flush=True)
-            save(student, os.path.join(a.out, "last.pt"), steps=done_steps, teacher=a.teacher)
+            if not run.end_update(len(obs), col, beta=beta, **{k: v / n for k, v in tot.items()}):
+                break
     finally:
         col.close()
+        run.close()
 
 
 def main() -> None:
@@ -396,7 +559,11 @@ def main() -> None:
     p.add_argument("--ascension", type=int, default=10)
     p.add_argument("--acts", type=int, default=3)
     p.add_argument("--episodes", type=int, default=20)
-    p.add_argument("--seed", type=int, default=1000)
+    p.add_argument("--pool", default="dev", choices=sorted(SEED_POOLS),
+                   help="dev: for choosing checkpoints / settings; test: only for reported numbers")
+    p.add_argument("--offset", type=int, default=0, help="first seed index in the pool")
+    p.add_argument("--workers", type=int, default=16, help="engines in parallel")
+    p.add_argument("--out", help="write per-seed results (JSON) here, e.g. results/eval/<name>.json")
     p.add_argument("--sample", action="store_true", help="sample instead of argmax")
     for name in ("ppo", "distill"):
         p = sub.add_parser(name)
@@ -414,6 +581,9 @@ def main() -> None:
         p.add_argument("--minibatch", type=int, default=512)
         p.add_argument("--vf-coef", type=float, default=0.5)
         p.add_argument("--seed", type=int, default=0)
+        p.add_argument("--resume", action="store_true", help="continue from <out>/last.pt (model + optimizer)")
+        p.add_argument("--min-free-gb", type=float, default=3.0, help="save and stop below this much free RAM")
+        p.add_argument("--save-every", type=int, default=50, help="keep a numbered checkpoint every N updates")
         if name == "ppo":
             p.add_argument("--lr", type=float, default=1e-4)
             p.add_argument("--gamma", type=float, default=0.999)
@@ -421,7 +591,6 @@ def main() -> None:
             p.add_argument("--clip", type=float, default=0.2)
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
-            p.add_argument("--save-every", type=int, default=50)
         else:
             p.add_argument("--teacher", required=True)
             p.add_argument("--lr", type=float, default=3e-4)

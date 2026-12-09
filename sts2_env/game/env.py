@@ -119,7 +119,8 @@ def legal_actions(
 
     Values are engine commands, or ``{"toggle": i}`` for a local multi-select
     toggle.  *selected* holds the toggled card_select indices; *skip* holds
-    shop purchases (by :func:`_cmd_key`) that already proved to be no-ops.
+    shop purchases and event options (by :func:`_cmd_key`) that already proved
+    to be no-ops.
     """
     d = state.get("decision")
     out: dict[int, dict] = {}
@@ -191,7 +192,9 @@ def legal_actions(
             opts = [o for o in opts if o.get("option_id") != "HEAL"]
         start, size = (L.event_start, L.event_size) if d == "event_choice" else (L.rest_start, L.rest_size)
         for k, o in enumerate(opts[:size]):
-            out[start + k] = _cmd("choose_option", option_index=o["index"])
+            c = _cmd("choose_option", option_index=o["index"])
+            if _cmd_key(c) not in skip:
+                out[start + k] = c
     elif d == "shop":
         out[L.shop_start] = _cmd("leave_room")
         gold = (state.get("player") or {}).get("gold") or 0
@@ -325,7 +328,7 @@ class STS2GameEnv(gymnasium.Env):
         self._act, self._act_floor, self._floor_offset = 1, 0, 0
         self._phase = RunManager.PHASE_MAP_CHOICE
         self._in_combat = False
-        self._dead_shop: set[str] = set()
+        self._dead: set[str] = set()
         self._prev_enemy_hp = 0
         self._set_state(state)
         p = state.get("player") or {}
@@ -339,22 +342,24 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_phase_was_rest = self._phase == RunManager.PHASE_REST_SITE
         self._prev_floor = self.total_floor
         if self.prefetch_reset:
-            self._prefetch()
+            self._prefetch(opts.get("next_run_seed"))
         return self._encode(), self._build_info()
 
     def _start_cmd(self, seed: str) -> dict:
         return {"cmd": "start_run", "character": self.character_id,
                 "seed": seed, "ascension": self.ascension_level}
 
-    def _prefetch(self) -> None:
+    def _prefetch(self, seed: str | None = None) -> None:
         """Start the next run's engine in the background while this run plays.
 
         Every run needs a fresh process and start_run costs ~0.7 s, which in a
-        lockstep VecEnv stalls all envs. The next seed is peeked from a copy of
-        np_random, so runs are unchanged; a reset with a new seed just misses
-        the prefetch and starts synchronously.
+        lockstep VecEnv stalls all envs. Without ``seed`` the next seed is peeked
+        from a copy of np_random, so runs are unchanged. A caller that picks its
+        own seeds passes the next one as ``options={"run_seed": s,
+        "next_run_seed": s2}``; otherwise every reset misses the prefetch, waits
+        for the spare engine, kills it and starts another synchronously.
         """
-        seed = str(int(copy.deepcopy(self.np_random).integers(0, INT_MAX_EXCLUSIVE)))
+        seed = seed or str(int(copy.deepcopy(self.np_random).integers(0, INT_MAX_EXCLUSIVE)))
         client, box = GameClient(self._cli_dir, timeout=self._timeout), {}
 
         def run() -> None:
@@ -400,6 +405,10 @@ class STS2GameEnv(gymnasium.Env):
             self._note_fallback(f"action {int(action)} not mapped for {self._state.get('decision')}")
             cmd = fallback_command(self._state)
         try:
+            if self._state.get("decision") == "event_choice" and self._dead and not self._legal():
+                # Every option proved a no-op (e.g. Crystal Sphere's divination needs a
+                # screen the headless engine lacks): end the run instead of looping.
+                raise GameEngineError(f"every option of event {self._state.get('event_name')!r} is a no-op")
             if "toggle" in cmd:
                 self._selected.add(cmd["toggle"])
             else:
@@ -478,7 +487,7 @@ class STS2GameEnv(gymnasium.Env):
     def _legal(self) -> dict[int, dict]:
         if self._state is None or self._episode_ended:
             return {}
-        return legal_actions(self._state, self._selected, self._dead_shop)
+        return legal_actions(self._state, self._selected, self._dead)
 
     def _note_fallback(self, reason: str) -> None:
         self._fallback = reason
@@ -500,7 +509,15 @@ class STS2GameEnv(gymnasium.Env):
             and resp.get("decision") == "shop"
             and (resp.get("player") or {}).get("gold") == (before.get("player") or {}).get("gold")
         ):
-            self._dead_shop.add(_cmd_key(cmd))  # purchase was a no-op (e.g. potion slots full)
+            self._dead.add(_cmd_key(cmd))  # purchase was a no-op (e.g. potion slots full)
+        elif (
+            cmd.get("action") == "choose_option"
+            and before.get("decision") == resp.get("decision") == "event_choice"
+            and all(resp.get(k) == before.get(k) for k in ("event_name", "options", "player"))
+        ):
+            # The engine accepted the option but nothing changed (seen: Punch Off "Nab",
+            # Crystal Sphere "Uncover Future"); a greedy policy would repeat it until max_steps.
+            self._dead.add(_cmd_key(cmd))
         self._set_state(self._auto_resolve(resp))
 
     def _auto_resolve(self, resp: dict) -> dict:
@@ -532,8 +549,10 @@ class STS2GameEnv(gymnasium.Env):
             self._phase = PHASE_OF_DECISION.get(d, self._phase)
         self._in_combat = self._phase == RunManager.PHASE_COMBAT and d in ("combat_play", "card_select")
         self._selected: set[int] = set()
-        if d != "shop":
-            self._dead_shop = set()
+        if d not in ("shop", "event_choice") or (
+            d == "event_choice" and s.get("options") != (self._state or {}).get("options")
+        ):  # a new event page reuses option indices
+            self._dead = set()
         if d in _CAPACITY:
             key, size = _CAPACITY[d]
             if len(s.get(key) or []) > size:

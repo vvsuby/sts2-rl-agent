@@ -70,3 +70,13 @@ dotnet-install.ps1
 # Local backups of pre-v0.107.1 decompile snapshots
 decompiled_2026-03-15_backup/
 extracted_pck_2026-03-15_backup/
+
+# LaTeX build files (paper/)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.out
+paper/*.synctex.gz
+paper/main.pdf
