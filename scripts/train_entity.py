@@ -413,6 +413,14 @@ def ppo(a) -> None:
     anchor = load(a.init, dev).eval() if a.init and a.anchor_coef > 0 else None
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.0)
     run = Run(a, model, opt, "ppo")
+    if a.reset_value:  # e.g. a critic fit to the WaterfallGiant ~2e6 rewards (fixed in cae953b): start it over
+        for m in model.value:
+            if hasattr(m, "reset_parameters"):
+                m.reset_parameters()
+        torch.nn.init.zeros_(model.value[-1].weight)
+        torch.nn.init.zeros_(model.value[-1].bias)
+        for p in model.value.parameters():
+            opt.state.pop(p, None)  # Adam's moments saw the huge errors too
     col = Collector(a.envs, _env_kwargs(a), run.seed)
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
     try:
@@ -428,6 +436,7 @@ def ppo(a) -> None:
             data = _gae(trajs, last, a.gamma, a.lam)
             stats = _ppo_update(model, opt, data, a, dev, anchor)
             stats["collect_s"], stats["update_s"] = collect_s, time.time() - t - collect_s
+            stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
             if a.kl_target > 0:  # keep the per-update policy change near a target (idea from SpireZero, own code)
                 ema = run.state.get("kl_ema")
                 run.state["kl_ema"] = ema = stats["approx_kl"] if ema is None else 0.9 * ema + 0.1 * stats["approx_kl"]
@@ -584,6 +593,7 @@ def main() -> None:
             p.add_argument("--clip", type=float, default=0.2)
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
+            p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")
             p.add_argument("--kl-target", type=float, default=0.0,
                            help="adapt lr so the per-update approx KL (moving average) stays near this; 0 = fixed lr")
             p.add_argument("--kl-gain", type=float, default=0.5)
