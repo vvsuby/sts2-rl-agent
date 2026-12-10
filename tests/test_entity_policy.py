@@ -48,3 +48,16 @@ def test_model_scores_only_real_candidates():
         logits, value = EntityPolicy(**SIZES[size])(b)
         assert torch.isfinite(logits[b["cand_mask"]]).all() and (logits[~b["cand_mask"]] < -1e8).all()
         assert value.shape == (len(xs),)
+
+
+def test_about_to_blow_enemy_reads_as_no_hp():
+    # A beaten WaterfallGiant sits at 999,999,999 HP for a turn: as raw input it was a 1e7 feature,
+    # and the damage shaping paid ~2e6 when it exploded.
+    s = json.loads(json.dumps(next(v for v in STATES.values() if v.get("enemies"))))
+    s["enemies"][0].update(hp=999_999_999, max_hp=999_999_999)
+    x = encode_entities(s, legal_actions(s))
+    assert abs(x["tok_num"]).max() < 100
+    from sts2_env.game.env import STS2GameEnv
+    env = object.__new__(STS2GameEnv)
+    env._state, env._in_combat = s, True
+    assert env._enemy_hp() == sum(e.get("hp") or 0 for e in s["enemies"][1:])

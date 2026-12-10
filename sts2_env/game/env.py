@@ -36,7 +36,7 @@ from sts2_env.core.constants import (
 from sts2_env.core.enums import PotionUsageType
 from sts2_env.core.rng import INT_MAX_EXCLUSIVE
 from sts2_env.game.client import GameClient, GameEngineError
-from sts2_env.game.entities import encode_entities
+from sts2_env.game.entities import encode_entities, enemy_hp
 from sts2_env.game.observation import UNMAPPED, encode_state, potion_id, relic_name
 from sts2_env.gym_env import run_env as R
 from sts2_env.potions.base import get_potion_model
@@ -604,7 +604,7 @@ class STS2GameEnv(gymnasium.Env):
     def _enemy_hp(self) -> int:
         s = self._state
         if s.get("decision") == "combat_play":
-            return sum(e.get("hp") or 0 for e in s.get("enemies") or [])
+            return sum(enemy_hp(e)[0] for e in s.get("enemies") or [])
         if self._in_combat or (s.get("decision") == "game_over" and not s.get("victory")):
             return self._prev_enemy_hp  # this JSON carries no enemy list
         return 0

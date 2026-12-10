@@ -418,13 +418,16 @@ def ppo(a) -> None:
     try:
         while not run.done():
             model.eval()
+            t = time.time()
             trajs = col.collect(model, a.rollout)
+            collect_s = time.time() - t
             with torch.no_grad():
                 idx = list(col.obs)
                 _, v = model(collate([col.obs[i] for i in idx], dev))
                 last = dict(zip(idx, v.tolist()))
             data = _gae(trajs, last, a.gamma, a.lam)
             stats = _ppo_update(model, opt, data, a, dev, anchor)
+            stats["collect_s"], stats["update_s"] = collect_s, time.time() - t - collect_s
             if a.kl_target > 0:  # keep the per-update policy change near a target (idea from SpireZero, own code)
                 ema = run.state.get("kl_ema")
                 run.state["kl_ema"] = ema = stats["approx_kl"] if ema is None else 0.9 * ema + 0.1 * stats["approx_kl"]

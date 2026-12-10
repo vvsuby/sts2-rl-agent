@@ -43,6 +43,18 @@ def hid(key: str) -> int:
     return 1 + zlib.crc32(key.encode("utf-8")) % (VOCAB - 1)
 
 
+# The game parks a beaten WaterfallGiant at this HP for the turn before it explodes
+# (WaterfallGiant.cs, sts2_env/monsters/act4.py ABOUT_TO_BLOW_HP): it has no HP left to take.
+SENTINEL_HP = 999_999_999
+
+
+def enemy_hp(e: dict) -> tuple[int, int]:
+    """(hp, max_hp) with the about-to-blow sentinel read as 0."""
+    if (e.get("hp") or 0) >= SENTINEL_HP:
+        return 0, 0
+    return e.get("hp") or 0, e.get("max_hp") or 0
+
+
 def _n(x, scale: float) -> float:
     return float(x or 0) / scale
 
@@ -124,8 +136,9 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         slot = j + 1
         intents = e.get("intents") or []
         total = _total(intents)
+        hp, max_hp = enemy_hp(e)
         enemy[e.get("index", j)] = tk.add("enemy", f"monster:{e.get('name')}", [
-            _n(e.get("hp"), 100), _n(e.get("max_hp"), 100), _n(e.get("hp"), max(e.get("max_hp") or 1, 1)),
+            _n(hp, 100), _n(max_hp, 100), _n(hp, max(max_hp, 1)),
             _n(e.get("block"), 50), float(bool(e.get("intends_attack"))), _n(total, 50), _n(len(intents), 3),
             _n(j, 5), float((e.get("hp") or 0) > 0), 0.0], slot)
         for it in intents:
