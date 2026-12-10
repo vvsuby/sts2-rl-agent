@@ -340,6 +340,7 @@ class Run:
         os.makedirs(a.out, exist_ok=True)
         self.a, self.model, self.opt, self.kind = a, model, opt, kind
         self.steps, self.upd, self.episodes = 0, 0, 0
+        self.state: dict = {}  # controller state that must survive --resume
         last = os.path.join(a.out, "last.pt")
         if a.resume and os.path.exists(last):
             ck = torch.load(last, map_location=next(model.parameters()).device, weights_only=False)
@@ -348,6 +349,7 @@ class Run:
                 opt.load_state_dict(ck["opt"])
             m = ck.get("meta", {})
             self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)
+            self.state = m.get("state", {})
             print(f"resumed {last}: {self.steps:,} steps, update {self.upd}"
                   f"{'' if 'opt' in ck else ' (no optimizer state saved: Adam restarts)'}", flush=True)
         elif a.resume:
@@ -385,7 +387,7 @@ class Run:
                 self.tb.add_scalar(k, v, self.steps)
         print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()), flush=True)
         meta = dict(steps=self.steps, update=self.upd, episodes=row["episodes"], kind=self.kind,
-                    init=getattr(self.a, "init", None), teacher=getattr(self.a, "teacher", None))
+                    init=getattr(self.a, "init", None), teacher=getattr(self.a, "teacher", None), state=self.state)
         save(self.model, os.path.join(self.a.out, "last.pt"), opt=self.opt, **meta)
         if self.upd % self.a.save_every == 0:
             save(self.model, os.path.join(self.a.out, f"{self.kind}_{self.steps}.pt"), **meta)
@@ -423,11 +425,24 @@ def ppo(a) -> None:
                 last = dict(zip(idx, v.tolist()))
             data = _gae(trajs, last, a.gamma, a.lam)
             stats = _ppo_update(model, opt, data, a, dev, anchor)
+            if a.kl_target > 0:  # keep the per-update policy change near a target (idea from SpireZero, own code)
+                ema = run.state.get("kl_ema")
+                run.state["kl_ema"] = ema = stats["approx_kl"] if ema is None else 0.9 * ema + 0.1 * stats["approx_kl"]
+                for g in opt.param_groups:
+                    g["lr"] = adapt_lr(g["lr"], ema, a.kl_target, a.kl_gain, a.lr_min, a.lr_max)
+            stats["lr"] = opt.param_groups[0]["lr"]
             if not run.end_update(len(data), col, **stats):
                 break
     finally:
         col.close()
         run.close()
+
+
+def adapt_lr(lr: float, kl: float, target: float, gain: float = 0.5, lo: float = 1e-6, hi: float = 1e-3,
+             max_step: float = 1.5) -> float:
+    """Scale lr by (target / kl)^gain, at most max_step-fold per update, within [lo, hi]."""
+    f = min(max((target / max(kl, 1e-12)) ** gain, 1 / max_step), max_step)
+    return min(max(lr * f, lo), hi)
 
 
 def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
@@ -446,7 +461,8 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
             logp_all = torch.log_softmax(logits, -1)
             k = torch.tensor([t["k"] for t in mb], device=dev)
             logp = logp_all.gather(1, k[:, None]).squeeze(1)
-            ratio = torch.exp(logp - torch.tensor([t["logp"] for t in mb], device=dev))
+            log_ratio = logp - torch.tensor([t["logp"] for t in mb], device=dev)
+            ratio = torch.exp(log_ratio)
             A = adv[ids].to(dev)
             pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
             vf = F.mse_loss(value, torch.tensor([t["ret"] for t in mb], device=dev))
@@ -466,6 +482,9 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
             out["pg"] += pg.item()
             out["vf"] += vf.item()
             out["ent"] += ent.item()
+            with torch.no_grad():  # how far this update moved the policy (k3 estimator) and how often clipping bit
+                out["approx_kl"] += ((ratio - 1) - log_ratio).mean().item()
+                out["clipfrac"] += ((ratio - 1).abs() > a.clip).float().mean().item()
             n += 1
     return {k: v / n for k, v in out.items()}
 
@@ -562,6 +581,11 @@ def main() -> None:
             p.add_argument("--clip", type=float, default=0.2)
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
+            p.add_argument("--kl-target", type=float, default=0.0,
+                           help="adapt lr so the per-update approx KL (moving average) stays near this; 0 = fixed lr")
+            p.add_argument("--kl-gain", type=float, default=0.5)
+            p.add_argument("--lr-min", type=float, default=1e-6)
+            p.add_argument("--lr-max", type=float, default=1e-3)
         else:
             p.add_argument("--teacher", required=True)
             p.add_argument("--lr", type=float, default=3e-4)
