@@ -62,3 +62,25 @@ def test_about_to_blow_enemy_reads_as_no_hp():
     env = object.__new__(STS2GameEnv)
     env._state, env._in_combat = s, True
     assert env._enemy_hp() == sum(e.get("hp") or 0 for e in s["enemies"][1:])
+
+
+def test_enemy_damage_shaping_ignores_revives_escapes_and_fight_entry():
+    from sts2_env.game.env import STS2GameEnv
+    env = object.__new__(STS2GameEnv)
+    env._prev_enemy_hp, env._prev_enemies, env._prev_in_combat = 0, [], False
+
+    def step(decision, enemies=None, in_combat=True):
+        env._state, env._in_combat = {"decision": decision, "enemies": enemies}, in_combat
+        return env._enemy_hp_drop()
+
+    seg = lambda hp: {"name": "Decimillipede", "hp": hp, "max_hp": 50}
+    hop = lambda hp, esc: {"name": "Thieving Hopper", "hp": hp, "max_hp": 84,
+                           "intents": [{"type": "Escape"}] if esc else [{"type": "Attack"}]}
+    assert step("combat_play", [seg(50), seg(50)]) == 0          # entering a fight pays nothing
+    assert step("combat_play", [seg(50)]) == 50                  # a segment dies
+    assert step("combat_play", [seg(50), seg(25)]) == -25        # it reattaches: paid back
+    assert step("combat_play", [seg(50), seg(25), hop(84, False)]) == -84  # a summon
+    assert step("combat_play", [seg(50), seg(25), hop(40, True)]) == 44
+    assert step("card_reward", None, in_combat=False) == 75      # the rest die; the hopper ran off with 40
+    assert step("combat_play", [seg(30)]) == 0                   # next fight
+    assert step("game_over", None, in_combat=False) == 0         # a lost run pays nothing

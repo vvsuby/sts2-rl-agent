@@ -336,6 +336,7 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_act_index = self._act - 1
         self._prev_hp_ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
         self._prev_enemy_hp = self._enemy_hp()
+        self._prev_enemies, self._prev_in_combat = state.get("enemies") or [], self._in_combat
         self._prev_alive = len(state.get("enemies") or [])
         self._prev_player_hp = p.get("hp") or 0
         self._prev_curses = self._curses()
@@ -609,6 +610,33 @@ class STS2GameEnv(gymnasium.Env):
             return self._prev_enemy_hp  # this JSON carries no enemy list
         return 0
 
+    def _enemy_hp_drop(self) -> int:
+        """Enemy HP lost since the last step, signed within a fight: a revive, reattach or
+        summon gives back what killing it earned, so re-killing one enemy pays nothing net.
+        An enemy that leaves while showing an Escape intent (Thieving Hopper, fleeing
+        gremlins) took its HP with it: that is not damage. Entering a fight pays nothing."""
+        s, cur = self._state, self._enemy_hp()
+        d = s.get("decision")
+        if d == "combat_play":
+            now = s.get("enemies") or []
+        elif not self._in_combat and d != "game_over":
+            now = []  # the fight is over
+        else:
+            now = None  # mid-fight screen without an enemy list, or a lost run: nothing left or gone
+        drop = 0
+        if self._prev_in_combat:
+            drop = self._prev_enemy_hp - cur
+            if now is not None:
+                left = Counter(e.get("name") for e in self._prev_enemies) - Counter(e.get("name") for e in now)
+                for e in self._prev_enemies:
+                    if left[e.get("name")] > 0 and any(i.get("type") == "Escape" for i in e.get("intents") or []):
+                        left[e.get("name")] -= 1
+                        drop -= enemy_hp(e)[0]
+        if now is not None:
+            self._prev_enemies = now
+        self._prev_enemy_hp, self._prev_in_combat = cur, self._in_combat
+        return drop
+
     def _curses(self) -> int:
         return sum(1 for c in (self._state.get("player") or {}).get("deck") or [] if c.get("type") == "Curse")
 
@@ -628,10 +656,7 @@ class STS2GameEnv(gymnasium.Env):
             bonus += R.SHAPING_HP_DELTA_WEIGHT * (ratio - self._prev_hp_ratio)
             self._prev_hp_ratio = ratio
         if R.SHAPING_ENEMY_DAMAGE_WEIGHT != 0.0:
-            cur = self._enemy_hp()
-            if self._prev_enemy_hp > cur:
-                bonus += R.SHAPING_ENEMY_DAMAGE_WEIGHT * (self._prev_enemy_hp - cur)
-            self._prev_enemy_hp = cur
+            bonus += R.SHAPING_ENEMY_DAMAGE_WEIGHT * self._enemy_hp_drop()
         self._prev_total_floor, self._prev_act_index = floor, act_index
         return bonus
 
