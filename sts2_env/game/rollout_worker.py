@@ -20,15 +20,22 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
         env.reset(options={"run_seed": cur, "next_run_seed": upcoming[0]})
 
     def observe(reward):
-        # Decisions with no candidate (nothing mapped) are stepped with the env's default.
-        e = env.entities()
-        while len(e["cand_action"]) == 0:
+        """(obs with candidates, reward, done, episode info). A run that ends, also during the
+        no-candidate steps (stepped with the env's default), is followed by a fresh one, so the
+        returned obs always has a candidate."""
+        while True:
+            e = env.entities()
+            if len(e["cand_action"]):
+                return e, reward, False, None
             _, r, term, trunc, info = env.step(int(np.flatnonzero(env.action_masks())[0]))
             reward += r
             if term or trunc:
-                return e, reward, True, info
-            e = env.entities()
-        return e, reward, False, None
+                return end(reward, info)
+
+    def end(reward, info):
+        fresh()
+        e, _, _, _ = observe(0.0)
+        return e, reward, True, {k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")}
 
     fresh()
     conn.send(observe(0.0))
@@ -38,9 +45,4 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
             env.close()
             return
         _, r, term, trunc, info = env.step(int(a))
-        if term or trunc:
-            fresh()
-            e, _, _, _ = observe(0.0)
-            conn.send((e, r, True, {k: info[k] for k in ("floor", "player_won", "engine_error", "act")}))
-        else:
-            conn.send(observe(r))
+        conn.send(end(r, info) if term or trunc else observe(r))
