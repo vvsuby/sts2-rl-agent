@@ -86,17 +86,6 @@ def test_enemy_damage_shaping_ignores_revives_escapes_and_fight_entry():
     assert step("game_over", None, in_combat=False) == 0         # a lost run pays nothing
 
 
-def test_broken_events_offer_only_leaving():
-    s = {"decision": "event_choice", "event_name": "Amalgamator", "options": [
-        {"index": 0, "title": "Combine Strikes", "text_key": "AMALGAMATOR.pages.INITIAL.options.COMBINE_STRIKES"},
-        {"index": 1, "title": "Combine Defends", "text_key": "AMALGAMATOR.pages.INITIAL.options.COMBINE_DEFENDS"}]}
-    assert [c.get("action") for c in legal_actions(s).values()] == ["leave_room"]
-    s["options"][0]["text_key"] = s["options"][1]["text_key"] = "NEOW.pages.INITIAL.options.X"
-    assert [c.get("action") for c in legal_actions(s).values()] == ["choose_option", "choose_option"]
-    x = encode_entities(s, legal_actions(s))
-    assert len(x["cand_action"]) == 2
-
-
 def test_fallen_enemies_are_seen_but_not_targeted():
     s = json.loads(json.dumps(next(v for v in STATES.values() if v.get("enemies"))))
     before = encode_entities(s, legal_actions(s))

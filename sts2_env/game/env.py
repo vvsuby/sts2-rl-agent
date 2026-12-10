@@ -76,18 +76,6 @@ _CAPACITY = {
 }
 
 
-# Events whose every option breaks the headless engine (measured 12-10): Amalgamator's
-# combine options throw inside the game after removing the two cards (NullReferenceException),
-# Crystal Sphere's divination needs Godot members the stubs lack (Vector2I.One). They are
-# skipped (leave_room) instead, which the real game does not offer.
-BROKEN_EVENTS = {"AMALGAMATOR", "CRYSTAL_SPHERE"}
-
-
-def event_key(state: dict) -> str | None:
-    """The event's id, from its options' text keys (e.g. "AMALGAMATOR.pages.INITIAL...")."""
-    return next(((o.get("text_key") or "").split(".")[0] or None for o in state.get("options") or []), None)
-
-
 def _cmd(action: str, **args: Any) -> dict:
     cmd: dict[str, Any] = {"cmd": "action", "action": action}
     if args:
@@ -203,9 +191,6 @@ def legal_actions(
         if d == "rest_site" and _pointless_rest(state, opts):
             opts = [o for o in opts if o.get("option_id") != "HEAL"]
         start, size = (L.event_start, L.event_size) if d == "event_choice" else (L.rest_start, L.rest_size)
-        if d == "event_choice" and event_key(state) in BROKEN_EVENTS:
-            opts = []
-            out[start] = _cmd("leave_room")
         for k, o in enumerate(opts[:size]):
             c = _cmd("choose_option", option_index=o["index"])
             if _cmd_key(c) not in skip:
@@ -422,9 +407,9 @@ class STS2GameEnv(gymnasium.Env):
             cmd = fallback_command(self._state)
         try:
             if self._state.get("decision") == "event_choice" and self._dead and not self._legal():
-                # Every option proved a no-op (e.g. Punch Off "Nab"): leave instead of looping.
-                self._note_fallback(f"every option of event {self._state.get('event_name')!r} is a no-op")
-                cmd = _cmd("leave_room")
+                # Every option proved a no-op (e.g. Crystal Sphere's divination needs a
+                # screen the headless engine lacks): end the run instead of looping.
+                raise GameEngineError(f"every option of event {self._state.get('event_name')!r} is a no-op")
             if "toggle" in cmd:
                 self._selected.add(cmd["toggle"])
             else:
@@ -518,10 +503,6 @@ class STS2GameEnv(gymnasium.Env):
                 raise GameEngineError(f"combat_turn_timeout: {resp.get('message')}")
             self._note_fallback(f"engine rejected {cmd.get('action')}: {resp.get('message')}")
             resp = self._client.request(fallback_command(before))
-            if resp.get("type") == "error" and (before.get("context") or {}).get("room_type") == "Event":
-                # An event the engine cannot finish: leave it and keep the run (its effects so far stay).
-                self._stats["event_left_after_error"] += 1
-                resp = self._client.request(_cmd("leave_room"))
             if resp.get("type") == "error":
                 raise GameEngineError(f"fallback rejected too: {resp.get('message')}")
         elif (
