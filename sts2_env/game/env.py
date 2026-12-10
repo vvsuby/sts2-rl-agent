@@ -382,7 +382,7 @@ class STS2GameEnv(gymnasium.Env):
             self._prefetch(opts.get("next_run_seed"), opts.get("next_load_save"))
         return self._encode(), self._build_info()
 
-    REUSE_MAX_RUNS = 200  # ponytail: a fresh process now and then bounds any slow leak in the engine
+    REUSE_MAX_RUNS = 50  # the engine grows ~1 MB per run (12-11, 40 engines: +8 GB over 200 runs each)
 
     def _reuse(self, cmd: dict) -> dict | None:
         """Start the next run in the engine process the last one used (None: start a fresh process)."""

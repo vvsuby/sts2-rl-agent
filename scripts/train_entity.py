@@ -535,11 +535,15 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
     ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
     out = Counter()
     n = 0
+    stop = False
     for _ in range(a.epochs):
+        if stop:
+            break
         order = np.random.permutation(len(data))
         for s in range(0, len(order), a.minibatch):
             mb_ids = order[s:s + a.minibatch]
             opt.zero_grad()
+            mb_kl = 0.0
             for ids in chunks(mb_ids, data):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
                 b = collate([data[j]["obs"] for j in ids], dev)
@@ -566,12 +570,20 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
                 out["vf"] += w * vf.item()
                 out["ent"] += w * ent.item()
                 with torch.no_grad():  # how far this update moved the policy (k3 estimator) and how often clipping bit
-                    out["approx_kl"] += w * ((ratio - 1) - log_ratio).mean().item()
+                    kl_piece = ((ratio - 1) - log_ratio).mean().item()
+                    mb_kl += w * kl_piece
+                    out["approx_kl"] += w * kl_piece
                     out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean().item()
+            if getattr(a, "kl_stop", 0) and mb_kl > a.kl_stop:  # the policy already moved this far: no more steps
+                stop = True
+                n += 1  # its stats are in out: count it for the averages, not in steps_taken
+                break
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
             opt.step()
             n += 1
-    return {k: v / n for k, v in out.items()}
+    res = {k: v / n for k, v in out.items()}
+    res["steps_taken"] = n - int(stop)
+    return res
 
 
 def distill(a) -> None:
@@ -675,6 +687,8 @@ def main() -> None:
             p.add_argument("--lr-min", type=float, default=1e-6)
             p.add_argument("--lr-max", type=float, default=1e-3)
             p.add_argument("--amp", action="store_true", help="bf16 autocast for the PPO update")
+            p.add_argument("--kl-stop", type=float, default=0.0,
+                           help="end the update when a minibatch's approx KL to the acting policy exceeds this")
             p.add_argument("--freeze-cand-values", action="store_true",
                            help="keep the per-candidate engine values unused (A/B control)")
             p.add_argument("--overlap", action="store_true",
