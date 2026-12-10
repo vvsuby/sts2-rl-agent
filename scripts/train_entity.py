@@ -242,9 +242,11 @@ def resources() -> dict:
             engines += "dotnet" in p.name().lower()
         except psutil.Error:
             pass
-    out = {"ram_gb": rss / 2**30, "free_gb": psutil.virtual_memory().available / 2**30, "engines": engines}
+    out = {"ram_gb": rss / 2**30, "free_gb": psutil.virtual_memory().available / 2**30, "engines": engines,
+           "main_gb": getattr(me.memory_info(), "private", me.memory_info().rss) / 2**30}  # the learner alone
     if torch.cuda.is_available():
         out["gpu_gb"] = torch.cuda.max_memory_allocated() / 2**30
+        out["gpu_res_gb"] = torch.cuda.memory_reserved() / 2**30
     return out
 
 
@@ -467,7 +469,10 @@ def ppo(a) -> None:
 
     def update(data):
         with amp:  # --amp: bf16 learner, ~2x faster; logits differ from fp32 by < 0.05, gradient cosine 0.9997
-            return _ppo_update(model, opt, data, a, dev, anchor)
+            out = _ppo_update(model, opt, data, a, dev, anchor)
+        if dev == "cuda":  # pieces of many shapes fragment the allocator's cache (2 -> 12 GB reserved for 3 GB
+            torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
+        return out
 
     try:
         pending = rollout() if a.overlap else None
