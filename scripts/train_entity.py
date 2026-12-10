@@ -294,9 +294,12 @@ class Collector:
                     logits, value = fast([self.obs[i] for i in ready])
                 else:
                     logits, value = policy(collate([self.obs[i] for i in ready], dev))
-                dist = torch.distributions.Categorical(logits=logits)
-                k = logits.argmax(-1) if greedy else dist.sample()
-                logp = dist.log_prob(k)
+                # On the CPU after one copy: the distribution's argument checks each waited for the GPU,
+                # which --overlap keeps busy with the update (30% of the collector's time in a profile).
+                logits = logits.float().cpu()
+                k = logits.argmax(-1) if greedy else                     torch.distributions.Categorical(logits=logits, validate_args=False).sample()
+                logp = torch.log_softmax(logits, -1).gather(1, k[:, None]).squeeze(1)
+                value = value.float().cpu()
                 for j, i in enumerate(ready):
                     o = self.obs[i]
                     kk = int(k[j])
@@ -520,7 +523,10 @@ def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:
 def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
     model.train()
     adv = torch.tensor([t["adv"] for t in data])
-    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+    adv = ((adv - adv.mean()) / (adv.std() + 1e-8)).to(dev)
+    k_all = torch.tensor([t["k"] for t in data], device=dev)  # built once, indexed per piece
+    logp_old = torch.tensor([t["logp"] for t in data], device=dev)
+    ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
     out = Counter()
     n = 0
     for _ in range(a.epochs):
@@ -530,17 +536,16 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
             opt.zero_grad()
             for ids in chunks(mb_ids, data):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
-                mb = [data[j] for j in ids]
-                b = collate([t["obs"] for t in mb], dev)
+                b = collate([data[j]["obs"] for j in ids], dev)
+                sel = torch.as_tensor(ids, device=dev)
                 logits, value = model(b)
                 logp_all = torch.log_softmax(logits, -1)
-                k = torch.tensor([t["k"] for t in mb], device=dev)
-                logp = logp_all.gather(1, k[:, None]).squeeze(1)
-                log_ratio = logp - torch.tensor([t["logp"] for t in mb], device=dev)
+                logp = logp_all.gather(1, k_all[sel][:, None]).squeeze(1)
+                log_ratio = logp - logp_old[sel]
                 ratio = torch.exp(log_ratio)
-                A = adv[ids].to(dev)
+                A = adv[sel]
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
-                vf = F.mse_loss(value, torch.tensor([t["ret"] for t in mb], device=dev))
+                vf = F.mse_loss(value, ret_all[sel])
                 p = logp_all.exp()
                 ent = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1).mean()
                 loss = pg + a.vf_coef * vf - a.ent_coef * ent
