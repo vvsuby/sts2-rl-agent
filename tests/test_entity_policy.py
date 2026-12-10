@@ -54,9 +54,10 @@ def test_about_to_blow_enemy_reads_as_no_hp():
     # A beaten WaterfallGiant sits at 999,999,999 HP for a turn: as raw input it was a 1e7 feature,
     # and the damage shaping paid ~2e6 when it exploded.
     s = json.loads(json.dumps(next(v for v in STATES.values() if v.get("enemies"))))
-    s["enemies"][0].update(hp=999_999_999, max_hp=999_999_999)
-    x = encode_entities(s, legal_actions(s))
-    assert abs(x["tok_num"]).max() < 100
+    for hp in (999_999_999, 999_999_965):  # hits lower hp; max_hp stays on the sentinel
+        s["enemies"][0].update(hp=hp, max_hp=999_999_999)
+        x = encode_entities(s, legal_actions(s))
+        assert abs(x["tok_num"]).max() < 100
     from sts2_env.game.env import STS2GameEnv
     env = object.__new__(STS2GameEnv)
     env._state, env._in_combat = s, True

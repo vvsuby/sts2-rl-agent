@@ -49,8 +49,9 @@ SENTINEL_HP = 999_999_999
 
 
 def enemy_hp(e: dict) -> tuple[int, int]:
-    """(hp, max_hp) with the about-to-blow sentinel read as 0."""
-    if (e.get("hp") or 0) >= SENTINEL_HP:
+    """(hp, max_hp) with the about-to-blow sentinel read as 0. Hits lower hp below the
+    sentinel (999,999,965 ...); max_hp stays on it."""
+    if max(e.get("hp") or 0, e.get("max_hp") or 0) >= SENTINEL_HP:
         return 0, 0
     return e.get("hp") or 0, e.get("max_hp") or 0
 
