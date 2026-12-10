@@ -562,8 +562,14 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
                 vf = F.mse_loss(value, ret_all[sel])
                 p = logp_all.exp()
-                ent = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1).mean()
-                loss = pg + a.vf_coef * vf - a.ent_coef * ent
+                ent_s = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1)
+                ent = ent_s.mean()
+                # combat = an end-turn or play-card candidate; out of combat (rewards, map, shop, events) a choice
+                # pays off floors later, so it may get its own entropy bonus (--ent-coef-ooc)
+                combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
+                ooc = getattr(a, "ent_coef_ooc", None)
+                coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
+                loss = pg + a.vf_coef * vf - (coef * ent_s).mean()
                 if anchor is not None:
                     with torch.no_grad():
                         ref = torch.log_softmax(anchor(b)[0], -1)
@@ -574,6 +580,10 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
                 out["pg"] += w * pg.item()
                 out["vf"] += w * vf.item()
                 out["ent"] += w * ent.item()
+                with torch.no_grad():
+                    nc = int(combat.sum()); no = len(ids) - nc
+                    out["ent_combat"] += w * (ent_s[combat].mean().item() if nc else 0.0)
+                    out["ent_ooc"] += w * (ent_s[~combat].mean().item() if no else 0.0)
                 with torch.no_grad():  # how far this update moved the policy (k3 estimator) and how often clipping bit
                     kl_piece = ((ratio - 1) - log_ratio).mean().item()
                     mb_kl += w * kl_piece
@@ -684,6 +694,8 @@ def main() -> None:
             p.add_argument("--lam", type=float, default=0.95)
             p.add_argument("--clip", type=float, default=0.2)
             p.add_argument("--ent-coef", type=float, default=0.01)
+            p.add_argument("--ent-coef-ooc", type=float, default=None,
+                           help="entropy bonus for out-of-combat decisions (default: --ent-coef)")
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")
             p.add_argument("--kl-target", type=float, default=0.0,
