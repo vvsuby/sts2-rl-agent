@@ -95,3 +95,15 @@ def test_broken_events_offer_only_leaving():
     assert [c.get("action") for c in legal_actions(s).values()] == ["choose_option", "choose_option"]
     x = encode_entities(s, legal_actions(s))
     assert len(x["cand_action"]) == 2
+
+
+def test_fallen_enemies_are_seen_but_not_targeted():
+    s = json.loads(json.dumps(next(v for v in STATES.values() if v.get("enemies"))))
+    before = encode_entities(s, legal_actions(s))
+    s["fallen"] = [{"name": "Decimillipede", "max_hp": 50, "move_id": "REATTACH_MOVE", "powers": [{"name": "Reattach", "amount": 25}]}]
+    after = encode_entities(s, legal_actions(s))
+    assert len(after["tok_type"]) == len(before["tok_type"]) + 3
+    assert (after["cand_tgt"] == before["cand_tgt"]).all() and (after["cand_action"] == before["cand_action"]).all()
+    from sts2_env.game.entities import _OFF
+    enemies = [r for t, r in zip(after["tok_type"], after["tok_num"]) if t == T["enemy"]]
+    assert sum(r[_OFF["enemy"] + 9] == 1.0 for r in enemies) == 1

@@ -118,7 +118,7 @@ index 68d74ca..21c2752 100644
              {
                  var args = new Dictionary<string, JsonElement>();
 diff --git a/src/Sts2Headless/RunSimulator.cs b/src/Sts2Headless/RunSimulator.cs
-index 1b2c41e..f1dc6a7 100644
+index 1b2c41e..35deeed 100644
 --- a/src/Sts2Headless/RunSimulator.cs
 +++ b/src/Sts2Headless/RunSimulator.cs
 @@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Entities.RestSite;
@@ -468,7 +468,7 @@ index 1b2c41e..f1dc6a7 100644
                  catch { }
  
                  // Enemy powers
-@@ -2175,6 +2246,8 @@ public class RunSimulator
+@@ -2175,9 +2246,22 @@ public class RunSimulator
                      ["intents"] = intents.Count > 0 ? intents : null,
                      ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
                      ["powers"] = ePowers?.Count > 0 ? ePowers : null,
@@ -477,7 +477,29 @@ index 1b2c41e..f1dc6a7 100644
                  };
              }).ToList() ?? new();
  
-@@ -2252,6 +2325,22 @@ public class RunSimulator
++        // Dead enemies still on the field (some come back: reattach, respawn, illusions)
++        var fallen = combatState?.Enemies?
++            .Where(e => e != null && !e.IsAlive)
++            .Select(e => new Dictionary<string, object?>
++            {
++                ["name"] = _loc.Monster(e.Monster?.Id.Entry ?? "UNKNOWN"),
++                ["max_hp"] = e.MaxHp,
++                ["move_id"] = e.Monster?.NextMove?.StateId,
++                ["powers"] = e.Powers?.Select(pw => new Dictionary<string, object?> { ["name"] = _loc.Power(pw.Id.Entry), ["amount"] = pw.Amount }).ToList(),
++            }).ToList() ?? new();
++
+         // Player powers/buffs
+         var playerPowers = player.Creature?.Powers?.Select(pw => new Dictionary<string, object?>
+         {
+@@ -2196,6 +2280,7 @@ public class RunSimulator
+             ["max_energy"] = pcs?.MaxEnergy ?? 0,
+             ["hand"] = hand,
+             ["enemies"] = enemies,
++            ["fallen"] = fallen.Count > 0 ? fallen : null,
+             ["player"] = PlayerSummary(player),
+             ["player_powers"] = playerPowers?.Count > 0 ? playerPowers : null,
+             ["draw_pile_count"] = pcs?.DrawPile?.Cards?.Count ?? 0,
+@@ -2252,6 +2337,22 @@ public class RunSimulator
          return result;
      }
  
@@ -500,7 +522,7 @@ index 1b2c41e..f1dc6a7 100644
      private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
      {
          Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
-@@ -2267,11 +2356,13 @@ public class RunSimulator
+@@ -2267,11 +2368,13 @@ public class RunSimulator
                  // build 23372702: GenerateWithoutOffering() now returns Task (void);
                  // generated rewards live on rewardsSet.Rewards afterwards.
                  rewardsSet.GenerateWithoutOffering().GetAwaiter().GetResult();
@@ -515,7 +537,7 @@ index 1b2c41e..f1dc6a7 100644
                  foreach (var reward in rewards)
                  {
                      if (reward is GoldReward || reward is MegaCrit.Sts2.Core.Rewards.RelicReward
-@@ -2281,21 +2372,37 @@ public class RunSimulator
+@@ -2281,21 +2384,37 @@ public class RunSimulator
                          catch (Exception ex) { Log($"Auto-collect reward: {ex.Message}"); }
                      }
                      else if (reward is CardReward cr)
@@ -563,7 +585,7 @@ index 1b2c41e..f1dc6a7 100644
          }
  
          // No more pending rewards — proceed
-@@ -2320,7 +2427,6 @@ public class RunSimulator
+@@ -2320,7 +2439,6 @@ public class RunSimulator
                  RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
                  _syncCtx.Pump();
                  WaitForActionExecutor();
@@ -571,7 +593,7 @@ index 1b2c41e..f1dc6a7 100644
              }
              catch (Exception ex) { Log($"EnterNextAct: {ex.Message}"); }
              return DetectDecisionPoint();
-@@ -2620,6 +2726,7 @@ public class RunSimulator
+@@ -2620,6 +2738,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -579,7 +601,7 @@ index 1b2c41e..f1dc6a7 100644
                      ["name"] = _loc.Card(entry),
                      ["type"] = card?.Type.ToString() ?? "?",
                      ["rarity"] = card?.Rarity.ToString() ?? "?",
-@@ -2637,6 +2744,7 @@ public class RunSimulator
+@@ -2637,6 +2756,7 @@ public class RunSimulator
          var relics = inv.RelicEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -587,7 +609,7 @@ index 1b2c41e..f1dc6a7 100644
              ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("relics", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2646,6 +2754,7 @@ public class RunSimulator
+@@ -2646,6 +2766,7 @@ public class RunSimulator
          var potions = inv.PotionEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -595,7 +617,7 @@ index 1b2c41e..f1dc6a7 100644
              ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("potions", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2921,6 +3030,7 @@ public class RunSimulator
+@@ -2921,6 +3042,7 @@ public class RunSimulator
                  try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
                  return new Dictionary<string, object?>
                  {
@@ -603,7 +625,7 @@ index 1b2c41e..f1dc6a7 100644
                      ["name"] = _loc.Relic(r.Id.Entry),
                      ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
                      ["vars"] = vars.Count > 0 ? vars : null,
-@@ -2934,6 +3044,7 @@ public class RunSimulator
+@@ -2934,6 +3056,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -611,7 +633,7 @@ index 1b2c41e..f1dc6a7 100644
                      ["name"] = _loc.Potion(p.Id.Entry),
                      ["description"] = _loc.Bilingual("potions", p.Id.Entry + ".description"),
                      ["vars"] = pvars.Count > 0 ? pvars : null,
-@@ -3060,6 +3171,10 @@ public class RunSimulator
+@@ -3060,6 +3183,10 @@ public class RunSimulator
          // moves (e.g. BygoneEffigy.WakeMove) NRE in headless and break the enemy turn.
          PatchTalkCmd();
  
@@ -622,7 +644,7 @@ index 1b2c41e..f1dc6a7 100644
          // Initialize localization system (needed for events, cards, etc.)
          InitLocManager();
  
-@@ -3109,19 +3224,58 @@ public class RunSimulator
+@@ -3109,19 +3236,58 @@ public class RunSimulator
          }
      }
  
@@ -687,7 +709,7 @@ index 1b2c41e..f1dc6a7 100644
      private static void PatchCmdWait()
      {
          try
-@@ -3867,3 +4021,42 @@ public class RunSimulator
+@@ -3867,3 +4033,42 @@ public class RunSimulator
  
      #endregion
  }

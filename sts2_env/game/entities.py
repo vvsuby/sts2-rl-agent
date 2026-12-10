@@ -156,6 +156,17 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 _n(mv.get("step"), 3), float(bool(mv.get("random"))), float(bool(mv.get("cond"))), _n(_total(its), 50),
                 _n(max((it["damage"] for it in hit), default=0), 30), _n(max((it.get("hits") or 1 for it in hit), default=0), 5),
                 float(bool(hit)), _n(len(its), 3)], slot)
+    # Dead enemies the engine keeps on the field come back (Decimillipede REATTACH_MOVE, Test
+    # Subject RESPAWN_MOVE, illusions REVIVE_MOVE; plain deaths leave the list). Last feature = 1,
+    # not targetable, so they get no candidate.
+    for j, e in enumerate(state.get("fallen") or [], start=len(state.get("enemies") or [])):
+        slot = j + 1
+        tk.add("enemy", f"monster:{e.get('name')}", [0.0, _n(e.get("max_hp"), 100), 0.0, 0.0, 0.0, 0.0, 0.0,
+                                                      _n(j, 5), 0.0, 1.0], slot)
+        for pw in e.get("powers") or []:
+            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot)
+        if e.get("move_id"):
+            tk.add("move", f"move:{e.get('name')}:{e.get('move_id')}", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], slot)
     for pw in state.get("player_powers") or []:
         tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)])
     for r in p.get("relics") or []:
