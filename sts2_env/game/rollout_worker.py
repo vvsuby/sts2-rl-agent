@@ -3,19 +3,44 @@ torch commits ~1.6 GB of virtual memory, and 16 workers alone hit the system com
 from __future__ import annotations
 
 import logging
+import os
 
 import numpy as np
+
+BOSS_SAVES_KEPT = 3000  # newest saves kept in the folder (~70 KB each)
 
 
 def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
     logging.disable(logging.WARNING)
     from sts2_env.game.env import STS2GameEnv
+    env_kwargs = dict(env_kwargs)
+    restart = env_kwargs.pop("boss_restart", 0.0)  # share of runs that start at a saved act boss's map choice
     env = STS2GameEnv(**env_kwargs)
     rng = np.random.default_rng(seed)
     draw = lambda: str(int(rng.integers(seed_min, 1 << 30)))  # never an evaluation seed
     upcoming = [draw()]
 
+    def boss_save():
+        folder = env.boss_save_dir
+        if not folder or not os.path.isdir(folder) or rng.random() >= restart:
+            return None
+        saves = sorted((f for f in os.listdir(folder) if f.endswith(".save")),
+                       key=lambda f: os.path.getmtime(os.path.join(folder, f)))
+        if seed % 1000 == 0:  # one worker trims the folder
+            for f in saves[:-BOSS_SAVES_KEPT]:
+                try:
+                    os.remove(os.path.join(folder, f))
+                except OSError:
+                    pass
+            saves = saves[-BOSS_SAVES_KEPT:]
+        return os.path.join(folder, saves[int(rng.integers(len(saves)))]) if saves else None
+
     def fresh():
+        save = boss_save()
+        if save:  # the next fresh run's seed and its prefetched engine wait for a later reset
+            env.reset(options={"load_save": save, "next_run_seed": upcoming[0]})
+            if env.start_floor:
+                return
         cur, upcoming[0] = upcoming[0], draw()
         env.reset(options={"run_seed": cur, "next_run_seed": upcoming[0]})
 
@@ -32,10 +57,14 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
             if term or trunc:
                 return end(reward, info)
 
+    start_floor = [0]
+
     def end(reward, info):
+        start_floor[0] = env.start_floor  # of the run that just ended
         fresh()
         e, _, _, _ = observe(0.0)
-        return e, reward, True, {k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")}
+        return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")},
+                                 "start_floor": start_floor[0]}
 
     fresh()
     conn.send(observe(0.0))

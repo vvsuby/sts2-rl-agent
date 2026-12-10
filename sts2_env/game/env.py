@@ -17,6 +17,8 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
+import re
 import threading
 from collections import Counter
 from typing import Any
@@ -276,6 +278,7 @@ class STS2GameEnv(gymnasium.Env):
         cli_dir: str | None = None,
         response_timeout: float = 30.0,
         prefetch_reset: bool = True,
+        boss_save_dir: str | None = None,
     ):
         super().__init__()
         if boss_practice_mode:
@@ -306,6 +309,8 @@ class STS2GameEnv(gymnasium.Env):
         self._client = GameClient(cli_dir, timeout=response_timeout)
         self._cli_dir, self._timeout = cli_dir, response_timeout
         self.prefetch_reset = prefetch_reset
+        # Where to keep the game's own save at each act boss's map choice (boss restarts, train_entity --boss-restart)
+        self.boss_save_dir = boss_save_dir
         self._spare = None
         self._state: dict | None = None
         self._episode_ended = False
@@ -321,7 +326,9 @@ class STS2GameEnv(gymnasium.Env):
         if opts.get("acts"):
             start["acts"] = list(opts["acts"])
         self._stats: Counter = Counter()
-        state = self._take_spare(self._run_seed)
+        load = opts.get("load_save")
+        state = self._load_save(load) if load else self._take_spare(self._run_seed)
+        loaded = bool(load) and state is not None
         error = None
         for _ in range(0 if state is not None else 2):  # one retry with a fresh process
             try:
@@ -339,6 +346,14 @@ class STS2GameEnv(gymnasium.Env):
         self._engine_error: str | None = None
         self._fallback: str | None = None
         self._act, self._act_floor, self._floor_offset = 1, 0, 0
+        self._saved_acts: set[int] = set()
+        self.start_floor = 0
+        if loaded:  # a boss restart: the floors of the acts before this one count too
+            ctx = state.get("context") or {}
+            self._act = ctx.get("act") or 1
+            self.start_floor = int(re.search(r"_f(\d+)\.save$", load).group(1))
+            self._floor_offset = self.start_floor - (ctx.get("floor") or 0)
+            self._saved_acts.add(self._act)
         self._phase = RunManager.PHASE_MAP_CHOICE
         self._in_combat = False
         self._dead: set[str] = set()
@@ -355,9 +370,34 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_curses = self._curses()
         self._prev_phase_was_rest = self._phase == RunManager.PHASE_REST_SITE
         self._prev_floor = self.total_floor
-        if self.prefetch_reset:
+        if self.prefetch_reset and self._spare is None:  # a boss restart leaves the next run's spare waiting
             self._prefetch(opts.get("next_run_seed"))
         return self._encode(), self._build_info()
+
+    def _load_save(self, path: str) -> dict | None:
+        """A fresh engine on the game's save at *path* (state at an act boss's map choice)."""
+        try:
+            self._client.start()
+            return self._auto_resolve(self._client.request({"cmd": "load_save", "path": os.path.abspath(path)}))
+        except GameEngineError as exc:
+            logger.warning("STS2GameEnv: could not load %s, starting a fresh run: %s", path, exc)
+            self._client.close()
+            return None
+
+    def _save_at_boss(self, s: dict) -> None:
+        """At an act boss's map choice, keep the game's own save: <dir>/<seed>_a<act>_f<total floor>.save."""
+        if (not self.boss_save_dir or s.get("decision") != "map_select" or self._act in self._saved_acts
+                or not any(c.get("type") == "Boss" for c in s.get("choices") or [])):
+            return
+        self._saved_acts.add(self._act)
+        os.makedirs(self.boss_save_dir, exist_ok=True)
+        path = os.path.join(self.boss_save_dir, f"{self._run_seed}_a{self._act}_f{self.total_floor}.save")
+        tmp = f"{path}.{os.getpid()}.tmp"
+        r = self._client.request({"cmd": "write_continue_save", "path": os.path.abspath(tmp)})
+        if r.get("success"):
+            os.replace(tmp, path)  # whole file or none for the workers that read the folder
+        else:
+            self._stats["boss_save_failed"] += 1
 
     def _start_cmd(self, seed: str) -> dict:
         return {"cmd": "start_run", "character": self.character_id,
@@ -573,6 +613,7 @@ class STS2GameEnv(gymnasium.Env):
             if len(s.get(key) or []) > size:
                 self._stats[f"over_capacity:{d}"] += 1
         self._state = s
+        self._save_at_boss(s)
 
     def _encode(self) -> dict[str, np.ndarray]:
         game_map = None

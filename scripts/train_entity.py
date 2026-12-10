@@ -328,8 +328,11 @@ def _gae(trajs, last_values, gamma, lam):
 
 
 def _env_kwargs(a) -> dict:
-    return dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts,
-                reward_shaping=a.shaping, prefetch_reset=True)
+    kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts,
+              reward_shaping=a.shaping, prefetch_reset=True)
+    if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
+        kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"))
+    return kw
 
 
 class Run:
@@ -373,12 +376,15 @@ class Run:
         """Log, checkpoint; False when the run should stop because RAM is short."""
         self.steps += n
         self.upd += 1
-        eps = col.episodes[-200:]
+        eps = [e for e in col.episodes if not e.get("start_floor")][-200:]  # whole runs only
+        rs = [e for e in col.episodes if e.get("start_floor")][-200:]  # boss restarts
         row = {"update": self.upd, "steps": self.steps,
                "sps": (self.steps - self.steps0) / (time.time() - self.t0),
                "episodes": self.episodes + len(col.episodes),
                "win": float(np.mean([e["player_won"] for e in eps])) if eps else None,
                "floor": float(np.mean([e["floor"] for e in eps])) if eps else None,
+               **({"restart_pass": float(np.mean([e["floor"] > e["start_floor"] + 1 for e in rs])),
+                   "restarts": len(rs)} if rs else {}),
                **stats, **resources()}
         self.log.write(json.dumps(row) + "\n")
         self.log.flush()
@@ -599,6 +605,8 @@ def main() -> None:
             p.add_argument("--kl-gain", type=float, default=0.5)
             p.add_argument("--lr-min", type=float, default=1e-6)
             p.add_argument("--lr-max", type=float, default=1e-3)
+            p.add_argument("--boss-restart", type=float, default=0.0,
+                           help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
         else:
             p.add_argument("--teacher", required=True)
             p.add_argument("--lr", type=float, default=3e-4)
