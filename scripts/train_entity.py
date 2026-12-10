@@ -463,6 +463,24 @@ def adapt_lr(lr: float, kl: float, target: float, gain: float = 0.5, lo: float =
     return min(max(lr * f, lo), hi)
 
 
+ATTN_BUDGET = 512 * 96 * 96  # samples x tokens^2 per forward pass; a typical 512 minibatch fits in one
+
+
+def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:
+    """Split a minibatch so each piece holds at most *budget* samples x tokens^2. A Crystal Sphere
+    sample has ~300 tokens: padded into a whole 512 minibatch it took ~12 GB of GPU memory, and past
+    the card's 16 GB the Windows driver spills into system RAM (the main process grew to 18 GB)."""
+    ids = sorted(ids, key=lambda j: len(data[j]["obs"]["tok_type"]))  # similar lengths pad less
+    out, cur = [], []
+    for j in ids:
+        t = len(data[j]["obs"]["tok_type"])
+        if cur and (len(cur) + 1) * t * t > budget:
+            out.append(cur)
+            cur = []
+        cur.append(j)
+    return out + [cur] if cur else out
+
+
 def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
     model.train()
     adv = torch.tensor([t["adv"] for t in data])
@@ -472,37 +490,39 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
     for _ in range(a.epochs):
         order = np.random.permutation(len(data))
         for s in range(0, len(order), a.minibatch):
-            ids = order[s:s + a.minibatch]
-            mb = [data[j] for j in ids]
-            b = collate([t["obs"] for t in mb], dev)
-            logits, value = model(b)
-            logp_all = torch.log_softmax(logits, -1)
-            k = torch.tensor([t["k"] for t in mb], device=dev)
-            logp = logp_all.gather(1, k[:, None]).squeeze(1)
-            log_ratio = logp - torch.tensor([t["logp"] for t in mb], device=dev)
-            ratio = torch.exp(log_ratio)
-            A = adv[ids].to(dev)
-            pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
-            vf = F.mse_loss(value, torch.tensor([t["ret"] for t in mb], device=dev))
-            p = logp_all.exp()
-            ent = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1).mean()
-            loss = pg + a.vf_coef * vf - a.ent_coef * ent
-            if anchor is not None:
-                with torch.no_grad():
-                    ref = torch.log_softmax(anchor(b)[0], -1)
-                kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1).mean()
-                loss = loss + a.anchor_coef * kl
-                out["kl_anchor"] += kl.item()
+            mb_ids = order[s:s + a.minibatch]
             opt.zero_grad()
-            loss.backward()
+            for ids in chunks(mb_ids, data):  # gradient accumulation: same step as one whole minibatch
+                w = len(ids) / len(mb_ids)
+                mb = [data[j] for j in ids]
+                b = collate([t["obs"] for t in mb], dev)
+                logits, value = model(b)
+                logp_all = torch.log_softmax(logits, -1)
+                k = torch.tensor([t["k"] for t in mb], device=dev)
+                logp = logp_all.gather(1, k[:, None]).squeeze(1)
+                log_ratio = logp - torch.tensor([t["logp"] for t in mb], device=dev)
+                ratio = torch.exp(log_ratio)
+                A = adv[ids].to(dev)
+                pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
+                vf = F.mse_loss(value, torch.tensor([t["ret"] for t in mb], device=dev))
+                p = logp_all.exp()
+                ent = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1).mean()
+                loss = pg + a.vf_coef * vf - a.ent_coef * ent
+                if anchor is not None:
+                    with torch.no_grad():
+                        ref = torch.log_softmax(anchor(b)[0], -1)
+                    kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1).mean()
+                    loss = loss + a.anchor_coef * kl
+                    out["kl_anchor"] += w * kl.item()
+                (w * loss).backward()
+                out["pg"] += w * pg.item()
+                out["vf"] += w * vf.item()
+                out["ent"] += w * ent.item()
+                with torch.no_grad():  # how far this update moved the policy (k3 estimator) and how often clipping bit
+                    out["approx_kl"] += w * ((ratio - 1) - log_ratio).mean().item()
+                    out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean().item()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
             opt.step()
-            out["pg"] += pg.item()
-            out["vf"] += vf.item()
-            out["ent"] += ent.item()
-            with torch.no_grad():  # how far this update moved the policy (k3 estimator) and how often clipping bit
-                out["approx_kl"] += ((ratio - 1) - log_ratio).mean().item()
-                out["clipfrac"] += ((ratio - 1).abs() > a.clip).float().mean().item()
             n += 1
     return {k: v / n for k, v in out.items()}
 

@@ -24,8 +24,12 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
         folder = env.boss_save_dir
         if not folder or not os.path.isdir(folder) or rng.random() >= restart:
             return None
-        saves = sorted((f for f in os.listdir(folder) if f.endswith(".save")),
-                       key=lambda f: os.path.getmtime(os.path.join(folder, f)))
+        def age(f):  # another worker may trim the file away meanwhile; a missing save then fails to load (a fresh run)
+            try:
+                return os.path.getmtime(os.path.join(folder, f))
+            except OSError:
+                return 0.0
+        saves = sorted((f for f in os.listdir(folder) if f.endswith(".save")), key=age)
         if seed % 1000 == 0:  # one worker trims the folder
             for f in saves[:-BOSS_SAVES_KEPT]:
                 try:
