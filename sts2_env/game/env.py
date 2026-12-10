@@ -54,7 +54,14 @@ PHASE_OF_DECISION = {
     "rest_site": RunManager.PHASE_REST_SITE,
     "event_choice": RunManager.PHASE_EVENT,
 }
-AGENT_DECISIONS = set(PHASE_OF_DECISION) | {"card_select", "game_over"}
+AGENT_DECISIONS = set(PHASE_OF_DECISION) | {"card_select", "crystal_sphere", "game_over"}
+# Crystal Sphere: one action per (hidden cell, tool), numbered past the flat layout (the token
+# policy scores candidates, not slots; the flat policies take fallback_command's first one).
+CRYSTAL_TOOLS = ("big", "small")
+
+
+def crystal_action(x: int, y: int, tool: str) -> int:
+    return R.TOTAL_ACTIONS + (y * 11 + x) * len(CRYSTAL_TOOLS) + CRYSTAL_TOOLS.index(tool)
 _COMBAT_ROOMS = {"Monster", "Elite", "Boss"}
 # Unmasked when a decision has no mapped action; step() then sends fallback_command().
 _DEFAULT_SLOT = {
@@ -195,6 +202,12 @@ def legal_actions(
             c = _cmd("choose_option", option_index=o["index"])
             if _cmd_key(c) not in skip:
                 out[start + k] = c
+    elif d == "crystal_sphere":
+        for y, row in enumerate(state.get("grid") or []):
+            for x, cell in enumerate(row):
+                if cell == "#":
+                    for tool in CRYSTAL_TOOLS:
+                        out[crystal_action(x, y, tool)] = _cmd("crystal_sphere_click", x=x, y=y, tool=tool)
     elif d == "shop":
         out[L.shop_start] = _cmd("leave_room")
         gold = (state.get("player") or {}).get("gold") or 0
@@ -469,7 +482,8 @@ class STS2GameEnv(gymnasium.Env):
             mask[0] = 1
             return mask
         for k in self._legal():
-            mask[k] = 1
+            if k < len(mask):
+                mask[k] = 1
         if not mask.any():
             mask[_DEFAULT_SLOT.get(self._state.get("decision"), 0)] = 1
         return mask

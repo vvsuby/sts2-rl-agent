@@ -96,3 +96,21 @@ def test_fallen_enemies_are_seen_but_not_targeted():
     from sts2_env.game.entities import _OFF
     enemies = [r for t, r in zip(after["tok_type"], after["tok_num"]) if t == T["enemy"]]
     assert sum(r[_OFF["enemy"] + 9] == 1.0 for r in enemies) == 1
+
+
+def test_crystal_sphere_offers_every_hidden_cell_with_both_tools():
+    s = json.loads(json.dumps(next(iter(STATES.values()))))
+    grid = ["#" * 11 for _ in range(11)]
+    grid[5] = "#####G.####"   # an uncovered piece of gold at (5,5), (6,5) uncovered and empty
+    s.update(decision="crystal_sphere", grid=grid, divinations_left=3)
+    legal = legal_actions(s)
+    assert len(legal) == (121 - 2) * 2
+    e = encode_entities(s, legal)
+    assert (e["cand_src"] >= 0).all()
+    from sts2_env.game.entities import _OFF
+    row = lambda x, y, tool: e["tok_num"][e["cand_src"][[legal[a]["args"] == {"x": x, "y": y, "tool": tool}
+                                                         for a in e["cand_action"]].index(True)]]
+    near, far = row(4, 5, "big"), row(0, 0, "small")
+    o = _OFF["option"]
+    assert near[o:o + 4].tolist() == pytest.approx([0.0, 8 / 9, 1 / 9, 0.0])   # covers the uncovered gold at (5,5)
+    assert far[o:o + 4].tolist() == pytest.approx([1.0, 1 / 9, 0.0, 0.0])

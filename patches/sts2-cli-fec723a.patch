@@ -1,3 +1,15 @@
+diff --git a/setup.sh b/setup.sh
+index 23c7d02..901c6cb 100755
+--- a/setup.sh
++++ b/setup.sh
+@@ -70,6 +70,7 @@ DLLS=(
+     "MonoMod.Backports.dll"
+     "MonoMod.ILHelpers.dll"
+     "0Harmony.dll"
++    "GodotSharp.dll"
+     "System.IO.Hashing.dll"
+ )
+ 
 diff --git a/src/GodotStubs/Core.cs b/src/GodotStubs/Core.cs
 index b80bedc..346bfad 100644
 --- a/src/GodotStubs/Core.cs
@@ -88,11 +100,380 @@ index 7017644..c00aeac 100644
      public Tween CreateTween() => new Tween();
      public Rect2 GetViewportRect() => new Rect2(Vector2.Zero, new Vector2(1920, 1080));
  }
+diff --git a/src/Sts2Headless/GodotShim.cs b/src/Sts2Headless/GodotShim.cs
+new file mode 100644
+index 0000000..ed53605
+--- /dev/null
++++ b/src/Sts2Headless/GodotShim.cs
+@@ -0,0 +1,134 @@
++using System.Diagnostics;
++using System.Reflection;
++using Godot;
++using HarmonyLib;
++
++namespace Sts2Headless;
++
++/// <summary>
++/// The engine runs on the game's own GodotSharp.dll, without the Godot runtime behind it.
++/// Its native function table is empty there, so a native call would crash with no message.
++///   1. Every native entry points at <see cref="Trap"/>: it prints the managed stack and exits 97,
++///      which names the call to replace.
++///   2. The few Godot statics game logic uses (log, command line, clock, files, main loop) are
++///      replaced with headless equivalents.
++/// Patches go on GodotSharp's public API only; sts2.dll is untouched here.
++/// </summary>
++public static class GodotShim
++{
++    static readonly Harmony H = new("sts2headless.godot");
++    static readonly Stopwatch Clock = Stopwatch.StartNew();
++
++    public static void Install()
++    {
++        TrapNativeCalls();
++        Replace(typeof(GD), nameof(GD.Print), nameof(Skip));
++        Replace(typeof(GD), nameof(GD.PrintRich), nameof(Skip));
++        Replace(typeof(GD), nameof(GD.PushWarning), nameof(Skip));
++        Replace(typeof(GD), nameof(GD.PrintErr), nameof(ToStderr));
++        Replace(typeof(GD), nameof(GD.PushError), nameof(ToStderr));
++        Replace(typeof(OS), nameof(OS.GetCmdlineArgs), nameof(NoStrings));
++        Replace(typeof(OS), nameof(OS.GetCmdlineUserArgs), nameof(NoStrings));
++        Replace(typeof(OS), nameof(OS.HasFeature), nameof(False));
++        Replace(typeof(OS), nameof(OS.IsDebugBuild), nameof(False));
++        Replace(typeof(OS), nameof(OS.GetName), nameof(OsName));
++        Replace(typeof(OS), nameof(OS.GetLocale), nameof(Locale));
++        Replace(typeof(OS), nameof(OS.GetEnvironment), nameof(GetEnv));
++        Replace(typeof(OS), nameof(OS.GetExecutablePath), nameof(EmptyString));
++        Replace(typeof(Engine), nameof(Engine.IsEditorHint), nameof(False));
++        Replace(typeof(Engine), nameof(Engine.HasSingleton), nameof(False));
++        Replace(typeof(Engine), nameof(Engine.GetMainLoop), nameof(FakeMainLoop));
++        Replace(typeof(Time), nameof(Time.GetTicksMsec), nameof(TicksMsec));
++        Replace(typeof(Time), nameof(Time.GetTicksUsec), nameof(TicksUsec));
++        Replace(typeof(ResourceLoader), nameof(ResourceLoader.Exists), nameof(False));
++        foreach (var m in typeof(ResourceLoader).GetMethods(BindingFlags.Static | BindingFlags.Public).Where(m => m.Name == nameof(ResourceLoader.Load)))
++            H.Patch(m.IsGenericMethodDefinition ? m.MakeGenericMethod(typeof(Resource)) : m, prefix: Own(nameof(Null)));
++        Replace(typeof(ProjectSettings), nameof(ProjectSettings.GlobalizePath), nameof(SamePath));
++        Replace(typeof(DirAccess), nameof(DirAccess.DirExistsAbsolute), nameof(DirExists));
++        Replace(typeof(DirAccess), nameof(DirAccess.MakeDirAbsolute), nameof(MakeDir));
++        Replace(typeof(DirAccess), nameof(DirAccess.MakeDirRecursiveAbsolute), nameof(MakeDir));
++        Replace(typeof(Godot.FileAccess), nameof(Godot.FileAccess.FileExists), nameof(FileExists));
++        // StringName / NodePath: UI classes build hundreds in static constructors; an empty handle is enough headless
++        H.Patch(AccessTools.Constructor(typeof(StringName), new[] { typeof(string) }), prefix: Own(nameof(Skip)));
++        H.Patch(AccessTools.Constructor(typeof(NodePath), new[] { typeof(string) }), prefix: Own(nameof(Skip)));
++        // Logic waits for an animation frame when the last frame was short: report a very long frame
++        H.Patch(AccessTools.PropertyGetter(typeof(SceneTree), nameof(SceneTree.Root)), prefix: Own(nameof(FakeRoot)));
++        H.Patch(AccessTools.Method(typeof(Node), nameof(Node.GetProcessDeltaTime)), prefix: Own(nameof(LongFrame)));
++        H.Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.SetVisible)), prefix: Own(nameof(Skip)));
++        H.Patch(AccessTools.Method(typeof(Callable), nameof(Callable.CallDeferred)), prefix: Own(nameof(CallNow)));
++
++        // Game statics whose static constructors need Godot: the command line (a Godot dictionary) and crash reporting
++        var cmdline = typeof(MegaCrit.Sts2.Core.Helpers.CommandLineHelper);
++        H.Patch(AccessTools.Method(cmdline, "HasArg"), prefix: Own(nameof(False)));
++        H.Patch(AccessTools.Method(cmdline, "TryGetValue"), prefix: Own(nameof(NoValue)));
++        H.Patch(AccessTools.Method(cmdline, "GetValue"), prefix: Own(nameof(Null)));
++        foreach (var m in typeof(MegaCrit.Sts2.Core.Debug.SentryService).GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly)
++                     .Where(m => m.ReturnType == typeof(void)))
++            H.Patch(m, prefix: Own(nameof(Skip)));
++    }
++
++    /// <summary>Points every native function of GodotSharp at Trap. Most callers are AggressiveInlining, out of Harmony's reach.</summary>
++    static unsafe void TrapNativeCalls()
++    {
++        var nf = typeof(GodotObject).Assembly.GetType("Godot.NativeInterop.NativeFuncs")!;
++        var callbacks = nf.GetNestedType("UnmanagedCallbacks", BindingFlags.NonPublic)!;
++        int size = (int)typeof(System.Runtime.CompilerServices.Unsafe).GetMethod("SizeOf")!.MakeGenericMethod(callbacks).Invoke(null, null)!;
++        var table = (nint*)System.Runtime.InteropServices.Marshal.AllocHGlobal(size);
++        delegate* unmanaged<void> trap = &Trap;
++        for (int i = 0; i < size / sizeof(nint); i++) table[i] = (nint)trap;
++        nf.GetMethod("Initialize")!.Invoke(null, new object[] { (nint)table, size });
++    }
++
++    [System.Runtime.InteropServices.UnmanagedCallersOnly]
++    static void Trap()
++    {
++        Console.Error.WriteLine("[FATAL] Godot native call without the Godot runtime:");
++        Console.Error.WriteLine(new StackTrace(1, true));
++        Console.Error.Flush();
++        System.Environment.Exit(97);
++    }
++
++    static HarmonyMethod Own(string name) => new(typeof(GodotShim).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static));
++
++    static void Replace(Type type, string name, string replacement)
++    {
++        foreach (var m in type.GetMethods(BindingFlags.Static | BindingFlags.Public).Where(m => m.Name == name))
++            H.Patch(m, prefix: Own(replacement));
++    }
++
++    static readonly SceneTree MainLoop = (SceneTree)HeadlessUi.Empty(typeof(SceneTree));
++    static readonly Window RootWindow = (Window)HeadlessUi.Empty(typeof(Window));
++
++    static bool Skip() => false;
++    static bool ToStderr(object[] __args)
++    {
++        Console.Error.WriteLine("[ERROR] " + string.Join(" ", __args.SelectMany(a => a is object[] arr ? arr : new[] { a })));
++        return false;
++    }
++    static bool NoStrings(ref string[] __result) { __result = Array.Empty<string>(); return false; }
++    static bool False(ref bool __result) { __result = false; return false; }
++    static bool NoValue(ref string? value, ref bool __result) { value = null; __result = false; return false; }
++    static bool Null(ref object? __result) { __result = null; return false; }
++    static bool EmptyString(ref string __result) { __result = ""; return false; }
++    static bool OsName(ref string __result) { __result = "Windows"; return false; }
++    static bool Locale(ref string __result) { __result = "en"; return false; }
++    static bool GetEnv(string variable, ref string __result) { __result = System.Environment.GetEnvironmentVariable(variable) ?? ""; return false; }
++    static bool FakeMainLoop(ref MainLoop __result) { __result = MainLoop; return false; }
++    static bool FakeRoot(ref Window __result) { __result = RootWindow; return false; }
++    static bool LongFrame(ref double __result) { __result = 1e9; return false; }
++    static bool TicksMsec(ref ulong __result) { __result = (ulong)Clock.ElapsedMilliseconds; return false; }
++    static bool TicksUsec(ref ulong __result) { __result = (ulong)(Clock.ElapsedTicks * 1_000_000 / Stopwatch.Frequency); return false; }
++    static bool SamePath(string path, ref string __result) { __result = path; return false; }
++    static bool DirExists(string path, ref bool __result) { __result = Directory.Exists(path); return false; }
++    static bool MakeDir(string path, ref Error __result) { Directory.CreateDirectory(path); __result = Error.Ok; return false; }
++    static bool FileExists(string path, ref bool __result) { __result = File.Exists(path); return false; }
++
++    /// <summary>"Call on the next frame": run it on the current synchronization context, else now.</summary>
++    static bool CallNow(ref Callable __instance, Variant[] args)
++    {
++        var d = __instance.Delegate ?? throw new NotSupportedException("CallDeferred on a non-managed callable");
++        if (args.Length != 0) throw new NotSupportedException("CallDeferred with arguments");
++        if (SynchronizationContext.Current is { } ctx) ctx.Post(_ => d.DynamicInvoke(), null); else d.DynamicInvoke();
++        return false;
++    }
++}
+diff --git a/src/Sts2Headless/HeadlessUi.cs b/src/Sts2Headless/HeadlessUi.cs
+new file mode 100644
+index 0000000..4b46099
+--- /dev/null
++++ b/src/Sts2Headless/HeadlessUi.cs
+@@ -0,0 +1,213 @@
++using System.Reflection;
++using System.Runtime.CompilerServices;
++using HarmonyLib;
++
++namespace Sts2Headless;
++
++/// <summary>
++/// Game logic sometimes reaches into UI nodes without a null check (screen shake in Amalgamator,
++/// debug audio in Dense Vegetation and Jungle Maze Adventure, the event layout in Trial). Headless
++/// there are no nodes, so those options threw. Two measures:
++///   1. UI singletons the logic dereferences hold an empty object;
++///   2. every UI-namespace method that game logic calls does nothing and returns an empty value
++///      (Task: completed, collections: empty, otherwise null / 0 / false).
++/// Game rules stay untouched: only calls into UI code are skipped.
++/// </summary>
++public static class HeadlessUi
++{
++    static readonly string[] UiNamespaces =
++        { "MegaCrit.Sts2.Core.Nodes", "MegaCrit.sts2.Core.Nodes", "MegaCrit.Sts2.addons", "MegaCrit.Sts2.Core.Bindings", "MegaCrit.Sts2.Core.Audio" };
++    static readonly HashSet<MethodBase> Keep = new();        // singleton getters that return the empty objects
++    static readonly HashSet<MethodBase> ReturnEmpty = new(); // UI getters whose result is used without a null check
++    public static int Stubbed;
++
++    static bool IsUi(Type? t)
++    {
++        for (; t != null; t = t.DeclaringType)
++            if (t.Namespace is { } ns && UiNamespaces.Any(ns.StartsWith)) return true;
++        return false;
++    }
++
++    public static object Empty(Type t)
++    {
++        var o = RuntimeHelpers.GetUninitializedObject(t);
++        GC.SuppressFinalize(o);
++        return o;
++    }
++
++    public static void Install(Assembly game)
++    {
++        var h = new Harmony("sts2headless.ui");
++        Type T(string name) => game.GetType(name) ?? throw new TypeLoadException(name);
++
++        // NGame.Instance.ScreenShakeTrauma(...) (Amalgamator); NDebugAudioManager.Instance => NGame.Instance?.DebugAudio
++        var ngame = Empty(T("MegaCrit.Sts2.Core.Nodes.NGame"));
++        SetAutoProperty(ngame.GetType(), null, "Instance", ngame);
++        SetAutoProperty(ngame.GetType(), ngame, "DebugAudio", Empty(T("MegaCrit.Sts2.Core.Audio.Debug.NDebugAudioManager")));
++        Keep.Add(AccessTools.PropertyGetter(T("MegaCrit.Sts2.Core.Audio.Debug.NDebugAudioManager"), "Instance"));
++        // NAudioManager.Instance.PlayOneShot (Rocket.BeforeDeath), NMapScreen.Instance.SetTravelEnabled (Lord's Parasol)
++        FakeSingleton(h, T("MegaCrit.Sts2.Core.Nodes.Audio.NAudioManager"));
++        FakeSingleton(h, T("MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen"));
++        // NEventRoom.Instance.Layout.RemoveNodesOnPortrait() (Trial)
++        FakeSingleton(h, T("MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom"));
++        ReturnEmpty.Add(AccessTools.PropertyGetter(T("MegaCrit.Sts2.Core.Nodes.Rooms.NEventRoom"), "Layout"));
++        // Trial's portrait effect: a scene instantiated from resources, visual only
++        h.Patch(AccessTools.Method(T("MegaCrit.Sts2.Core.Models.Events.Trial"), "AddVfxAnchoredToPortrait"),
++            prefix: new HarmonyMethod(typeof(HeadlessUi).GetMethod(nameof(Skip), BindingFlags.NonPublic | BindingFlags.Static)));
++        // Crystal Sphere: the screen is where the player picks cells; keep the minigame for the
++        // crystal_sphere decision instead (RunSimulator.DoCrystalSphereClick)
++        h.Patch(AccessTools.Method(T("MegaCrit.Sts2.Core.Nodes.Events.Custom.CrystalSphere.NCrystalSphereScreen"), "ShowScreen"),
++            prefix: new HarmonyMethod(typeof(HeadlessUi).GetMethod(nameof(KeepCrystalSphere), BindingFlags.NonPublic | BindingFlags.Static)));
++        // ActiveScreenContext is a plain class created on demand; keep the real one, its Update is stubbed
++        var ctx = game.GetType("MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext.ActiveScreenContext");
++        if (ctx != null) Keep.Add(AccessTools.PropertyGetter(ctx, "Instance"));
++
++        var sw = System.Diagnostics.Stopwatch.StartNew();
++        var callees = CachedUiCallees(game);
++        long scanMs = sw.ElapsedMilliseconds;
++        foreach (var m in callees)
++        {
++            if (Keep.Contains(m) || Harmony.GetPatchInfo(m) != null) continue;  // ours, or already handled
++            var ret = ((MethodInfo)m).ReturnType;
++            MethodInfo prefix;
++            if (ReturnEmpty.Contains(m))
++                prefix = typeof(EmptyObject<>).MakeGenericType(ret).GetMethod("Prefix")!;
++            else if (ret != typeof(void) && EmptyValue.For(ret) != null)
++                prefix = typeof(EmptyValue<>).MakeGenericType(ret).GetMethod("Prefix")!;
++            else
++                prefix = typeof(HeadlessUi).GetMethod(nameof(Skip), BindingFlags.NonPublic | BindingFlags.Static)!;
++            try { h.Patch(m, prefix: new HarmonyMethod(prefix)); Stubbed++; }
++            catch (Exception ex) { Console.Error.WriteLine($"[WARN] UI stub {m.DeclaringType?.Name}.{m.Name}: {ex.Message}"); }
++        }
++        Console.Error.WriteLine($"[INFO] HeadlessUi: {Stubbed} UI calls stubbed (scan {scanMs} ms, patch {sw.ElapsedMilliseconds - scanMs} ms)");
++    }
++
++    static bool Skip() => false;
++
++    /// <summary>The Crystal Sphere minigame waiting for cell clicks, if any.</summary>
++    public static MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame? CrystalSphere;
++    static bool KeepCrystalSphere(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame grid) { CrystalSphere = grid; return false; }
++
++    /// <summary>Auto-properties get written through their backing field: the JIT inlines their getters.</summary>
++    static void SetAutoProperty(Type t, object? target, string name, object value)
++    {
++        var f = AccessTools.Field(t, $"<{name}>k__BackingField") ?? throw new MissingFieldException(t.Name, name);
++        f.SetValue(target, value);
++        Keep.Add(AccessTools.PropertyGetter(t, name));
++    }
++
++    /// <summary>T.Instance returns an empty T: the backing field when it is an auto-property, else a getter patch.</summary>
++    static void FakeSingleton(Harmony h, Type t)
++    {
++        var obj = Empty(t);
++        if (AccessTools.Field(t, "<Instance>k__BackingField") != null) { SetAutoProperty(t, null, "Instance", obj); return; }
++        var getter = AccessTools.PropertyGetter(t, "Instance") ?? throw new MissingMemberException(t.Name, "Instance");
++        h.Patch(getter, prefix: new HarmonyMethod(typeof(EmptyObject<>).MakeGenericType(getter.ReturnType).GetMethod("Prefix")!));
++        Keep.Add(getter);
++    }
++
++    /// <summary>UiCallees, kept in a file per game build (the scan takes ~0.7 s of every engine start):
++    /// one line per method, its metadata token and, for a generic method, its type arguments.</summary>
++    static IEnumerable<MethodBase> CachedUiCallees(Assembly game)
++    {
++        var mod = game.ManifestModule;
++        var path = Path.Combine(AppContext.BaseDirectory, $"ui_callees.{mod.ModuleVersionId}.txt");
++        try
++        {
++            if (File.Exists(path))
++                return File.ReadAllLines(path).Select(line =>
++                {
++                    var parts = line.Split('|');
++                    var m = (MethodInfo)mod.ResolveMethod(int.Parse(parts[0]))!;
++                    return parts.Length == 1 ? m : m.MakeGenericMethod(parts[1].Split(';').Select(n => Type.GetType(n, true)!).ToArray());
++                }).ToList();
++        }
++        catch (Exception ex) { Console.Error.WriteLine($"[WARN] UI callee cache unreadable, scanning: {ex.Message}"); }
++        var found = UiCallees(game);
++        if (found.All(m => m.Module == mod && m.DeclaringType is { IsGenericType: false }))
++        {
++            var tmp = path + "." + Environment.ProcessId;
++            try
++            {
++                File.WriteAllLines(tmp, found.Select(m => m.IsGenericMethod
++                    ? $"{m.MetadataToken}|{string.Join(';', m.GetGenericArguments().Select(t => t.AssemblyQualifiedName))}"
++                    : m.MetadataToken.ToString()));
++                File.Move(tmp, path, overwrite: true);  // engines start in parallel: whole file or none
++            }
++            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
++            {
++                try { File.Delete(tmp); } catch (IOException) { }  // another engine is writing or reading it: its copy will do
++            }
++        }
++        return found;
++    }
++
++    /// <summary>UI-namespace methods called from non-UI code in the game assembly (call / callvirt / ldftn in IL).</summary>
++    static HashSet<MethodBase> UiCallees(Assembly game)
++    {
++        var found = new HashSet<MethodBase>();
++        Type[] types;
++        try { types = game.GetTypes(); } catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray()!; }
++        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
++        foreach (var t in types)
++        {
++            if (IsUi(t)) continue;
++            IEnumerable<MethodBase> bodies;
++            try { bodies = t.GetMethods(all).Cast<MethodBase>().Concat(t.GetConstructors(all)).ToList(); } catch { continue; }
++            foreach (var m in bodies)
++            {
++                byte[]? il;
++                try { il = m.GetMethodBody()?.GetILAsByteArray(); } catch { continue; }
++                if (il == null) continue;
++                var typeArgs = m.DeclaringType is { IsGenericType: true } dt ? dt.GetGenericArguments() : null;
++                var methodArgs = m is MethodInfo { IsGenericMethod: true } gm ? gm.GetGenericArguments() : null;
++                for (int i = 0; i + 4 < il.Length; i++)
++                {
++                    bool call = il[i] is 0x28 or 0x6F;                                   // call, callvirt
++                    bool ftn = il[i] == 0xFE && i + 5 < il.Length && il[i + 1] == 0x06;  // ldftn
++                    if (!call && !ftn) continue;
++                    int token = BitConverter.ToInt32(il, ftn ? i + 2 : i + 1);
++                    if ((token >> 24) is not (0x06 or 0x0A or 0x2B)) continue;           // MethodDef, MemberRef, MethodSpec
++                    MethodBase? callee;
++                    try { callee = m.Module.ResolveMethod(token, typeArgs, methodArgs); } catch { continue; }
++                    if (callee is MethodInfo { IsAbstract: false, ContainsGenericParameters: false } && IsUi(callee.DeclaringType))
++                        found.Add(callee);
++                }
++            }
++        }
++        return found;
++    }
++}
++
++/// <summary>The "nothing here" value for a return type: completed tasks and empty collections.</summary>
++public static class EmptyValue
++{
++    public static object? For(Type t)
++    {
++        if (t == typeof(Task)) return Task.CompletedTask;
++        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Task<>))
++        {
++            var r = t.GetGenericArguments()[0];
++            var v = r.IsValueType ? Activator.CreateInstance(r) : For(r);
++            return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(r).Invoke(null, new[] { v });
++        }
++        if (t == typeof(string) || !typeof(System.Collections.IEnumerable).IsAssignableFrom(t)) return null;
++        if (t.IsArray) return Array.CreateInstance(t.GetElementType()!, 0);
++        var elem = t.IsGenericType ? t.GetGenericArguments().FirstOrDefault() : null;
++        if (t.IsInterface && elem != null && t.IsAssignableFrom(elem.MakeArrayType())) return Array.CreateInstance(elem, 0);
++        if (!t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null) return Activator.CreateInstance(t);
++        return null;
++    }
++}
++
++public static class EmptyValue<T>
++{
++    static readonly T Value = (T)EmptyValue.For(typeof(T))!;
++    public static bool Prefix(ref T __result) { __result = Value; return false; }
++}
++
++public static class EmptyObject<T> where T : class
++{
++    static readonly T Value = (T)HeadlessUi.Empty(typeof(T));
++    public static bool Prefix(ref T __result) { __result = Value; return false; }
++}
 diff --git a/src/Sts2Headless/Program.cs b/src/Sts2Headless/Program.cs
-index 68d74ca..21c2752 100644
+index 68d74ca..549972a 100644
 --- a/src/Sts2Headless/Program.cs
 +++ b/src/Sts2Headless/Program.cs
-@@ -118,7 +118,13 @@ class Program
+@@ -72,6 +72,9 @@ class Program
+             return null;
+         };
+ 
++        // Before anything touches a Godot type: the game's GodotSharp runs without the Godot runtime
++        GodotShim.Install();
++
+         var sim = new RunSimulator();
+         WriteLine(new Dictionary<string, object?> { ["type"] = "ready", ["version"] = "0.2.0" });
+ 
+@@ -118,7 +121,13 @@ class Program
                      cmd.TryGetProperty("character", out var ch) ? ch.GetString() ?? "Ironclad" : "Ironclad",
                      cmd.TryGetProperty("ascension", out var asc) ? asc.GetInt32() : 0,
                      cmd.TryGetProperty("seed", out var s) ? s.GetString() : null,
@@ -107,7 +488,7 @@ index 68d74ca..21c2752 100644
                  );
  
              case "action":
-@@ -161,6 +167,9 @@ class Program
+@@ -161,6 +170,9 @@ class Program
              case "get_map":
                  return sim.GetFullMap();
  
@@ -118,7 +499,7 @@ index 68d74ca..21c2752 100644
              {
                  var args = new Dictionary<string, JsonElement>();
 diff --git a/src/Sts2Headless/RunSimulator.cs b/src/Sts2Headless/RunSimulator.cs
-index 1b2c41e..35deeed 100644
+index 1b2c41e..b4b9317 100644
 --- a/src/Sts2Headless/RunSimulator.cs
 +++ b/src/Sts2Headless/RunSimulator.cs
 @@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Entities.RestSite;
@@ -288,7 +669,16 @@ index 1b2c41e..35deeed 100644
      public Dictionary<string, object?> SetDrawOrder(List<string> cardIds)
      {
          try
-@@ -941,6 +1059,8 @@ public class RunSimulator
+@@ -908,6 +1026,8 @@ public class RunSimulator
+                     return DoRemoveCard(player);
+                 case "select_bundle":
+                     return DoSelectBundle(player, args);
++                case "crystal_sphere_click":
++                    return DoCrystalSphereClick(args);
+                 case "select_cards":
+                     return DoSelectCards(player, args);
+                 case "skip_select":
+@@ -941,6 +1061,8 @@ public class RunSimulator
          _rewardsProcessed = false;
          _pendingCardReward = null;
          _pendingRewards = null;
@@ -297,9 +687,26 @@ index 1b2c41e..35deeed 100644
          _lastKnownHp = player.Creature?.CurrentHp ?? 0;
  
          var col = Convert.ToInt32(args["col"]);
-@@ -1246,14 +1366,14 @@ public class RunSimulator
+@@ -1051,7 +1173,7 @@ public class RunSimulator
+         // A pending card / card-reward / bundle selection is an unresolved prompt; ending
+         // the turn here would silently mutate combat instead. Surface the prompt unchanged
+         // and let the caller resolve it first (#61).
+-        if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null)
++        if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null || CrystalSpherePending)
+         {
+             Log("end_turn ignored: a card selection is pending");
+             return DetectDecisionPoint();
+@@ -1240,20 +1362,20 @@ public class RunSimulator
+             {
+                 _syncCtx.Pump();
+                 if (_cardSelector.HasPending || _cardSelector.HasPendingReward) break;
+-                if (_pendingBundles != null) break;
++                if (_pendingBundles != null || CrystalSpherePending) break;
+                 if (task.IsCompleted) break;
+                 Thread.Sleep(10);
              }
-             if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null)
+-            if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null)
++            if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null || CrystalSpherePending)
              {
 -                Log($"Buy relic {entry.Model.GetType().Name}: yielded for pending selection");
 +                Log($"Buy relic {entry.Model?.GetType().Name}: yielded for pending selection");
@@ -315,7 +722,7 @@ index 1b2c41e..35deeed 100644
  
          return DetectDecisionPoint();
      }
-@@ -1277,7 +1397,7 @@ public class RunSimulator
+@@ -1277,7 +1399,7 @@ public class RunSimulator
          {
              entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()).GetAwaiter().GetResult();
              _syncCtx.Pump();
@@ -324,7 +731,63 @@ index 1b2c41e..35deeed 100644
          }
          catch (Exception ex)
          {
-@@ -1371,6 +1491,8 @@ public class RunSimulator
+@@ -1322,6 +1444,55 @@ public class RunSimulator
+         return DetectDecisionPoint();
+     }
+ 
++    private static bool CrystalSpherePending => HeadlessUi.CrystalSphere is { IsFinished: false };
++
++    /// <summary>The grid as the player sees it, one string per row y: '#' hidden, '.' uncovered and
++    /// empty, else the uncovered item's kind (R relic, P potion, C card reward, X curse, G gold).</summary>
++    private static List<string> CrystalSphereGrid(MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame mg)
++    {
++        var rows = new List<string>();
++        for (int y = 0; y < mg.cells.GetLength(1); y++)
++        {
++            var row = new char[mg.cells.GetLength(0)];
++            for (int x = 0; x < row.Length; x++)
++            {
++                var c = mg.cells[x, y];
++                row[x] = c.IsHidden ? '#' : c.Item == null ? '.' : c.Item.GetType().Name.Replace("CrystalSphere", "") switch
++                {
++                    "Relic" => 'R', "Potion" => 'P', "CardReward" => 'C', "Curse" => 'X', "Gold" => 'G', _ => '?',
++                };
++            }
++            rows.Add(new string(row));
++        }
++        return rows;
++    }
++
++    /// <summary>One divination: the tool ("big" = the cell and its 8 neighbours, "small" = the cell) on a hidden cell.</summary>
++    private Dictionary<string, object?> DoCrystalSphereClick(Dictionary<string, object?>? args)
++    {
++        if (!CrystalSpherePending) return Error("No pending Crystal Sphere");
++        var mg = HeadlessUi.CrystalSphere!;
++        if (args == null || !args.ContainsKey("x") || !args.ContainsKey("y"))
++            return Error("crystal_sphere_click requires 'x', 'y' and optional 'tool' (big|small)");
++        int x = Convert.ToInt32(args["x"]), y = Convert.ToInt32(args["y"]);
++        if (x < 0 || y < 0 || x >= mg.cells.GetLength(0) || y >= mg.cells.GetLength(1) || !mg.cells[x, y].IsHidden)
++            return Error($"Cell ({x},{y}) is not a hidden cell");
++        var tool = (args.GetValueOrDefault("tool")?.ToString() ?? "big").ToLowerInvariant() switch
++        {
++            "big" => MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame.CrystalSphereToolType.Big,
++            "small" => MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent.CrystalSphereMinigame.CrystalSphereToolType.Small,
++            var t => throw new ArgumentException($"Unknown Crystal Sphere tool '{t}'"),
++        };
++        Log($"Crystal Sphere: {tool} at ({x},{y})");
++        mg.SetTool(tool);
++        var click = mg.CellClicked(mg.cells[x, y]);
++        _syncCtx.Pump();
++        click.GetAwaiter().GetResult();
++        if (mg.IsFinished) HeadlessUi.CrystalSphere = null;
++        WaitForActionExecutor();
++        return DetectDecisionPoint();
++    }
++
+     private Dictionary<string, object?> DoSelectBundle(Player player, Dictionary<string, object?>? args)
+     {
+         if (_pendingBundleTcs == null || _pendingBundles == null)
+@@ -1371,6 +1542,8 @@ public class RunSimulator
              _syncCtx.Pump();
              WaitForActionExecutor();
              // Force to map after SMITH completes (same pattern as HEAL)
@@ -333,7 +796,25 @@ index 1b2c41e..35deeed 100644
              Log("Card selection in rest site (SMITH), forcing to map");
              ForceToMap();
              return MapSelectState();
-@@ -1544,6 +1666,9 @@ public class RunSimulator
+@@ -1513,14 +1686,15 @@ public class RunSimulator
+             {
+                 // Run on background thread so Smith card selection can pause
+                 var task = Task.Run(() => RunManager.Instance.RestSiteSynchronizer.ChooseLocalOption(optionIndex));
++                // A card selection (Smith) or a card reward (Dream Catcher after resting) pauses the option
+                 for (int i = 0; i < 100; i++)
+                 {
+                     _syncCtx.Pump();
+-                    if (_cardSelector.HasPending) break;
++                    if (_cardSelector.HasPending || _cardSelector.HasPendingReward) break;
+                     if (task.IsCompleted) break;
+                     Thread.Sleep(10);
+                 }
+-                if (_cardSelector.HasPending)
++                if (_cardSelector.HasPending || _cardSelector.HasPendingReward)
+                 {
+                     WaitForActionExecutor();
+                     return DetectDecisionPoint();
+@@ -1544,6 +1718,9 @@ public class RunSimulator
                  Thread.Sleep(200);
                  _syncCtx.Pump();
                  WaitForActionExecutor();
@@ -343,7 +824,7 @@ index 1b2c41e..35deeed 100644
                  ForceToMap();
                  return MapSelectState();
              }
-@@ -1604,36 +1729,6 @@ public class RunSimulator
+@@ -1604,36 +1781,6 @@ public class RunSimulator
          return DetectDecisionPoint();
      }
  
@@ -380,7 +861,7 @@ index 1b2c41e..35deeed 100644
      private Dictionary<string, object?> DoProceed(Player player)
      {
          Log("Proceeding");
-@@ -1652,7 +1747,6 @@ public class RunSimulator
+@@ -1652,7 +1799,6 @@ public class RunSimulator
                  }
                  RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
                  WaitForActionExecutor();
@@ -388,7 +869,28 @@ index 1b2c41e..35deeed 100644
                  return DetectDecisionPoint();
              }
          }
-@@ -1822,6 +1916,16 @@ public class RunSimulator
+@@ -1681,6 +1827,20 @@ public class RunSimulator
+             return GameOverState(false);
+         }
+ 
++        if (CrystalSpherePending)
++        {
++            var mg = HeadlessUi.CrystalSphere!;
++            return new Dictionary<string, object?>
++            {
++                ["type"] = "decision",
++                ["decision"] = "crystal_sphere",
++                ["context"] = RunContext(),
++                ["divinations_left"] = mg.DivinationCount,
++                ["grid"] = CrystalSphereGrid(mg),
++                ["player"] = PlayerSummary(player),
++            };
++        }
++
+         // Check if there's a pending bundle selection (Scroll Boxes: pick 1 of N packs)
+         if (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted)
+         {
+@@ -1822,6 +1982,16 @@ public class RunSimulator
                  goto checkCardSelect;  // Jump back to card_select handling
              }
  
@@ -405,7 +907,7 @@ index 1b2c41e..35deeed 100644
              if (CombatManager.Instance.IsInProgress && IsPlayPhase())
              {
                  return CombatPlayState(player);
-@@ -2077,6 +2181,7 @@ public class RunSimulator
+@@ -2077,6 +2247,7 @@ public class RunSimulator
                  ["index"] = i,
                  ["id"] = c.Id.ToString(),
                  ["name"] = _loc.Card(c.Id.Entry),
@@ -413,7 +915,7 @@ index 1b2c41e..35deeed 100644
                  ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
                  ["type"] = c.Type.ToString(),
                  ["rarity"] = c.Rarity.ToString(),
-@@ -2111,50 +2216,16 @@ public class RunSimulator
+@@ -2111,50 +2282,16 @@ public class RunSimulator
  
          var playerCreatures = combatState?.PlayerCreatures?.ToList();
  
@@ -468,7 +970,7 @@ index 1b2c41e..35deeed 100644
                  catch { }
  
                  // Enemy powers
-@@ -2175,9 +2246,22 @@ public class RunSimulator
+@@ -2175,9 +2312,22 @@ public class RunSimulator
                      ["intents"] = intents.Count > 0 ? intents : null,
                      ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
                      ["powers"] = ePowers?.Count > 0 ? ePowers : null,
@@ -491,7 +993,7 @@ index 1b2c41e..35deeed 100644
          // Player powers/buffs
          var playerPowers = player.Creature?.Powers?.Select(pw => new Dictionary<string, object?>
          {
-@@ -2196,6 +2280,7 @@ public class RunSimulator
+@@ -2196,6 +2346,7 @@ public class RunSimulator
              ["max_energy"] = pcs?.MaxEnergy ?? 0,
              ["hand"] = hand,
              ["enemies"] = enemies,
@@ -499,7 +1001,7 @@ index 1b2c41e..35deeed 100644
              ["player"] = PlayerSummary(player),
              ["player_powers"] = playerPowers?.Count > 0 ? playerPowers : null,
              ["draw_pile_count"] = pcs?.DrawPile?.Cards?.Count ?? 0,
-@@ -2252,6 +2337,22 @@ public class RunSimulator
+@@ -2252,6 +2403,22 @@ public class RunSimulator
          return result;
      }
  
@@ -522,7 +1024,7 @@ index 1b2c41e..35deeed 100644
      private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
      {
          Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
-@@ -2267,11 +2368,13 @@ public class RunSimulator
+@@ -2267,11 +2434,13 @@ public class RunSimulator
                  // build 23372702: GenerateWithoutOffering() now returns Task (void);
                  // generated rewards live on rewardsSet.Rewards afterwards.
                  rewardsSet.GenerateWithoutOffering().GetAwaiter().GetResult();
@@ -537,7 +1039,7 @@ index 1b2c41e..35deeed 100644
                  foreach (var reward in rewards)
                  {
                      if (reward is GoldReward || reward is MegaCrit.Sts2.Core.Rewards.RelicReward
-@@ -2281,21 +2384,37 @@ public class RunSimulator
+@@ -2281,21 +2450,37 @@ public class RunSimulator
                          catch (Exception ex) { Log($"Auto-collect reward: {ex.Message}"); }
                      }
                      else if (reward is CardReward cr)
@@ -585,7 +1087,7 @@ index 1b2c41e..35deeed 100644
          }
  
          // No more pending rewards — proceed
-@@ -2320,7 +2439,6 @@ public class RunSimulator
+@@ -2320,7 +2505,6 @@ public class RunSimulator
                  RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
                  _syncCtx.Pump();
                  WaitForActionExecutor();
@@ -593,7 +1095,7 @@ index 1b2c41e..35deeed 100644
              }
              catch (Exception ex) { Log($"EnterNextAct: {ex.Message}"); }
              return DetectDecisionPoint();
-@@ -2620,6 +2738,7 @@ public class RunSimulator
+@@ -2620,6 +2804,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -601,7 +1103,7 @@ index 1b2c41e..35deeed 100644
                      ["name"] = _loc.Card(entry),
                      ["type"] = card?.Type.ToString() ?? "?",
                      ["rarity"] = card?.Rarity.ToString() ?? "?",
-@@ -2637,6 +2756,7 @@ public class RunSimulator
+@@ -2637,6 +2822,7 @@ public class RunSimulator
          var relics = inv.RelicEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -609,7 +1111,7 @@ index 1b2c41e..35deeed 100644
              ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("relics", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2646,6 +2766,7 @@ public class RunSimulator
+@@ -2646,6 +2832,7 @@ public class RunSimulator
          var potions = inv.PotionEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -617,7 +1119,25 @@ index 1b2c41e..35deeed 100644
              ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("potions", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2921,6 +3042,7 @@ public class RunSimulator
+@@ -2777,7 +2964,7 @@ public class RunSimulator
+     #region Helpers
+ 
+     private bool HasPendingSelection => _cardSelector.HasPending || _cardSelector.HasPendingReward ||
+-        (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted);
++        (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted) || CrystalSpherePending;
+ 
+     private Dictionary<string, object?> CombatTurnTimeoutState(Player player)
+     {
+@@ -2807,7 +2994,7 @@ public class RunSimulator
+             _syncCtx.Pump();
+             if (task.IsCompleted) break;
+             if (_cardSelector.HasPending || _cardSelector.HasPendingReward ||
+-                (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted))
++                (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted) || CrystalSpherePending)
+                 return;
+             if (Environment.TickCount64 >= deadline)
+                 throw new TimeoutException("Event option did not finish or reach a selection within 3 seconds");
+@@ -2921,6 +3108,7 @@ public class RunSimulator
                  try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
                  return new Dictionary<string, object?>
                  {
@@ -625,7 +1145,7 @@ index 1b2c41e..35deeed 100644
                      ["name"] = _loc.Relic(r.Id.Entry),
                      ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
                      ["vars"] = vars.Count > 0 ? vars : null,
-@@ -2934,6 +3056,7 @@ public class RunSimulator
+@@ -2934,6 +3122,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -633,7 +1153,7 @@ index 1b2c41e..35deeed 100644
                      ["name"] = _loc.Potion(p.Id.Entry),
                      ["description"] = _loc.Bilingual("potions", p.Id.Entry + ".description"),
                      ["vars"] = pvars.Count > 0 ? pvars : null,
-@@ -3060,6 +3183,10 @@ public class RunSimulator
+@@ -3060,6 +3249,14 @@ public class RunSimulator
          // moves (e.g. BygoneEffigy.WakeMove) NRE in headless and break the enemy turn.
          PatchTalkCmd();
  
@@ -641,10 +1161,14 @@ index 1b2c41e..35deeed 100644
 +        // so recorded runs replay exactly.
 +        PatchRealGame();
 +
++        // Game logic that calls into UI nodes (screen shake, debug audio, event layout) without
++        // a null check: empty UI singletons, and UI calls from logic do nothing (HeadlessUi.cs).
++        HeadlessUi.Install(typeof(MegaCrit.Sts2.Core.Commands.CardPileCmd).Assembly);
++
          // Initialize localization system (needed for events, cards, etc.)
          InitLocManager();
  
-@@ -3109,19 +3236,58 @@ public class RunSimulator
+@@ -3109,19 +3306,58 @@ public class RunSimulator
          }
      }
  
@@ -709,7 +1233,7 @@ index 1b2c41e..35deeed 100644
      private static void PatchCmdWait()
      {
          try
-@@ -3867,3 +4033,42 @@ public class RunSimulator
+@@ -3867,3 +4103,42 @@ public class RunSimulator
  
      #endregion
  }
@@ -753,14 +1277,25 @@ index 1b2c41e..35deeed 100644
 +    }
 +}
 diff --git a/src/Sts2Headless/Sts2Headless.csproj b/src/Sts2Headless/Sts2Headless.csproj
-index 8ae438a..0827085 100644
+index 8ae438a..518a9a3 100644
 --- a/src/Sts2Headless/Sts2Headless.csproj
 +++ b/src/Sts2Headless/Sts2Headless.csproj
-@@ -4,7 +4,6 @@
+@@ -4,12 +4,15 @@
      <TargetFramework>net9.0</TargetFramework>
      <ImplicitUsings>enable</ImplicitUsings>
      <Nullable>enable</Nullable>
 -    <RollForward>LatestMajor</RollForward>
++    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
    </PropertyGroup>
  
    <ItemGroup>
+-    <!-- Our GodotStubs (outputs as GodotSharp.dll to satisfy sts2.dll references) -->
+-    <ProjectReference Include="..\GodotStubs\GodotStubs.csproj" />
++    <!-- The game's own GodotSharp.dll; GodotShim.cs stands in for the native Godot runtime -->
++    <Reference Include="GodotSharp">
++      <HintPath>..\..\lib\GodotSharp.dll</HintPath>
++      <Private>true</Private>
++    </Reference>
+   </ItemGroup>
+ 
+   <!-- Reference game DLL and its non-Godot dependencies -->

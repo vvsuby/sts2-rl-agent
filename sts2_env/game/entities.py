@@ -204,6 +204,24 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             offer[("option", o.get("index"))] = tk.add("option", f"{d}:{key}", [
                 float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")])
 
+    elif d == "crystal_sphere":
+        # One token per (hidden cell, tool): the cells it uncovers and what shows next to them,
+        # the grid as the player sees it (sts2-cli crystal_sphere decision).
+        grid = state.get("grid") or []
+        def at(x, y):
+            return grid[y][x] if 0 <= y < len(grid) and 0 <= x < len(grid[y]) else ""
+        for y, row in enumerate(grid):
+            for x, cell in enumerate(row):
+                if cell != "#":
+                    continue
+                for tool in ("big", "small"):
+                    area = [(x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)] if tool == "big" else [(x, y)]
+                    near = {(a + i, b + j) for a, b in area for i in (-1, 0, 1) for j in (-1, 0, 1)}
+                    seen = [at(a, b) for a, b in near]
+                    offer[("crystal", x, y, tool)] = tk.add("option", f"crystal_sphere:{tool}", [
+                        float(tool == "small"), sum(at(a, b) == "#" for a, b in area) / 9,
+                        min(sum(c != "" and c in "RPCG" for c in seen) / 9, 1.0), min(seen.count("X") / 9, 1.0)])
+
     kind, src, tgt, action = [], [], [], []
     for a in sorted(legal):
         cmd = legal[a]
@@ -224,6 +242,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             s = offer.get(("card", cmd["toggle"]), -1)
         elif name == "select_cards" and "," not in str(args.get("indices", "")) and len(selected) == 0:
             s = offer.get(("card", int(args["indices"])), -1) if str(args.get("indices", "")).isdigit() else -1
+        elif name == "crystal_sphere_click":
+            s = offer.get(("crystal", args.get("x"), args.get("y"), args.get("tool")), -1)
         elif name == "choose_option":
             s = offer.get(("option", args.get("option_index")), -1)
         elif name in ("buy_card", "buy_relic", "buy_potion"):

@@ -80,6 +80,33 @@ always starts with Neow and cannot spawn a boss directly.
   offers that did not fit the layout, and `info["unmapped_names"]` lists the
   names the encoder could not map.
 
+### What the patch changes in sts2-cli
+
+- **The game's own GodotSharp.dll** instead of sts2-cli's Godot stubs (setup.sh copies it).
+  The stubs lacked members the game calls (`Node.GetPath`, `Vector2I.One`, ...), so any game
+  method that used one failed to compile, and Harmony could not patch it either.
+  `GodotShim.cs` stands in for the Godot runtime: every native call goes to a trap that prints
+  the stack and exits 97, and the few Godot statics game logic uses (log, command line, clock,
+  files, main loop, deferred calls) get headless replacements.
+- **`HeadlessUi.cs`**: game logic that reaches into UI nodes without a null check (screen shake
+  in Amalgamator, debug audio in Dense Vegetation, the event layout in Trial, ...) gets empty
+  UI singletons, and every UI-namespace method that non-UI game code calls does nothing and
+  returns an empty value. The list of those methods is scanned from sts2.dll once and kept in
+  `bin/.../ui_callees.<module id>.txt`. Trial's portrait effect is skipped.
+- **Crystal Sphere** is a decision: `crystal_sphere` with `grid` (rows of `#` hidden, `.`
+  uncovered and empty, `R P C X G` the item kind uncovered there) and `divinations_left`;
+  `crystal_sphere_click {x, y, tool}` digs.
+- **Rest site**: a card reward that resting raises (Dream Catcher) is waited for and shown;
+  before, the option timed out after 3.75 s and returned the same rest site, and a greedy
+  policy repeated it until the step limit.
+- `enter_room`, `set_player`, the `fallen` list of dead enemies that come back, stack traces
+  in error replies.
+
+`scripts/audit_events.py` presses every unlocked option of every event, and
+`scripts/audit_encounters.py` fights every encounter at 999 HP; both report errors with the
+game frame that threw. 2026-12-10: 107 / 107 options and 88 / 88 encounters run (before the
+GodotSharp switch: 98 / 107).
+
 ## Action mapping
 
 | Decision | Slots | Sends |
@@ -92,6 +119,7 @@ always starts with Neow and cannot spawn a boss directly.
 | `shop` | 130 leave, 131-139 | `leave_room`, `buy_card` / `buy_relic` / `buy_potion` / `remove_card` |
 | `rest_site` | 140-144 | `choose_option` on enabled options |
 | `event_choice` | 145-148 | `choose_option` on unlocked options |
+| `crystal_sphere` | 157 + (y*11+x)*2 + tool | `crystal_sphere_click` x, y, tool big / small on a hidden cell |
 
 - Targets: the JSON lists only living enemies, and `target_index j` is the
   j-th of them, so enemy slot j in the observation is that same enemy.
