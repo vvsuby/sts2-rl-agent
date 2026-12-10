@@ -32,6 +32,9 @@ WIDTH = {"global": 18, "hand": 21, "deck": 21, "offer": 21, "enemy": 10, "intent
 _OFF, NUM_DIM = {}, 0
 for _name, _w in WIDTH.items():
     _OFF[_name], NUM_DIM = NUM_DIM, NUM_DIM + _w
+# Per-candidate values worked out from the engine's own numbers (damage_by_target, intents, block):
+# what the action does this turn. 0 for actions outside combat. See _cand_feats.
+CAND_DIM = 8
 CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
 TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
 DECISIONS = ["combat_play", "map_select", "card_reward", "bundle_select", "card_select", "shop",
@@ -99,6 +102,46 @@ def _card_feats(c: dict, *, price: float = 0.0, selected: bool = False, count: i
 def _vars0(x: dict) -> float:
     v = x.get("vars") or {}
     return _n(next((x for x in v.values() if isinstance(x, (int, float))), 0), 10) if v else 0.0
+
+
+def _hit(dmg: float, e: dict) -> tuple[float, float]:
+    """(HP the enemy loses, 1 if that kills it) for *dmg* against its block."""
+    hp, _ = enemy_hp(e)
+    loss = min(hp, max(0.0, dmg - (e.get("block") or 0)))
+    return loss, float(hp > 0 and loss >= hp)
+
+
+def _cand_feats(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
+    """[target HP lost /30, kills, share of the targets' HP removed, block that stops this turn's
+    incoming damage /30, block beyond it /30, HP lost if the turn ends now /30, that loss is lethal,
+    energy left /5]. Engine numbers: the card's damage per target (Strength, Vulnerable ... applied)
+    and the intents' damage; thorns, poison and end-of-turn effects are not counted."""
+    if state.get("decision") != "combat_play":
+        return [0.0] * CAND_DIM
+    p = state.get("player") or {}
+    energy = state.get("energy") or 0
+    incoming = sum(_total(e.get("intents") or []) for e in enemies.values())
+    unblocked = max(0.0, incoming - (p.get("block") or 0))
+    if name == "end_turn":
+        return [0, 0, 0, 0, 0, unblocked / 30, float(unblocked >= (p.get("hp") or 0) > 0), energy / 5]
+    if name != "play_card":
+        return [0.0] * CAND_DIM
+    c = cards.get(args.get("card_index")) or {}
+    stats = c.get("stats") or {}
+    hits = max(1, int(stats.get("repeat") or 1))
+    by = {t.get("target_index"): (t.get("damage") or 0) * hits for t in c.get("damage_by_target") or []}
+    if "target_index" in args:
+        by = {args["target_index"]: by.get(args["target_index"], 0)}
+    loss = kills = hp_sum = 0.0
+    for idx, dmg in by.items():
+        if idx in enemies:
+            lo, k = _hit(dmg, enemies[idx])
+            loss, kills, hp_sum = loss + lo, kills + k, hp_sum + enemy_hp(enemies[idx])[0]
+    block = stats.get("block") or 0
+    cost = c.get("card_cost", c.get("cost")) or 0
+    cost = cost if isinstance(cost, (int, float)) and cost >= 0 else 0
+    return [loss / 30, kills, loss / max(hp_sum, 1), min(block, unblocked) / 30, max(0.0, block - unblocked) / 30,
+            0, 0, max(0, energy - cost) / 5]
 
 
 def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0) -> dict:
@@ -222,7 +265,9 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                         float(tool == "small"), sum(at(a, b) == "#" for a, b in area) / 9,
                         min(sum(c != "" and c in "RPCG" for c in seen) / 9, 1.0), min(seen.count("X") / 9, 1.0)])
 
-    kind, src, tgt, action = [], [], [], []
+    kind, src, tgt, action, cnum = [], [], [], [], []
+    cards = {c.get("index", i): c for i, c in enumerate(state.get("hand") or [])}
+    enemies = {e.get("index", j): e for j, e in enumerate(state.get("enemies") or [])}
     for a in sorted(legal):
         cmd = legal[a]
         args = cmd.get("args") or {}
@@ -251,6 +296,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         if "target_index" in args:
             t = enemy.get(args["target_index"], -1)
         kind.append(K.get(name, K["other"]))
+        cnum.append(_cand_feats(name, args, state, cards, enemies))
         src.append(s)
         tgt.append(t)
         action.append(a)
@@ -259,4 +305,5 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         "tok_slot": np.asarray(tk.slot, np.int64), "tok_num": np.stack(tk.num),
         "cand_kind": np.asarray(kind, np.int64), "cand_src": np.asarray(src, np.int64),
         "cand_tgt": np.asarray(tgt, np.int64), "cand_action": np.asarray(action, np.int64),
+        "cand_num": np.asarray(cnum, np.float32).reshape(-1, CAND_DIM),
     }

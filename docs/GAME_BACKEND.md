@@ -99,6 +99,11 @@ always starts with Neow and cannot spawn a boss directly.
 - **Rest site**: a card reward that resting raises (Dream Catcher) is waited for and shown;
   before, the option timed out after 3.75 s and returned the same rest site, and a greedy
   policy repeated it until the step limit.
+- **Many runs per process**: `start_run` and `load_save` first clear the previous run the way the
+  game does on returning to the main menu (`RunManager.CleanUp`), then this simulator's own
+  per-run state. `STS2GameEnv(reuse_engine=True)` (`train_entity.py --reuse-engine`) uses it and
+  skips ~1 s of process start per run. 2026-12-10: dev 100 greedy gives the same floor on every
+  seed as fresh processes; six whole runs step for step identical.
 - `enter_room`, `set_player`, the `fallen` list of dead enemies that come back, stack traces
   in error replies.
 

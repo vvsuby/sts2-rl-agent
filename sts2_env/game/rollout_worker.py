@@ -18,12 +18,12 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
     env = STS2GameEnv(**env_kwargs)
     rng = np.random.default_rng(seed)
     draw = lambda: str(int(rng.integers(seed_min, 1 << 30)))  # never an evaluation seed
-    upcoming = [draw()]
 
     def boss_save():
         folder = env.boss_save_dir
         if not folder or not os.path.isdir(folder) or rng.random() >= restart:
             return None
+
         def age(f):  # another worker may trim the file away meanwhile; a missing save then fails to load (a fresh run)
             try:
                 return os.path.getmtime(os.path.join(folder, f))
@@ -39,14 +39,16 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
             saves = saves[-BOSS_SAVES_KEPT:]
         return os.path.join(folder, saves[int(rng.integers(len(saves)))]) if saves else None
 
-    def fresh():
+    def pick():  # the next run: a saved boss map choice or a fresh seed (its engine is prefetched)
         save = boss_save()
-        if save:  # the next fresh run's seed and its prefetched engine wait for a later reset
-            env.reset(options={"load_save": save, "next_run_seed": upcoming[0]})
-            if env.start_floor:
-                return
-        cur, upcoming[0] = upcoming[0], draw()
-        env.reset(options={"run_seed": cur, "next_run_seed": upcoming[0]})
+        return {"load_save": save, "run_seed": draw()} if save else {"run_seed": draw()}
+
+    upcoming = [pick()]
+
+    def fresh():
+        cur, upcoming[0] = upcoming[0], pick()
+        nxt = {"next_load_save": upcoming[0]["load_save"]} if "load_save" in upcoming[0] else             {"next_run_seed": upcoming[0]["run_seed"]}
+        env.reset(options={**cur, **nxt})
 
     def observe(reward):
         """(obs with candidates, reward, done, episode info). A run that ends, also during the

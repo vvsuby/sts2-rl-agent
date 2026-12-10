@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from sts2_env.game.entities import KINDS, NUM_DIM, TYPES, VOCAB
+from sts2_env.game.entities import CAND_DIM, KINDS, NUM_DIM, TYPES, VOCAB
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -33,6 +33,11 @@ class EntityPolicy(nn.Module):
         self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
         self.norm = nn.LayerNorm(d)
         self.kind_emb = nn.Embedding(len(KINDS), d)
+        # Per-candidate engine values (entities.CAND_DIM). Starts at zero, so a checkpoint from before
+        # they existed (loaded without these weights) scores every action exactly as it did.
+        self.cand_num = nn.Linear(CAND_DIM, d)
+        nn.init.zeros_(self.cand_num.weight)
+        nn.init.zeros_(self.cand_num.bias)
         self.score = nn.Sequential(nn.Linear(4 * d, d), nn.GELU(), nn.Linear(d, 1))
         self.value = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
 
@@ -50,7 +55,8 @@ class EntityPolicy(nn.Module):
             return torch.gather(hz, 1, idx.unsqueeze(-1).expand(-1, -1, h.shape[-1]))
 
         C = b["cand_kind"].shape[1]
-        feats = torch.cat([pick(b["cand_src"]), pick(b["cand_tgt"]), self.kind_emb(b["cand_kind"]),
+        feats = torch.cat([pick(b["cand_src"]), pick(b["cand_tgt"]),
+                           self.kind_emb(b["cand_kind"]) + self.cand_num(b["cand_num"]),
                            g.unsqueeze(1).expand(-1, C, -1)], -1)
         logits = self.score(feats).squeeze(-1).masked_fill(~b["cand_mask"], -1e9)
         return logits, self.value(g).squeeze(-1)
@@ -64,18 +70,22 @@ def n_params(model: nn.Module) -> int:
     return sum(p.numel() for p in model.parameters())
 
 
-def collate(samples: list[dict], device="cpu") -> dict[str, torch.Tensor]:
-    """Pad a list of encode_entities() outputs into one batch."""
-    B = len(samples)
-    T = max(len(s["tok_type"]) for s in samples)
-    C = max(len(s["cand_kind"]) for s in samples)
+def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | None = None) -> dict[str, torch.Tensor]:
+    """Pad a list of encode_entities() outputs into one batch; *shape* = at least (rows, tokens, candidates).
+    Rows past the samples keep one (zero) token so their attention stays finite."""
+    B, T, C = shape or (0, 0, 0)
+    B = max(B, len(samples))
+    T = max([T] + [len(s["tok_type"]) for s in samples])
+    C = max([C] + [len(s["cand_kind"]) for s in samples])
     out = {
         "tok_type": np.zeros((B, T), np.int64), "tok_id": np.zeros((B, T), np.int64),
         "tok_slot": np.zeros((B, T), np.int64), "tok_num": np.zeros((B, T, NUM_DIM), np.float32),
         "tok_mask": np.zeros((B, T), bool),
         "cand_kind": np.zeros((B, C), np.int64), "cand_src": np.full((B, C), -1, np.int64),
         "cand_tgt": np.full((B, C), -1, np.int64), "cand_mask": np.zeros((B, C), bool),
+        "cand_num": np.zeros((B, C, CAND_DIM), np.float32),
     }
+    out["tok_mask"][len(samples):, 0] = True
     for i, s in enumerate(samples):
         n, c = len(s["tok_type"]), len(s["cand_kind"])
         for k in ("tok_type", "tok_id", "tok_slot", "tok_num"):
@@ -83,5 +93,63 @@ def collate(samples: list[dict], device="cpu") -> dict[str, torch.Tensor]:
         out["tok_mask"][i, :n] = True
         for k in ("cand_kind", "cand_src", "cand_tgt"):
             out[k][i, :c] = s[k]
+        if "cand_num" in s:  # samples saved before the field existed stay zero
+            out["cand_num"][i, :c] = s["cand_num"]
         out["cand_mask"][i, :c] = True
     return {k: torch.as_tensor(v, device=device) for k, v in out.items()}
+
+
+class GraphedPolicy:
+    """Inference on a few samples at a time through CUDA graphs. A forward of the teacher took ~2 ms
+    whatever the batch (kernel launches, not arithmetic) and the collector called it ~2,500 times per
+    12k steps: 82% of the main process. One graph per padded (tokens, candidates) bucket replays all
+    kernels at once; the graphs read the model's parameters in place, so optimizer steps show up."""
+
+    T_BUCKETS = (32, 48, 64, 96, 128, 192, 256, 384, 512)
+    C_BUCKETS = (16, 32, 64, 128, 256)
+
+    def __init__(self, model: nn.Module, max_batch: int):
+        self.model, self.B = model, max_batch
+        self.graphs: dict[tuple[int, int], dict] = {}
+        self.pool = None
+        self.broken = False
+
+    def _capture(self, tb: int, cb: int, dev) -> dict:
+        static = collate([], dev, (self.B, tb, cb))
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            for _ in range(3):  # warm-up outside the graph (allocations, kernel selection)
+                self.model(static)
+        torch.cuda.current_stream().wait_stream(side)
+        g = torch.cuda.CUDAGraph()
+        # thread_local: the learner may run CUDA work in another thread meanwhile (train_entity --overlap)
+        with torch.cuda.graph(g, pool=self.pool, capture_error_mode="thread_local"):
+            logits, value = self.model(static)
+        self.pool = g.pool()
+        self.graphs[(tb, cb)] = entry = {"graph": g, "in": static, "logits": logits, "value": value}
+        return entry
+
+    @torch.inference_mode()
+    def __call__(self, samples: list[dict]) -> tuple[torch.Tensor, torch.Tensor]:
+        dev = next(self.model.parameters()).device
+        T = max(len(s["tok_type"]) for s in samples)
+        C = max(len(s["cand_kind"]) for s in samples)
+        tb = next((t for t in self.T_BUCKETS if t >= T), None)
+        cb = next((c for c in self.C_BUCKETS if c >= C), None)
+        if self.broken or dev.type != "cuda" or tb is None or cb is None or len(samples) > self.B:
+            return self.model(collate(samples, dev))
+        if self.model.training:
+            raise RuntimeError("GraphedPolicy needs model.eval(): the graphs were recorded in eval mode")
+        g = self.graphs.get((tb, cb))
+        if g is None:
+            try:
+                g = self._capture(tb, cb, dev)
+            except RuntimeError:  # ponytail: no graphs on this setup -> plain forward from now on
+                self.broken = True
+                return self.model(collate(samples, dev))
+        for k, v in collate(samples, "cpu", (self.B, tb, cb)).items():
+            g["in"][k].copy_(v)
+        g["graph"].replay()
+        n = len(samples)
+        return g["logits"][:n, :C].clone(), g["value"][:n].clone()

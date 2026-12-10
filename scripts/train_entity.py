@@ -22,6 +22,9 @@ continue from it with --resume.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import contextlib
+import copy
 import json
 import os
 import time
@@ -32,7 +35,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from sts2_env.game.entity_model import EntityPolicy, SIZES, collate, n_params
+from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, n_params
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
 TRAIN_SEED_MIN = 10_000_000
@@ -54,7 +57,10 @@ def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
 def load(path: str, device="cpu") -> EntityPolicy:
     ck = torch.load(path, map_location=device, weights_only=False)
     m = EntityPolicy(**ck["config"]).to(device)
-    m.load_state_dict(ck["state"])
+    missing, unexpected = m.load_state_dict(ck["state"], strict=False)
+    # Layers added later start at zero (EntityPolicy.cand_num), so older checkpoints act unchanged.
+    if unexpected or any(not k.startswith("cand_num.") for k in missing):
+        raise RuntimeError(f"{path}: missing {missing}, unexpected {unexpected}")
     return m
 
 
@@ -158,7 +164,7 @@ def evaluate(a) -> None:
     """Fixed seed pool, one engine per worker; per-seed results go to --out (JSON)."""
     import multiprocessing as mp
     seeds = pool_seeds(a.pool, a.episodes, a.offset)
-    kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts)
+    kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts, reuse_engine=a.reuse_engine)
     w = max(1, min(a.workers, len(seeds)))
     jobs = [(a.ckpt, seeds[i::w], kw, not a.sample) for i in range(w)]
     t0 = time.time()
@@ -271,6 +277,7 @@ class Collector:
                 main.__file__ = path
         self.obs = {i: c.recv()[0] for i, c in enumerate(self.conns)}  # obs waiting for an action
         self.episodes: list[dict] = []
+        self.graphed: dict[int, GraphedPolicy] = {}  # per acting model
 
     @torch.no_grad()
     def collect(self, policy, n_steps: int, greedy: bool = False) -> dict[int, list[dict]]:
@@ -282,7 +289,11 @@ class Collector:
         while True:
             ready = [i for i in self.obs if i not in busy]
             if ready and sent < n_steps:
-                logits, value = policy(collate([self.obs[i] for i in ready], dev))
+                if dev.type == "cuda":
+                    fast = self.graphed.setdefault(id(policy), GraphedPolicy(policy, len(self.conns)))
+                    logits, value = fast([self.obs[i] for i in ready])
+                else:
+                    logits, value = policy(collate([self.obs[i] for i in ready], dev))
                 dist = torch.distributions.Categorical(logits=logits)
                 k = logits.argmax(-1) if greedy else dist.sample()
                 logp = dist.log_prob(k)
@@ -329,7 +340,7 @@ def _gae(trajs, last_values, gamma, lam):
 
 def _env_kwargs(a) -> dict:
     kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts,
-              reward_shaping=a.shaping, prefetch_reset=True)
+              reward_shaping=a.shaping, prefetch_reset=True, reuse_engine=a.reuse_engine)
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"))
     return kw
@@ -347,8 +358,10 @@ class Run:
         last = os.path.join(a.out, "last.pt")
         if a.resume and os.path.exists(last):
             ck = torch.load(last, map_location=next(model.parameters()).device, weights_only=False)
-            model.load_state_dict(ck["state"])
-            if "opt" in ck:
+            missing, unexpected = model.load_state_dict(ck["state"], strict=False)
+            if unexpected or any(not k.startswith("cand_num.") for k in missing):
+                raise RuntimeError(f"{last}: missing {missing}, unexpected {unexpected}")
+            if "opt" in ck and not missing:
                 opt.load_state_dict(ck["opt"])
             m = ck.get("meta", {})
             self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)
@@ -417,7 +430,9 @@ def ppo(a) -> None:
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = load(a.init, dev) if a.init else EntityPolicy(**SIZES[a.size]).to(dev)
     anchor = load(a.init, dev).eval() if a.init and a.anchor_coef > 0 else None
-    opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=0.0)
+    if a.freeze_cand_values:  # control run: the per-candidate engine values stay unused (weights stay 0)
+        model.cand_num.requires_grad_(False)
+    opt = torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=a.lr, weight_decay=0.0)
     run = Run(a, model, opt, "ppo")
     if a.reset_value:  # e.g. a critic fit to the WaterfallGiant ~2e6 rewards (fixed in cae953b): start it over
         for m in model.value:
@@ -429,19 +444,40 @@ def ppo(a) -> None:
             opt.state.pop(p, None)  # Adam's moments saw the huge errors too
     col = Collector(a.envs, _env_kwargs(a), run.seed)
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
-    try:
-        while not run.done():
-            model.eval()
-            t = time.time()
-            trajs = col.collect(model, a.rollout)
-            collect_s = time.time() - t
+    # --overlap: an actor copy of the model collects the next rollout while the learner updates on the
+    # last one (one update of policy lag; PPO's ratio uses the actor's own log-probabilities).
+    actor = copy.deepcopy(model).eval() if a.overlap else model
+
+    def rollout():
+        t = time.time()
+        stream = torch.cuda.Stream() if a.overlap and dev == "cuda" else None
+        with torch.cuda.stream(stream) if stream is not None else contextlib.nullcontext():
+            actor.eval()
+            trajs = col.collect(actor, a.rollout)
             with torch.no_grad():
                 idx = list(col.obs)
-                _, v = model(collate([col.obs[i] for i in idx], dev))
+                _, v = actor(collate([col.obs[i] for i in idx], dev))
                 last = dict(zip(idx, v.tolist()))
+        return trajs, last, time.time() - t
+
+    try:
+        pending = rollout() if a.overlap else None
+        while not run.done():
+            trajs, last, collect_s = pending if a.overlap else rollout()
+            t = time.time()
             data = _gae(trajs, last, a.gamma, a.lam)
-            stats = _ppo_update(model, opt, data, a, dev, anchor)
-            stats["collect_s"], stats["update_s"] = collect_s, time.time() - t - collect_s
+            if a.overlap:
+                with concurrent.futures.ThreadPoolExecutor(1) as ex:
+                    nxt = ex.submit(rollout)
+                    stats = _ppo_update(model, opt, data, a, dev, anchor)
+                    update_s = time.time() - t
+                    pending = nxt.result()
+                actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
+                stats["wait_collect_s"] = time.time() - t - update_s
+            else:
+                stats = _ppo_update(model, opt, data, a, dev, anchor)
+                update_s = time.time() - t
+            stats["collect_s"], stats["update_s"] = collect_s, update_s
             stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
             if a.kl_target > 0:  # keep the per-update policy change near a target (idea from SpireZero, own code)
                 ema = run.state.get("kl_ema")
@@ -591,6 +627,7 @@ def main() -> None:
                    help="dev: for choosing checkpoints / settings; test: only for reported numbers")
     p.add_argument("--offset", type=int, default=0, help="first seed index in the pool")
     p.add_argument("--workers", type=int, default=16, help="engines in parallel")
+    p.add_argument("--reuse-engine", action="store_true", help="one engine process per worker for all its runs")
     p.add_argument("--out", help="write per-seed results (JSON) here, e.g. results/eval/<name>.json")
     p.add_argument("--sample", action="store_true", help="sample instead of argmax")
     for name in ("ppo", "distill"):
@@ -603,6 +640,7 @@ def main() -> None:
         p.add_argument("--acts", type=int, default=3)
         p.add_argument("--shaping", action="store_true", help="env reward shaping (floors, HP)")
         p.add_argument("--envs", type=int, default=16)
+        p.add_argument("--reuse-engine", action="store_true", help="one engine process per env for all its runs")
         p.add_argument("--steps", type=float, default=1e6)
         p.add_argument("--rollout", type=int, default=4096)
         p.add_argument("--epochs", type=int, default=3)
@@ -625,6 +663,10 @@ def main() -> None:
             p.add_argument("--kl-gain", type=float, default=0.5)
             p.add_argument("--lr-min", type=float, default=1e-6)
             p.add_argument("--lr-max", type=float, default=1e-3)
+            p.add_argument("--freeze-cand-values", action="store_true",
+                           help="keep the per-candidate engine values unused (A/B control)")
+            p.add_argument("--overlap", action="store_true",
+                           help="collect the next rollout with a copy of the model during each update")
             p.add_argument("--boss-restart", type=float, default=0.0,
                            help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
         else:

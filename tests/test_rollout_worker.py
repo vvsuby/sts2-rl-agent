@@ -11,6 +11,9 @@ class FakeEnv:
     """Each run: one decision with a candidate, then a no-candidate decision whose default step ends the run
     (the Crystal Sphere case: every option a no-op, run ended as an engine error)."""
 
+    boss_save_dir = None  # no boss restarts
+    start_floor = 0
+
     def __init__(self, **_):
         self.t = 0
 
@@ -37,9 +40,11 @@ def test_run_ending_in_no_candidate_step_starts_a_fresh_run(monkeypatch):
     parent, child = Pipe()
     th = threading.Thread(target=worker, args=(child, {}, 0, 10_000_000), daemon=True)
     th.start()
+    assert parent.poll(10), "worker died"
     e, r, done, ep = parent.recv()
     assert len(e["cand_action"]) == 1 and not done
     parent.send(5)
+    assert parent.poll(10), "worker died"
     e, r, done, ep = parent.recv()
     assert done and ep["engine_error"] and r == 2.0
     assert len(e["cand_action"]) == 1  # the next run's first decision, never an empty observation

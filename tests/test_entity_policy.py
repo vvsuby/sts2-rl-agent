@@ -114,3 +114,43 @@ def test_crystal_sphere_offers_every_hidden_cell_with_both_tools():
     o = _OFF["option"]
     assert near[o:o + 4].tolist() == pytest.approx([0.0, 8 / 9, 1 / 9, 0.0])   # covers the uncovered gold at (5,5)
     assert far[o:o + 4].tolist() == pytest.approx([1.0, 1 / 9, 0.0, 0.0])
+
+
+def test_candidate_values_from_engine_numbers():
+    from sts2_env.game.entities import encode_entities
+    strike = {"index": 0, "id": "CARD.STRIKE_IRONCLAD", "cost": 1, "can_play": True, "target_type": "AnyEnemy",
+              "stats": {"damage": 6}, "damage_by_target": [{"target_index": 0, "damage": 6}, {"target_index": 1, "damage": 6}]}
+    defend = {"index": 1, "id": "CARD.DEFEND_IRONCLAD", "cost": 1, "can_play": True, "target_type": "Self", "stats": {"block": 5}}
+    state = {"decision": "combat_play", "energy": 2, "player": {"hp": 44, "max_hp": 80, "block": 5},
+             "hand": [strike, defend],
+             "enemies": [{"index": 0, "name": "Toadpole", "hp": 17, "max_hp": 21, "block": 0, "intents": [{"type": "Attack", "damage": 8}]},
+                         {"index": 1, "name": "Toadpole", "hp": 4, "max_hp": 21, "block": 2,
+                          "intents": [{"type": "Attack", "damage": 4, "hits": 3, "total_damage": 12}]}]}
+    legal = {0: {"action": "end_turn"}, 1: {"action": "play_card", "args": {"card_index": 0, "target_index": 0}},
+             2: {"action": "play_card", "args": {"card_index": 0, "target_index": 1}},
+             3: {"action": "play_card", "args": {"card_index": 1}}}
+    f = encode_entities(state, legal)["cand_num"]
+    # incoming 8 + 12 = 20 against 5 block: 15 gets through
+    assert f[0] == pytest.approx([0, 0, 0, 0, 0, 15 / 30, 0, 2 / 5])
+    assert f[1] == pytest.approx([6 / 30, 0, 6 / 17, 0, 0, 0, 0, 1 / 5])
+    assert f[2] == pytest.approx([4 / 30, 1, 1, 0, 0, 0, 0, 1 / 5])  # 6 - 2 block = 4 = its HP: a kill
+    assert f[3] == pytest.approx([0, 0, 0, 5 / 30, 0, 0, 0, 1 / 5])
+
+
+def test_old_checkpoint_scores_unchanged_with_candidate_values():
+    import torch
+    from sts2_env.game.entity_model import EntityPolicy, collate
+    m = EntityPolicy()
+    old = {k: v for k, v in m.state_dict().items() if not k.startswith("cand_num.")}
+    m2 = EntityPolicy()
+    missing, _ = m2.load_state_dict(old, strict=False)
+    assert all(k.startswith("cand_num.") for k in missing)
+    import numpy as np
+    from sts2_env.game.entities import NUM_DIM, CAND_DIM
+    s = {"tok_type": np.ones(5, np.int64), "tok_id": np.arange(1, 6), "tok_slot": np.zeros(5, np.int64),
+         "tok_num": np.ones((5, NUM_DIM), np.float32), "cand_kind": np.zeros(3, np.int64),
+         "cand_src": np.arange(3), "cand_tgt": -np.ones(3, np.int64), "cand_num": np.ones((3, CAND_DIM), np.float32)}
+    b = collate([s])
+    with torch.no_grad():
+        no_vals = collate([{k: v for k, v in s.items() if k != "cand_num"}])
+        assert torch.equal(m2(b)[0], m2(no_vals)[0])

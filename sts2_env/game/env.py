@@ -279,6 +279,7 @@ class STS2GameEnv(gymnasium.Env):
         response_timeout: float = 30.0,
         prefetch_reset: bool = True,
         boss_save_dir: str | None = None,
+        reuse_engine: bool = False,
     ):
         super().__init__()
         if boss_practice_mode:
@@ -311,6 +312,10 @@ class STS2GameEnv(gymnasium.Env):
         self.prefetch_reset = prefetch_reset
         # Where to keep the game's own save at each act boss's map choice (boss restarts, train_entity --boss-restart)
         self.boss_save_dir = boss_save_dir
+        # One engine process for many runs (the game's own RunManager.CleanUp between them, sts2-cli patch):
+        # skips ~1 s of process start per run; same seed and actions give the same run as a fresh process.
+        self.reuse_engine = reuse_engine
+        self._runs_in_process = 0
         self._spare = None
         self._state: dict | None = None
         self._episode_ended = False
@@ -327,7 +332,10 @@ class STS2GameEnv(gymnasium.Env):
             start["acts"] = list(opts["acts"])
         self._stats: Counter = Counter()
         load = opts.get("load_save")
-        state = self._load_save(load) if load else self._take_spare(self._run_seed)
+        if self.reuse_engine:
+            state = self._reuse({"cmd": "load_save", "path": os.path.abspath(load)} if load else start)
+        else:
+            state = (self._take_spare("load:" + load) or self._load_save(load)) if load else self._take_spare(self._run_seed)
         loaded = bool(load) and state is not None
         error = None
         for _ in range(0 if state is not None else 2):  # one retry with a fresh process
@@ -370,9 +378,28 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_curses = self._curses()
         self._prev_phase_was_rest = self._phase == RunManager.PHASE_REST_SITE
         self._prev_floor = self.total_floor
-        if self.prefetch_reset and self._spare is None:  # a boss restart leaves the next run's spare waiting
-            self._prefetch(opts.get("next_run_seed"))
+        if self.prefetch_reset and not self.reuse_engine and self._spare is None:  # a boss restart leaves the next run's spare waiting
+            self._prefetch(opts.get("next_run_seed"), opts.get("next_load_save"))
         return self._encode(), self._build_info()
+
+    REUSE_MAX_RUNS = 200  # ponytail: a fresh process now and then bounds any slow leak in the engine
+
+    def _reuse(self, cmd: dict) -> dict | None:
+        """Start the next run in the engine process the last one used (None: start a fresh process)."""
+        if not self._client.alive or self._runs_in_process >= self.REUSE_MAX_RUNS:
+            self._client.close()
+            self._runs_in_process = 0
+            if cmd["cmd"] == "load_save":
+                return self._load_save(cmd["path"])
+            return None
+        try:
+            self._runs_in_process += 1
+            return self._auto_resolve(self._client.request(cmd))
+        except GameEngineError as exc:
+            logger.warning("STS2GameEnv: reused engine failed, starting a fresh one: %s", exc)
+            self._client.close()
+            self._runs_in_process = 0
+            return None
 
     def _load_save(self, path: str) -> dict | None:
         """A fresh engine on the game's save at *path* (state at an act boss's map choice)."""
@@ -403,7 +430,7 @@ class STS2GameEnv(gymnasium.Env):
         return {"cmd": "start_run", "character": self.character_id,
                 "seed": seed, "ascension": self.ascension_level}
 
-    def _prefetch(self, seed: str | None = None) -> None:
+    def _prefetch(self, seed: str | None = None, load: str | None = None) -> None:
         """Start the next run's engine in the background while this run plays.
 
         Every run needs a fresh process and start_run costs ~0.7 s, which in a
@@ -415,17 +442,19 @@ class STS2GameEnv(gymnasium.Env):
         """
         seed = seed or str(int(copy.deepcopy(self.np_random).integers(0, INT_MAX_EXCLUSIVE)))
         client, box = GameClient(self._cli_dir, timeout=self._timeout), {}
+        cmd = {"cmd": "load_save", "path": os.path.abspath(load)} if load else self._start_cmd(seed)
+        key = "load:" + load if load else seed  # what reset() asks _take_spare for
 
         def run() -> None:
             try:
                 client.start()
-                box["state"] = client.request(self._start_cmd(seed))
+                box["state"] = client.request(cmd)
             except GameEngineError as exc:
                 box["error"] = exc
 
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
-        self._spare = (seed, client, thread, box)
+        self._spare = (key, client, thread, box)
 
     def _take_spare(self, seed: str) -> dict | None:
         spare, self._spare = self._spare, None
@@ -509,7 +538,8 @@ class STS2GameEnv(gymnasium.Env):
         if terminated or truncated:
             self._episode_ended = True
             self._is_over, self._won = terminated, won
-            self._client.close()
+            if not self.reuse_engine or self._engine_error:  # an engine that failed starts over
+                self._client.close()
         return obs, float(reward), terminated, truncated, self._build_info()
 
     def entities(self) -> dict:
