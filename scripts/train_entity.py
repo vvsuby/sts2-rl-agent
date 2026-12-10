@@ -243,7 +243,8 @@ def resources() -> dict:
         except psutil.Error:
             pass
     out = {"ram_gb": rss / 2**30, "free_gb": psutil.virtual_memory().available / 2**30, "engines": engines,
-           "main_gb": getattr(me.memory_info(), "private", me.memory_info().rss) / 2**30}  # the learner alone
+           "main_gb": getattr(me.memory_info(), "private", me.memory_info().rss) / 2**30,  # the learner alone
+           "threads": me.num_threads()}
     if torch.cuda.is_available():
         out["gpu_gb"] = torch.cuda.max_memory_allocated() / 2**30
         out["gpu_res_gb"] = torch.cuda.memory_reserved() / 2**30
@@ -474,6 +475,9 @@ def ppo(a) -> None:
             torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
         return out
 
+    # one collector thread for the whole run: CPU ops in each new thread got a fresh OpenMP team of 15
+    # threads that never exits (long2: 5,600 threads after 370 updates, collection 2x slower)
+    ex = concurrent.futures.ThreadPoolExecutor(1) if a.overlap else None
     try:
         pending = rollout() if a.overlap else None
         while not run.done():
@@ -481,11 +485,10 @@ def ppo(a) -> None:
             t = time.time()
             data = _gae(trajs, last, a.gamma, a.lam)
             if a.overlap:
-                with concurrent.futures.ThreadPoolExecutor(1) as ex:
-                    nxt = ex.submit(rollout)
-                    stats = update(data)
-                    update_s = time.time() - t
-                    pending = nxt.result()
+                nxt = ex.submit(rollout)
+                stats = update(data)
+                update_s = time.time() - t
+                pending = nxt.result()
                 actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
                 stats["wait_collect_s"] = time.time() - t - update_s
             else:
@@ -502,6 +505,8 @@ def ppo(a) -> None:
             if not run.end_update(len(data), col, **stats):
                 break
     finally:
+        if ex is not None:
+            ex.shutdown()
         col.close()
         run.close()
 
