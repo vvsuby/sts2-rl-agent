@@ -15,6 +15,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
     from sts2_env.game.env import STS2GameEnv
     env_kwargs = dict(env_kwargs)
     restart = env_kwargs.pop("boss_restart", 0.0)  # share of runs that start at a saved act boss's map choice
+    by_act = env_kwargs.pop("restart_by_act", False)  # pick the act first, so act 2/3 bosses get as much practice as act 1
     env = STS2GameEnv(**env_kwargs)
     rng = np.random.default_rng(seed)
     draw = lambda: str(int(rng.integers(seed_min, 1 << 30)))  # never an evaluation seed
@@ -37,6 +38,10 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
                 except OSError:
                     pass
             saves = saves[-BOSS_SAVES_KEPT:]
+        if by_act and saves:
+            acts = sorted({f.rsplit("_", 2)[1] for f in saves})  # name: <seed>_a<act>_f<floor>.save
+            act = acts[int(rng.integers(len(acts)))]
+            saves = [f for f in saves if f.rsplit("_", 2)[1] == act]
         return os.path.join(folder, saves[int(rng.integers(len(saves)))]) if saves else None
 
     def pick():  # the next run: a saved boss map choice or a fresh seed (its engine is prefetched)

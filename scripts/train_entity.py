@@ -350,7 +350,8 @@ def _env_kwargs(a) -> dict:
     if getattr(a, "rewards", None):
         kw["rewards"] = json.loads(open(a.rewards).read() if os.path.isfile(a.rewards) else a.rewards)  # JSON or a file
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
-        kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"))
+        kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"),
+                  restart_by_act=getattr(a, "restart_by_act", False))
     return kw
 
 
@@ -723,6 +724,8 @@ def main() -> None:
                            help="collect the next rollout with a copy of the model during each update")
             p.add_argument("--boss-restart", type=float, default=0.0,
                            help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
+            p.add_argument("--restart-by-act", action="store_true",
+                           help="boss restarts pick an act uniformly first (more act 2/3 boss practice)")
         else:
             p.add_argument("--teacher", required=True)
             p.add_argument("--lr", type=float, default=3e-4)
