@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import threading
+from types import SimpleNamespace
 from collections import Counter
 from typing import Any
 
@@ -273,6 +274,7 @@ class STS2GameEnv(gymnasium.Env):
         include_map_lookahead: bool = False,
         include_future_intents: bool = False,
         heuristic_shaping: bool = False,
+        rewards: dict | None = None,
         end_on_act_clear: bool = False,
         render_mode: str | None = None,
         cli_dir: str | None = None,
@@ -304,6 +306,11 @@ class STS2GameEnv(gymnasium.Env):
         self.max_acts = max_acts
         self.reward_shaping = reward_shaping
         self.heuristic_shaping = heuristic_shaping
+        # reward constants of run_env, with per-env overrides (e.g. {"REWARD_WIN": 4.0})
+        self.R = SimpleNamespace(**{k: getattr(R, k) for k in dir(R) if k.startswith(("REWARD_", "SHAPING_"))})
+        unknown = set(rewards or {}) - set(vars(self.R))
+        assert not unknown, f"unknown reward constants: {unknown}"
+        vars(self.R).update(rewards or {})
         self.terminate_after_first_combat = terminate_after_first_combat
         self.end_on_act_clear = end_on_act_clear
         self.render_mode = render_mode
@@ -524,9 +531,9 @@ class STS2GameEnv(gymnasium.Env):
         self._timed_out = truncated and self._engine_error is None
 
         if terminated:
-            reward = R.REWARD_WIN if won else R.REWARD_DEATH
+            reward = self.R.REWARD_WIN if won else self.R.REWARD_DEATH
         elif self._timed_out:
-            reward = R.REWARD_TIMEOUT
+            reward = self.R.REWARD_TIMEOUT
         else:
             reward = 0.0
         if self.reward_shaping:
@@ -730,18 +737,18 @@ class STS2GameEnv(gymnasium.Env):
         bonus = 0.0
         floor, act_index = self.total_floor, self._act - 1
         if floor > self._prev_total_floor:
-            bonus += R.SHAPING_FLOOR_BONUS * (floor - self._prev_total_floor)
+            bonus += self.R.SHAPING_FLOOR_BONUS * (floor - self._prev_total_floor)
         if not terminated and act_index > self._prev_act_index:
-            bonus += R.SHAPING_ACT_CLEAR_BONUS * (act_index - self._prev_act_index)
+            bonus += self.R.SHAPING_ACT_CLEAR_BONUS * (act_index - self._prev_act_index)
         if combat_won:
-            bonus += R.SHAPING_COMBAT_WIN_BONUS
-        if R.SHAPING_HP_DELTA_WEIGHT != 0.0:
+            bonus += self.R.SHAPING_COMBAT_WIN_BONUS
+        if self.R.SHAPING_HP_DELTA_WEIGHT != 0.0:
             p = self._state.get("player") or {}
             ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
-            bonus += R.SHAPING_HP_DELTA_WEIGHT * (ratio - self._prev_hp_ratio)
+            bonus += self.R.SHAPING_HP_DELTA_WEIGHT * (ratio - self._prev_hp_ratio)
             self._prev_hp_ratio = ratio
-        if R.SHAPING_ENEMY_DAMAGE_WEIGHT != 0.0:
-            bonus += R.SHAPING_ENEMY_DAMAGE_WEIGHT * self._enemy_hp_drop()
+        if self.R.SHAPING_ENEMY_DAMAGE_WEIGHT != 0.0:
+            bonus += self.R.SHAPING_ENEMY_DAMAGE_WEIGHT * self._enemy_hp_drop()
         self._prev_total_floor, self._prev_act_index = floor, act_index
         return bonus
 
@@ -755,17 +762,17 @@ class STS2GameEnv(gymnasium.Env):
             kills, hp_loss = self._prev_alive - alive, self._prev_player_hp - hp
             if kills > 0:
                 full = hp_loss < (p.get("max_hp") or 1) * R.HEURISTIC_HP_LOSS_FRAC
-                bonus += (R.SHAPING_HEURISTIC_KILL_BONUS if full else R.SHAPING_HEURISTIC_RISKY_KILL_BONUS) * kills
+                bonus += (self.R.SHAPING_HEURISTIC_KILL_BONUS if full else self.R.SHAPING_HEURISTIC_RISKY_KILL_BONUS) * kills
             self._prev_alive, self._prev_player_hp = alive, hp
         elif not self._in_combat:
             self._prev_alive, self._prev_player_hp = 0, p.get("hp") or 0
         is_rest = self._phase == RunManager.PHASE_REST_SITE
         if self._prev_phase_was_rest and not is_rest and self._prev_floor >= 15:
-            bonus += R.SHAPING_HEURISTIC_PREBOSS_REST
+            bonus += self.R.SHAPING_HEURISTIC_PREBOSS_REST
         self._prev_phase_was_rest = is_rest
         curses = self._curses()
         if curses > self._prev_curses:
-            bonus -= R.SHAPING_HEURISTIC_CURSE_PICK_PENALTY * (curses - self._prev_curses)
+            bonus -= self.R.SHAPING_HEURISTIC_CURSE_PICK_PENALTY * (curses - self._prev_curses)
         self._prev_curses = curses
         self._prev_floor = self.total_floor
         return bonus

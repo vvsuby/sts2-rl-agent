@@ -154,3 +154,17 @@ def test_old_checkpoint_scores_unchanged_with_candidate_values():
     with torch.no_grad():
         no_vals = collate([{k: v for k, v in s.items() if k != "cand_num"}])
         assert torch.equal(m2(b)[0], m2(no_vals)[0])
+
+
+def test_reward_overrides_are_per_env(tmp_path):
+    import pytest
+    from sts2_env.game.env import STS2GameEnv
+    from sts2_env.gym_env import run_env as R
+    dll = tmp_path / "src/Sts2Headless/bin/Debug/net9.0/Sts2Headless.dll"
+    dll.parent.mkdir(parents=True)
+    dll.touch()  # no engine is started: only the constructor runs
+    env = STS2GameEnv(cli_dir=tmp_path, rewards={"REWARD_WIN": 4.0, "SHAPING_ENEMY_DAMAGE_WEIGHT": 0.0})
+    assert env.R.REWARD_WIN == 4.0 and env.R.SHAPING_ENEMY_DAMAGE_WEIGHT == 0.0
+    assert R.REWARD_WIN == 1.0 and STS2GameEnv(cli_dir=tmp_path).R.REWARD_WIN == 1.0
+    with pytest.raises(AssertionError):
+        STS2GameEnv(cli_dir=tmp_path, rewards={"REWARD_WINN": 4.0})

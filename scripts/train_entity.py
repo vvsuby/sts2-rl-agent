@@ -347,6 +347,8 @@ def _gae(trajs, last_values, gamma, lam):
 def _env_kwargs(a) -> dict:
     kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts,
               reward_shaping=a.shaping, prefetch_reset=True, reuse_engine=a.reuse_engine)
+    if getattr(a, "rewards", None):
+        kw["rewards"] = json.loads(open(a.rewards).read() if os.path.isfile(a.rewards) else a.rewards)  # JSON or a file
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"))
     return kw
@@ -470,7 +472,7 @@ def ppo(a) -> None:
 
     def update(data):
         with amp:  # --amp: bf16 learner, ~2x faster; logits differ from fp32 by < 0.05, gradient cosine 0.9997
-            out = _ppo_update(model, opt, data, a, dev, anchor)
+            out = _ppo_update(model, opt, data, a, dev, anchor, value_only=run.upd < a.value_warmup)
         if dev == "cuda":  # pieces of many shapes fragment the allocator's cache (2 -> 12 GB reserved for 3 GB
             torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
         return out
@@ -536,7 +538,7 @@ def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:
     return out + [cur] if cur else out
 
 
-def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
+def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> dict:
     model.train()
     adv = torch.tensor([t["adv"] for t in data])
     adv = ((adv - adv.mean()) / (adv.std() + 1e-8)).to(dev)
@@ -575,7 +577,9 @@ def _ppo_update(model, opt, data, a, dev, anchor) -> dict:
                 ooc = getattr(a, "ent_coef_ooc", None)
                 coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
                 loss = pg + a.vf_coef * vf - (coef * ent_s).mean()
-                if anchor is not None:
+                if value_only:  # --value-warmup: fit the critic to new rewards before it steers the policy
+                    loss = a.vf_coef * vf
+                elif anchor is not None:
                     with torch.no_grad():
                         ref = torch.log_softmax(anchor(b)[0], -1)
                     kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1).mean()
@@ -703,6 +707,8 @@ def main() -> None:
                            help="entropy bonus for out-of-combat decisions (default: --ent-coef)")
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")
+            p.add_argument("--value-warmup", type=int, default=0, help="the run folder's first N updates train the value head only")
+            p.add_argument("--rewards", default=None, help="JSON overrides of run_env reward constants, e.g. '{\"REWARD_WIN\": 4}'")
             p.add_argument("--kl-target", type=float, default=0.0,
                            help="adapt lr so the per-update approx KL (moving average) stays near this; 0 = fixed lr")
             p.add_argument("--kl-gain", type=float, default=0.5)
