@@ -126,7 +126,8 @@ def replay(model, env, seed: str) -> tuple[list[str], dict]:
             legal = env._legal()
             action = int(e["cand_action"][order[0]])
             alts = [f"{html.escape(label(s, legal[int(e['cand_action'][k])]))} {prob[k]:.0%}" for k in order[1:3]]
-            note = (f"→ <b>{html.escape(label(s, legal[action]))}</b> <span class=p>{prob[order[0]]:.0%}</span>"
+            now = f" (그때 HP {p.get('hp')}/{p.get('max_hp')})" if legal[action].get("action") == "use_potion" else ""
+            note = (f"→ <b>{html.escape(label(s, legal[action]) + now)}</b> <span class=p>{prob[order[0]]:.0%}</span>"
                     + (f" <span class=alt>(다른 후보: {', '.join(alts)})</span>" if alts else ""))
         if d == "combat_play" and s.get("round") != last_round:
             last_round = s.get("round")
