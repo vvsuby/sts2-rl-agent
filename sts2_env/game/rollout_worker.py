@@ -2,6 +2,7 @@
 torch commits ~1.6 GB of virtual memory, and 16 workers alone hit the system commit limit."""
 from __future__ import annotations
 
+import json
 import logging
 import os
 
@@ -16,6 +17,10 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
     env_kwargs = dict(env_kwargs)
     restart = env_kwargs.pop("boss_restart", 0.0)  # share of runs that start at a saved act boss's map choice
     by_act = env_kwargs.pop("restart_by_act", False)  # pick the act first, so act 2/3 bosses get as much practice as act 1
+    deck_log = env_kwargs.pop("deck_log", None)  # folder: one JSON line per finished run (deck, relics, floor, won)
+    if deck_log:
+        os.makedirs(deck_log, exist_ok=True)
+        deck_file = open(os.path.join(deck_log, f"w{seed}.jsonl"), "a", encoding="utf-8")  # noqa: SIM115 (worker lifetime)
     env = STS2GameEnv(**env_kwargs)
     rng = np.random.default_rng(seed)
     draw = lambda: str(int(rng.integers(seed_min, 1 << 30)))  # never an evaluation seed
@@ -72,6 +77,13 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
 
     def end(reward, info):
         start_floor[0] = env.start_floor  # of the run that just ended
+        if deck_log:
+            p = (env._state or {}).get("player") or {}
+            deck_file.write(json.dumps({
+                "floor": info.get("floor"), "won": bool(info.get("player_won")), "start_floor": env.start_floor,
+                "deck": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
+                "relics": [r.get("id") for r in p.get("relics") or []]}) + chr(10))
+            deck_file.flush()
         fresh()
         e, _, _, _ = observe(0.0)
         return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")},

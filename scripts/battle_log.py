@@ -125,12 +125,67 @@ def waste(s: dict, cmd: dict) -> dict:
     return {}
 
 
+BASICS = ("CARD.STRIKE_IRONCLAD", "CARD.DEFEND_IRONCLAD")
+
+
+def _alive_hp(s: dict) -> int:
+    """Enemy HP left; parts with a placeholder HP (e.g. 999,999,999 on an act-1 boss) do not count."""
+    return sum(min(max(0, e.get("hp") or 0), e.get("max_hp") or 0) for e in s.get("enemies") or []
+               if (e.get("max_hp") or 0) < 100_000)
+
+
+class StyleTracker:
+    """Candidate "fun" measures of one run (no reward, measurement only): per combat how hard and
+    fast it was won and the biggest turn, and the deck at each boss (for synergy analysis later)."""
+
+    def __init__(self):
+        self.combats, self.decks, self.cur, self.turn = [], [], None, None
+
+    def see(self, s: dict, cmd: dict | None, floor: int) -> None:
+        d, p, ctx = s.get("decision"), s.get("player") or {}, s.get("context") or {}
+        if d == "combat_play":
+            if self.cur is None:
+                self.cur = {"room": ctx.get("room_type"), "floor": floor, "hp0": p.get("hp") or 0, "max_hp": p.get("max_hp") or 1,
+                            "enemy_max": sum(e.get("max_hp") or 0 for e in s.get("enemies") or [] if (e.get("max_hp") or 0) < 100_000),
+                            "max_turn_dmg": 0, "max_cards_turn": 0, "rounds": 0}
+                if ctx.get("room_type") == "Boss":
+                    self.decks.append({"floor": floor, "boss": (ctx.get("boss") or {}).get("id"),
+                                       "deck": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
+                                       "types": [c.get("type") for c in p.get("deck") or []],
+                                       "relics": [r.get("id") for r in p.get("relics") or []]})
+            r = s.get("round") or 0
+            if self.turn is None or self.turn["round"] != r:
+                self.turn = {"round": r, "hp": _alive_hp(s), "cards": 0}
+                self.cur["rounds"] = max(self.cur["rounds"], r)
+            if cmd and cmd.get("action") == "play_card":
+                self.turn["cards"] += 1
+                self.cur["max_cards_turn"] = max(self.cur["max_cards_turn"], self.turn["cards"])
+            if cmd and cmd.get("action") == "end_turn":
+                self.cur["max_turn_dmg"] = max(self.cur["max_turn_dmg"], self.turn["hp"] - _alive_hp(s))
+        elif self.cur is not None and d not in ("card_select", None) and d != "game_over":
+            self._close(s, won=True)
+
+    def _close(self, s: dict, won: bool) -> None:
+        c, p = self.cur, s.get("player") or {}
+        if self.turn is not None and won:  # the killing turn ended without end_turn
+            c["max_turn_dmg"] = max(c["max_turn_dmg"], self.turn["hp"])
+        c.update(won=won, hp_lost=c["hp0"] - (p.get("hp") or 0) if won else c["hp0"])
+        self.combats.append(c)
+        self.cur = self.turn = None
+
+    def result(self, final: dict, won_run: bool) -> dict:
+        if self.cur is not None:
+            self._close(final, won=won_run)
+        return {"combats": self.combats, "decks": self.decks}
+
+
 @torch.no_grad()
 def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
     """HTML lines, final info, and one record per model decision (value, reward-to-go, waste, upgrades)."""
     env.reset(options={"run_seed": seed})
     out, last_floor, last_round, last_dec = [], None, None, None
     recs, rewards, smith, prev = [], [], False, None  # prev = (out index of the last move line, its value)
+    style = StyleTracker()
     while True:
         s = env._state or {}
         e = env.entities()
@@ -203,6 +258,7 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             out.append(f"<li>{note}</li>")
             prev = (len(out) - 1, v)
         last_dec = d
+        style.see(s, env._legal().get(action), env.total_floor)
         _, r, term, trunc, info = env.step(action)
         rewards.append(r)
         if term or trunc:
@@ -214,6 +270,7 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             end = "승리 🏆" if info.get("player_won") else ("시간 초과" if trunc else "사망")
             out.append(f"</ul></details><h2>결과: {end} — {info.get('floor')}층, HP {fp.get('hp')}</h2>"
                        f"<p class=deck>최종 덱: {html.escape(deck_text(fp))}</p>")
+            info["style"] = style.result(fs, bool(info.get("player_won")))
             return out, info, recs
 
 
@@ -245,6 +302,76 @@ def _stats_worker(job) -> list[dict]:
         recs += replay(model, env, seed)[2]
     env.close()
     return recs
+
+
+def _style_worker(job) -> list[dict]:
+    a, seeds = job
+    logging.disable(logging.WARNING)
+    torch.set_num_threads(1)
+    model, env = load(a.ckpt).eval(), make_env(a)
+    out = []
+    for seed in seeds:
+        info = replay(model, env, seed)[1]
+        out.append({"seed": seed, "floor": int(info["floor"]), "won": bool(info.get("player_won")), **info["style"]})
+    env.close()
+    return out
+
+
+def spearman(x, y) -> float:
+    """Rank correlation (ties share the mean rank)."""
+    def rank(a):
+        a = np.asarray(a, float)
+        r = np.empty(len(a))
+        r[a.argsort(kind="stable")] = np.arange(len(a))
+        _, inv = np.unique(a, return_inverse=True)
+        return (np.bincount(inv, r) / np.bincount(inv))[inv]
+    if len(x) < 3:
+        return float("nan")
+    return float(np.corrcoef(rank(x), rank(y))[0, 1])
+
+
+def style_summary(runs: list[dict]) -> dict:
+    """Distributions of the candidate fun measures and how each goes with winning (Spearman with the
+    final floor; for deck measures at a boss, with passing that boss)."""
+    q = lambda x: {"p10": round(float(np.percentile(x, 10)), 3), "median": round(float(np.median(x)), 3),  # noqa: E731
+                   "p90": round(float(np.percentile(x, 90)), 3), "mean": round(float(np.mean(x)), 3)} if len(x) else None
+    won_c = [c for r in runs for c in r["combats"] if c["won"]]
+    combat = {
+        "hp_lost_share": [c["hp_lost"] / c["max_hp"] for c in won_c],
+        "rounds": [c["rounds"] for c in won_c],
+        "max_turn_dmg_share": [c["max_turn_dmg"] / max(c["enemy_max"], 1) for c in won_c],
+        "max_turn_dmg": [c["max_turn_dmg"] for c in won_c],
+        "max_cards_turn": [c["max_cards_turn"] for c in won_c],
+    }
+    out = {"runs": len(runs), "won_combats": len(won_c),
+           "one_turn_kills": round(float(np.mean([c["rounds"] <= 1 for c in won_c])), 4),
+           "combat": {k: q(v) for k, v in combat.items()},
+           "boss_combat": {k: q([f(c) for c in won_c if c["room"] == "Boss"]) for k, f in (
+               ("hp_lost_share", lambda c: c["hp_lost"] / c["max_hp"]), ("rounds", lambda c: c["rounds"]),
+               ("max_turn_dmg", lambda c: c["max_turn_dmg"]))}}
+    # per run (mean over its won combats) vs final floor
+    corr = {}
+    for k, f in (("hp_lost_share", lambda c: c["hp_lost"] / c["max_hp"]), ("rounds", lambda c: c["rounds"]),
+                 ("max_turn_dmg_share", lambda c: c["max_turn_dmg"] / max(c["enemy_max"], 1)),
+                 ("max_cards_turn", lambda c: c["max_cards_turn"])):
+        xs, ys = [], []
+        for r in runs:
+            cs = [f(c) for c in r["combats"] if c["won"] and c["room"] == "Monster"]
+            if cs:
+                xs.append(np.mean(cs)); ys.append(r["floor"])
+        corr[k] = round(float(spearman(xs, ys)), 3)
+    out["combat_vs_floor_spearman"] = corr
+    decks = [(dk, r) for r in runs for dk in r["decks"]]
+    def deck_m(dk):
+        n = max(len(dk["deck"]), 1)
+        return {"size": len(dk["deck"]), "upgraded_share": sum(c.endswith("+") for c in dk["deck"]) / n,
+                "basic_share": sum(c.rstrip("+") in BASICS for c in dk["deck"]) / n,
+                "curses": sum(t == "Curse" for t in dk["types"])}
+    dm = [(deck_m(dk), r["floor"] > dk["floor"]) for dk, r in decks]
+    out["boss_decks"] = {k: q([m[k] for m, _ in dm]) for k in ("size", "upgraded_share", "basic_share", "curses")}
+    out["boss_deck_vs_pass_spearman"] = {k: round(float(spearman([m[k] for m, _ in dm], [p for _, p in dm])), 3)
+                                         for k in ("size", "upgraded_share", "basic_share", "curses")}
+    return out
 
 
 def stats(recs: list[dict]) -> dict:
@@ -291,7 +418,19 @@ def main() -> None:
     p.add_argument("--out-dir", default="results/logs")
     p.add_argument("--stats", type=int, help="no logs: play this many dev seeds and write waste + value calibration")
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--style", type=int, help="no logs: play this many dev seeds and write the fun measures")
     a = p.parse_args()
+    if a.style:
+        import multiprocessing as mp
+        seeds = pool_seeds("dev", a.style)
+        with mp.get_context("spawn").Pool(a.workers) as pool:
+            runs = [r for rs in pool.map(_style_worker, [(a, seeds[i::a.workers]) for i in range(a.workers)]) for r in rs]
+        tag = os.path.splitext(os.path.basename(a.ckpt))[0]
+        summary = style_summary(runs)
+        json.dump({"ckpt": a.ckpt, "summary": summary, "runs": runs},
+                  open(f"results/eval/style_{tag}_dev{a.style}.json", "w", encoding="utf-8"), ensure_ascii=False)
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
+        return
     if a.stats:
         import multiprocessing as mp
         seeds = pool_seeds("dev", a.stats)

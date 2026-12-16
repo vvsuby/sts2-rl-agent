@@ -358,6 +358,8 @@ def _env_kwargs(a) -> dict:
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"),
                   restart_by_act=getattr(a, "restart_by_act", False))
+    if getattr(a, "log_decks", False):  # finished runs' decks for card-synergy analysis
+        kw["deck_log"] = os.path.join(a.out, "decks")
     return kw
 
 
@@ -729,6 +731,8 @@ def main() -> None:
             p.add_argument("--amp", action="store_true", help="bf16 autocast for the PPO update")
             p.add_argument("--kl-stop", type=float, default=0.0,
                            help="end the update when a minibatch's approx KL to the acting policy exceeds this")
+            p.add_argument("--log-decks", action="store_true",
+                           help="write each finished training run's deck, relics and floor to <out>/decks/")
             p.add_argument("--obs-v3", action="store_true",
                            help="train the observation v3 layer (card selection purpose, upgrade gains, routes)")
             p.add_argument("--explore-eps", type=float, default=0.0,
