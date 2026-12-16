@@ -350,6 +350,39 @@ def _gae(trajs, last_values, gamma, lam):
     return out
 
 
+def is_combat(o: dict) -> bool:
+    """A combat decision offers an end-turn or play-card candidate (cand_kind 0/1)."""
+    return bool((np.asarray(o["cand_kind"]) <= 1).any())
+
+
+def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc):
+    """--ooc-chain (AlphaDefect's two advantage chains): combat steps keep the per-step GAE; an
+    out-of-combat decision (map, rest site, card pick, shop, event) is credited along the sequence of
+    out-of-combat decisions only, with everything earned until the next one (the fights in between)
+    folded into it. Per step, lam = 0.95 forgets a path or rest choice within the next fight; per
+    out-of-combat decision it reaches about an act ahead. Steps get t["ooc"] for separate normalizing."""
+    data = _gae(trajs, last_values, gamma, lam)
+    for i, tr in trajs.items():
+        ooc = [j for j, t in enumerate(tr) if not is_combat(t["obs"])]
+        adv, nxt_v, nonterm = 0.0, last_values[i], 1.0
+        end = len(tr)  # steps [j, end) belong to decision j
+        for j in reversed(ooc):
+            ret, disc, nt = 0.0, 1.0, 1.0
+            for t in tr[j:end]:
+                ret += disc * t["reward"]
+                disc *= gamma
+                if t["done"]:
+                    nt = 0.0
+                    break
+            if nt == 0.0:  # the episode ended before the next out-of-combat decision
+                adv = 0.0
+            delta = ret + disc * nxt_v * nt - tr[j]["value"]
+            adv = delta + disc * lam_ooc * nt * adv
+            tr[j]["adv"], tr[j]["ret"], tr[j]["ooc"] = adv, adv + tr[j]["value"], True
+            nxt_v, end = tr[j]["value"], j
+    return data
+
+
 def _env_kwargs(a) -> dict:
     kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts,
               reward_shaping=a.shaping, prefetch_reset=True, reuse_engine=a.reuse_engine)
@@ -497,7 +530,8 @@ def ppo(a) -> None:
         while not run.done():
             trajs, last, collect_s = pending if a.overlap else rollout()
             t = time.time()
-            data = _gae(trajs, last, a.gamma, a.lam)
+            data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
+                    else _gae(trajs, last, a.gamma, a.lam))
             if a.overlap:
                 nxt = ex.submit(rollout)
                 stats = update(data)
@@ -555,7 +589,11 @@ def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:
 def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> dict:
     model.train()
     adv = torch.tensor([t["adv"] for t in data])
-    adv = ((adv - adv.mean()) / (adv.std() + 1e-8)).to(dev)
+    grp = torch.tensor([t.get("ooc", False) for t in data])
+    for g in (grp, ~grp) if grp.any() else (~grp,):  # --ooc-chain: the two chains are normalized apart
+        if g.sum() > 1:
+            adv[g] = (adv[g] - adv[g].mean()) / (adv[g].std() + 1e-8)
+    adv = adv.to(dev)
     k_all = torch.tensor([t["k"] for t in data], device=dev)  # built once, indexed per piece
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
     ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
@@ -715,6 +753,9 @@ def main() -> None:
             p.add_argument("--lr", type=float, default=1e-4)
             p.add_argument("--gamma", type=float, default=0.999)
             p.add_argument("--lam", type=float, default=0.95)
+            p.add_argument("--ooc-chain", action="store_true",
+                           help="credit out-of-combat decisions along their own sequence (see _gae_two_chains)")
+            p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
             p.add_argument("--clip", type=float, default=0.2)
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--ent-coef-ooc", type=float, default=None,

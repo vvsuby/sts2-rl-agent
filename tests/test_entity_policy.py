@@ -197,3 +197,18 @@ def test_mixed_log_softmax_keeps_a_floor_on_explore_rows():
     p = lp.exp()
     assert torch.allclose(p.sum(-1), torch.ones(2), atol=1e-5)
     assert p[0, 1] >= 0.05 - 1e-6 and p[1, 1] < 1e-6 and p[0, 2] < 1e-6  # floor eps/n on explore rows only
+
+
+def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
+    import sys
+    sys.path.insert(0, "scripts")
+    from train_entity import _gae_two_chains
+    C, O = {"cand_kind": [0, 1]}, {"cand_kind": [5]}  # combat / out-of-combat candidates
+    step = lambda o, r, v, done=False: {"obs": o, "reward": r, "value": v, "done": done}  # noqa: E731
+    # map pick (ooc), a 3-step fight paying 1.0, rest site (ooc), a fight that ends the run with -1
+    tr = [step(O, 0.0, 0.2), step(C, 0.5, 0.3), step(C, 0.0, 0.3), step(C, 0.5, 0.4),
+          step(O, 0.0, 0.6), step(C, 0.0, 0.5), step(C, -1.0, 0.1, done=True)]
+    _gae_two_chains({0: tr}, {0: 9.0}, gamma=1.0, lam=0.95, lam_ooc=1.0)
+    assert tr[4]["ooc"] and abs(tr[4]["ret"] - (-1.0)) < 1e-6  # rest site: the run ended, no bootstrap
+    assert abs(tr[0]["ret"] - (1.0 - 1.0)) < 1e-6  # map pick sees the fight AND what followed (lam_ooc 1)
+    assert "ooc" not in tr[1]  # combat steps keep the per-step chain
