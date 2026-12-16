@@ -38,7 +38,7 @@ CAND_DIM = 8
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
-NUM3 = 12
+NUM3 = 16  # 12 used by v3; global slot 12 = style weight (train_entity --style); 13-15 spare
 PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
 ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
@@ -122,7 +122,7 @@ def _route_feats(r: dict | None) -> list[float]:
     for t in ROUTE_TYPES:
         lo, hi = r.get(t, (0, 0))
         out += [_n(lo, 5), _n(hi, 5)]
-    return out[:NUM3 - 1] + [_n(r.get("len", 0), 16)]
+    return out[:11] + [_n(r.get("len", 0), 16)]
 
 
 def _global_route(r: dict | None) -> list[float]:
@@ -208,7 +208,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         _n(p.get("deck_size"), 50), _n(len(potions), 5), _n(ascension, 10), _n(state.get("stars"), 10),
         _n(len(selected), 5), float(d == "combat_play")],
         v3=(_onehot(state.get("select_purpose") or "other", PURPOSES) if d == "card_select" else [0.0] * len(PURPOSES))
-        + _global_route(state.get("route_here")))
+        + _global_route(state.get("route_here")) + [float(state.get("style") or 0.0)])
     boss = (ctx.get("boss") or {}).get("id")
     if boss:
         tk.add("option", f"boss:{boss}", [0, 0, 0, 1])
