@@ -212,6 +212,9 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     boss = (ctx.get("boss") or {}).get("id")
     if boss:
         tk.add("option", f"boss:{boss}", [0, 0, 0, 1])
+    boss2 = (ctx.get("second_boss") or {}).get("id")  # Ascension 10: the last act's second boss
+    if boss2:
+        tk.add("option", f"boss:{boss2}", [0, 0, 1, 1])
 
     hand = {}
     for i, c in enumerate(state.get("hand") or []):

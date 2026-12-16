@@ -435,6 +435,8 @@ class STS2GameEnv(gymnasium.Env):
         p = state.get("player") or {}
         self._prev_total_floor = self.total_floor
         self._prev_act_index = self._act - 1
+        self._milestones = 0.0            # milestone reward earned this run, before SHAPING_MILESTONE_SCALE
+        self._final_boss_floors = set()   # floors of the last act's boss fights seen
         self._prev_hp_ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
         self._prev_enemy_hp = self._enemy_hp()
         self._prev_enemies, self._prev_in_combat = state.get("enemies") or [], self._in_combat
@@ -596,6 +598,8 @@ class STS2GameEnv(gymnasium.Env):
             reward = 0.0
         if self.reward_shaping:
             reward += self._shaping_bonus(terminated, combat_won)
+            if won:  # refund the scaled-down milestones in one lump at a clear
+                reward += (1.0 - self.R.SHAPING_MILESTONE_SCALE) * self._milestones
         if self.heuristic_shaping:
             reward += self._heuristic_bonus()
 
@@ -819,12 +823,19 @@ class STS2GameEnv(gymnasium.Env):
 
     def _shaping_bonus(self, terminated: bool, combat_won: bool) -> float:
         """STS2RunEnv._compute_shaping_bonus, computed from the JSON."""
-        bonus = 0.0
+        bonus, milestone = 0.0, 0.0
         floor, act_index = self.total_floor, self._act - 1
         if floor > self._prev_total_floor:
-            bonus += self.R.SHAPING_FLOOR_BONUS * (floor - self._prev_total_floor)
+            milestone += self.R.SHAPING_FLOOR_BONUS * (floor - self._prev_total_floor)
         if not terminated and act_index > self._prev_act_index:
-            bonus += self.R.SHAPING_ACT_CLEAR_BONUS * (act_index - self._prev_act_index)
+            milestone += self.R.SHAPING_ACT_CLEAR_BONUS * (act_index - self._prev_act_index)
+        ctx = self._state.get("context") or {}
+        if self._act >= self.max_acts and self._in_combat and ctx.get("room_type") == "Boss":
+            self._final_boss_floors.add(floor)
+            if len(self._final_boss_floors) == 2 and floor > self._prev_total_floor:  # into the second boss
+                milestone += self.R.SHAPING_FINAL_ACT_BOSS_BONUS
+        self._milestones += milestone
+        bonus += self.R.SHAPING_MILESTONE_SCALE * milestone
         if combat_won:
             bonus += self.R.SHAPING_COMBAT_WIN_BONUS
         if self.R.SHAPING_HP_DELTA_WEIGHT != 0.0:

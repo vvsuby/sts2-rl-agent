@@ -356,6 +356,11 @@ SHAPING_FLOOR_BONUS = 0.03      # per floor advanced (Act 1 ~16 floors -> max ~0
 SHAPING_COMBAT_WIN_BONUS = 0.05 # per combat victory (~10 combats/Act 1 -> ~0.5)
 SHAPING_ACT_CLEAR_BONUS = 0.3   # bonus when an act boss is cleared mid-run
 SHAPING_HP_DELTA_WEIGHT = 0.0   # weight on HP-ratio delta (kept off; high variance)
+# Beating the first of the last act's two bosses (Ascension 10); used by game/env.py only.
+SHAPING_FINAL_ACT_BOSS_BONUS = 0.0
+# Milestones (floors, act bosses) are paid times this scale during a run; the rest of what the
+# run earned is refunded in one lump at a clear, so every cleared run scores the same (game/env.py).
+SHAPING_MILESTONE_SCALE = 1.0
 # Per-step bonus proportional to enemy HP removed this step. Critical for
 # boss-practice mode (no floor/combat-win signal until the boss actually dies)
 # so the agent gets a dense gradient toward "do damage". Tuned so a typical
