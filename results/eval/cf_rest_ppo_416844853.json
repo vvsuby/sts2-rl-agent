@@ -1,0 +1,1945 @@
+{
+ "ckpt": "runs/long4/ppo_416844853.pt",
+ "seeds": 100,
+ "samples": 4,
+ "summary": {
+  "50%-70%": {
+   "smith_minus_heal_greedy_floor": {
+    "mean": -1.06,
+    "ci95": [
+     -3.3,
+     1.36
+    ],
+    "n": 33
+   },
+   "smith_minus_heal_sampled_floor": {
+    "mean": -0.7,
+    "ci95": [
+     -2.32,
+     0.81
+    ],
+    "n": 33
+   },
+   "smith_better_greedy": 2,
+   "heal_better_greedy": 9,
+   "wins_heal_smith_greedy": [
+    0,
+    0
+   ]
+  },
+  "70%-80%": {
+   "smith_minus_heal_greedy_floor": {
+    "mean": -0.8,
+    "ci95": [
+     -3.35,
+     1.6
+    ],
+    "n": 20
+   },
+   "smith_minus_heal_sampled_floor": {
+    "mean": -0.68,
+    "ci95": [
+     -2.36,
+     0.9
+    ],
+    "n": 20
+   },
+   "smith_better_greedy": 3,
+   "heal_better_greedy": 6,
+   "wins_heal_smith_greedy": [
+    1,
+    1
+   ]
+  },
+  "80%-95%": {
+   "smith_minus_heal_greedy_floor": {
+    "mean": -0.19,
+    "ci95": [
+     -2.67,
+     2.37
+    ],
+    "n": 27
+   },
+   "smith_minus_heal_sampled_floor": {
+    "mean": -0.29,
+    "ci95": [
+     -1.8,
+     1.21
+    ],
+    "n": 27
+   },
+   "smith_better_greedy": 6,
+   "heal_better_greedy": 6,
+   "wins_heal_smith_greedy": [
+    0,
+    1
+   ]
+  },
+  "0%-101%": {
+   "smith_minus_heal_greedy_floor": {
+    "mean": -0.7,
+    "ci95": [
+     -2.08,
+     0.74
+    ],
+    "n": 80
+   },
+   "smith_minus_heal_sampled_floor": {
+    "mean": -0.55,
+    "ci95": [
+     -1.47,
+     0.33
+    ],
+    "n": 80
+   },
+   "smith_better_greedy": 11,
+   "heal_better_greedy": 21,
+   "wins_heal_smith_greedy": [
+    1,
+    2
+   ]
+  }
+ },
+ "sites": [
+  {
+   "seed": "1000005",
+   "k": 55,
+   "hp_ratio": 0.7875,
+   "floor": 7,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 31,
+   "HEAL": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 26.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": "Taunt",
+    "sampled_floor": 26.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000025",
+   "k": 135,
+   "hp_ratio": 0.525,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000070",
+   "k": 100,
+   "hp_ratio": 0.8,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 25,
+   "HEAL": {
+    "greedy_floor": 25,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 19.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Unrelenting",
+    "sampled_floor": 23.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000031",
+   "k": 106,
+   "hp_ratio": 0.6111111111111112,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 29,
+   "HEAL": {
+    "greedy_floor": 29,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 23.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 15,
+    "greedy_won": false,
+    "upgraded": "Taunt",
+    "sampled_floor": 27.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000096",
+   "k": 154,
+   "hp_ratio": 0.525,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 30.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 28.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000007",
+   "k": 170,
+   "hp_ratio": 0.5125,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 28.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000047",
+   "k": 79,
+   "hp_ratio": 0.575,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 35,
+   "HEAL": {
+    "greedy_floor": 35,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 25.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 35,
+    "greedy_won": false,
+    "upgraded": "Fight Me!",
+    "sampled_floor": 35.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000067",
+   "k": 272,
+   "hp_ratio": 0.6375,
+   "floor": 32,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 46,
+   "HEAL": {
+    "greedy_floor": 46,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 44.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 44,
+    "greedy_won": false,
+    "upgraded": "Howl from Beyond",
+    "sampled_floor": 38.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000013",
+   "k": 85,
+   "hp_ratio": 0.775,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 30,
+   "HEAL": {
+    "greedy_floor": 30,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 29.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 30,
+    "greedy_won": false,
+    "upgraded": "Bash",
+    "sampled_floor": 30.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000043",
+   "k": 91,
+   "hp_ratio": 0.525,
+   "floor": 12,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 24.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 25.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000053",
+   "k": 365,
+   "hp_ratio": 0.7126436781609196,
+   "floor": 32,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Relax",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000088",
+   "k": 126,
+   "hp_ratio": 0.5625,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 43.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 46.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000019",
+   "k": 564,
+   "hp_ratio": 0.5454545454545454,
+   "floor": 47,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 48.0,
+    "sampled_win": 0.25
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 48.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000044",
+   "k": 47,
+   "hp_ratio": 0.75,
+   "floor": 7,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 42,
+   "HEAL": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 31.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000054",
+   "k": 53,
+   "hp_ratio": 0.7241379310344828,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 36,
+   "HEAL": {
+    "greedy_floor": 36,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Dismantle",
+    "sampled_floor": 30.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000089",
+   "k": 70,
+   "hp_ratio": 0.875,
+   "floor": 7,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 40,
+   "HEAL": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 34.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 26.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000005",
+   "k": 103,
+   "hp_ratio": 0.875,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 31,
+   "HEAL": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 27.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 29.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000035",
+   "k": 65,
+   "hp_ratio": 0.8850574712643678,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 22,
+   "HEAL": {
+    "greedy_floor": 22,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 24.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 22,
+    "greedy_won": false,
+    "upgraded": "Fight Me!",
+    "sampled_floor": 22.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000070",
+   "k": 151,
+   "hp_ratio": 0.7625,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 25,
+   "HEAL": {
+    "greedy_floor": 25,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 18.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000041",
+   "k": 61,
+   "hp_ratio": 0.55,
+   "floor": 7,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 29.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 28,
+    "greedy_won": false,
+    "upgraded": "Taunt",
+    "sampled_floor": 32.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000096",
+   "k": 179,
+   "hp_ratio": 0.725,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 27.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 30.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000017",
+   "k": 54,
+   "hp_ratio": 0.9080459770114943,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 30.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 24,
+    "greedy_won": false,
+    "upgraded": "Salvo",
+    "sampled_floor": 25.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000047",
+   "k": 268,
+   "hp_ratio": 0.7625,
+   "floor": 24,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 35,
+   "HEAL": {
+    "greedy_floor": 35,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 35.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 35,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 34.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000077",
+   "k": 301,
+   "hp_ratio": 0.7125,
+   "floor": 29,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": true,
+    "upgraded": null,
+    "sampled_floor": 48.0,
+    "sampled_win": 0.5
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": true,
+    "upgraded": "Impervious",
+    "sampled_floor": 45.5,
+    "sampled_win": 0.25
+   }
+  },
+  {
+   "seed": "1000018",
+   "k": 166,
+   "hp_ratio": 0.925,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 22,
+   "HEAL": {
+    "greedy_floor": 22,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 23,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 29.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000043",
+   "k": 421,
+   "hp_ratio": 0.5208333333333334,
+   "floor": 42,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 48.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 45.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000063",
+   "k": 121,
+   "hp_ratio": 0.8375,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 22.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Fisticuffs",
+    "sampled_floor": 24.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000088",
+   "k": 248,
+   "hp_ratio": 0.9375,
+   "floor": 25,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 44.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Break",
+    "sampled_floor": 44.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000024",
+   "k": 128,
+   "hp_ratio": 0.8625,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 26.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 27.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000044",
+   "k": 219,
+   "hp_ratio": 0.6888888888888889,
+   "floor": 24,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 42,
+   "HEAL": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 39.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": "Mangle",
+    "sampled_floor": 38.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000054",
+   "k": 69,
+   "hp_ratio": 0.8390804597701149,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 36,
+   "HEAL": {
+    "greedy_floor": 36,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 38.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Dismantle",
+    "sampled_floor": 30.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000089",
+   "k": 160,
+   "hp_ratio": 0.6222222222222222,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 40,
+   "HEAL": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 35.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": "Fight Me!",
+    "sampled_floor": 20.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000015",
+   "k": 77,
+   "hp_ratio": 0.625,
+   "floor": 9,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 31,
+   "HEAL": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 34.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 45,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 31.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000040",
+   "k": 204,
+   "hp_ratio": 0.6703296703296703,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 38,
+   "HEAL": {
+    "greedy_floor": 38,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 23.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 38,
+    "greedy_won": false,
+    "upgraded": "Flame Barrier",
+    "sampled_floor": 21.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000080",
+   "k": 127,
+   "hp_ratio": 0.6373626373626373,
+   "floor": 12,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 23,
+   "HEAL": {
+    "greedy_floor": 23,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 23.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 46,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 22.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000051",
+   "k": 128,
+   "hp_ratio": 0.5625,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 22.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000002",
+   "k": 104,
+   "hp_ratio": 0.8875,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 31.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Stampede",
+    "sampled_floor": 31.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000017",
+   "k": 275,
+   "hp_ratio": 0.8850574712643678,
+   "floor": 27,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000052",
+   "k": 88,
+   "hp_ratio": 0.7,
+   "floor": 12,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 24,
+   "HEAL": {
+    "greedy_floor": 24,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 23.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 24,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 22.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000087",
+   "k": 118,
+   "hp_ratio": 0.6,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 25,
+   "HEAL": {
+    "greedy_floor": 25,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 25.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 25,
+    "greedy_won": false,
+    "upgraded": "Demon Form",
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000023",
+   "k": 102,
+   "hp_ratio": 0.7875,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 14,
+   "HEAL": {
+    "greedy_floor": 14,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 14.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 13,
+    "greedy_won": false,
+    "upgraded": "Fight Me!",
+    "sampled_floor": 14.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000043",
+   "k": 456,
+   "hp_ratio": 0.5208333333333334,
+   "floor": 44,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 48.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 47.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000063",
+   "k": 183,
+   "hp_ratio": 0.575,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Fisticuffs",
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000093",
+   "k": 54,
+   "hp_ratio": 0.7241379310344828,
+   "floor": 9,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 37,
+   "HEAL": {
+    "greedy_floor": 37,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 29.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 37,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 29.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000029",
+   "k": 32,
+   "hp_ratio": 0.825,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 37,
+   "HEAL": {
+    "greedy_floor": 37,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 36.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Taunt",
+    "sampled_floor": 37.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000049",
+   "k": 51,
+   "hp_ratio": 0.7375,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 31.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Setup Strike",
+    "sampled_floor": 36.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000054",
+   "k": 207,
+   "hp_ratio": 0.6781609195402298,
+   "floor": 24,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 36,
+   "HEAL": {
+    "greedy_floor": 36,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 36.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Assassinate",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000089",
+   "k": 226,
+   "hp_ratio": 0.6666666666666666,
+   "floor": 24,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 40,
+   "HEAL": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 41.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": "Taunt",
+    "sampled_floor": 36.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000015",
+   "k": 96,
+   "hp_ratio": 0.9,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 31,
+   "HEAL": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 28.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 45,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 36.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000045",
+   "k": 77,
+   "hp_ratio": 0.8375,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 43,
+   "HEAL": {
+    "greedy_floor": 43,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 42.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 38.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000001",
+   "k": 126,
+   "hp_ratio": 0.7125,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 23,
+   "HEAL": {
+    "greedy_floor": 23,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 28.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000076",
+   "k": 259,
+   "hp_ratio": 0.7125,
+   "floor": 29,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 34.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000002",
+   "k": 133,
+   "hp_ratio": 0.8875,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 31.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Stampede",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000032",
+   "k": 144,
+   "hp_ratio": 0.5875,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 24,
+   "HEAL": {
+    "greedy_floor": 24,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 24.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 24,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 28.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000052",
+   "k": 120,
+   "hp_ratio": 0.76,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 24,
+   "HEAL": {
+    "greedy_floor": 24,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 22.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 22.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000087",
+   "k": 148,
+   "hp_ratio": 0.5625,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 25,
+   "HEAL": {
+    "greedy_floor": 25,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 25.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 25,
+    "greedy_won": false,
+    "upgraded": "Demon Form",
+    "sampled_floor": 24.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000033",
+   "k": 102,
+   "hp_ratio": 0.7125,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 23,
+   "HEAL": {
+    "greedy_floor": 23,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Unrelenting",
+    "sampled_floor": 27.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000048",
+   "k": 296,
+   "hp_ratio": 0.65,
+   "floor": 25,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 42.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Unrelenting",
+    "sampled_floor": 42.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000068",
+   "k": 62,
+   "hp_ratio": 0.8125,
+   "floor": 7,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 8,
+   "HEAL": {
+    "greedy_floor": 8,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 11.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 14,
+    "greedy_won": false,
+    "upgraded": "Unrelenting",
+    "sampled_floor": 14.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000093",
+   "k": 166,
+   "hp_ratio": 0.7471264367816092,
+   "floor": 24,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 37,
+   "HEAL": {
+    "greedy_floor": 37,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 39.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 43,
+    "greedy_won": false,
+    "upgraded": "Break",
+    "sampled_floor": 38.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000029",
+   "k": 259,
+   "hp_ratio": 0.6625,
+   "floor": 27,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 37,
+   "HEAL": {
+    "greedy_floor": 37,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 34.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 34.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000049",
+   "k": 139,
+   "hp_ratio": 0.675,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Unrelenting",
+    "sampled_floor": 34.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000059",
+   "k": 323,
+   "hp_ratio": 0.8404255319148937,
+   "floor": 32,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 42,
+   "HEAL": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 43.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 42,
+    "greedy_won": false,
+    "upgraded": "Mangle",
+    "sampled_floor": 41.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000089",
+   "k": 254,
+   "hp_ratio": 0.8222222222222222,
+   "floor": 28,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 40,
+   "HEAL": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 38.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 40,
+    "greedy_won": false,
+    "upgraded": "Taunt",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000025",
+   "k": 108,
+   "hp_ratio": 0.5125,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 24.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Fight Me!",
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000065",
+   "k": 108,
+   "hp_ratio": 0.825,
+   "floor": 13,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 26.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 29.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000021",
+   "k": 146,
+   "hp_ratio": 0.85,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 28,
+   "HEAL": {
+    "greedy_floor": 28,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 26.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 28,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 32.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000081",
+   "k": 67,
+   "hp_ratio": 0.725,
+   "floor": 7,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 15.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Bash",
+    "sampled_floor": 16.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000002",
+   "k": 494,
+   "hp_ratio": 0.6710526315789473,
+   "floor": 44,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 48.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": "Grand Finale",
+    "sampled_floor": 48.0,
+    "sampled_win": 0.25
+   }
+  },
+  {
+   "seed": "1000042",
+   "k": 98,
+   "hp_ratio": 0.8118811881188119,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 31,
+   "HEAL": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 28.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 48,
+    "greedy_won": true,
+    "upgraded": "Uppercut",
+    "sampled_floor": 26.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000067",
+   "k": 120,
+   "hp_ratio": 0.875,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 46,
+   "HEAL": {
+    "greedy_floor": 46,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 38.5,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 46,
+    "greedy_won": false,
+    "upgraded": "Uppercut",
+    "sampled_floor": 42.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000092",
+   "k": 158,
+   "hp_ratio": 0.5,
+   "floor": 12,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 19.75,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Offering",
+    "sampled_floor": 24.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000038",
+   "k": 70,
+   "hp_ratio": 0.675,
+   "floor": 9,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 24,
+   "HEAL": {
+    "greedy_floor": 24,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 23.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 22.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000053",
+   "k": 186,
+   "hp_ratio": 0.875,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 30.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Unrelenting",
+    "sampled_floor": 24.25,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000078",
+   "k": 146,
+   "hp_ratio": 0.8850574712643678,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 31,
+   "HEAL": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 26.25,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 31,
+    "greedy_won": false,
+    "upgraded": "Bludgeon",
+    "sampled_floor": 28.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000019",
+   "k": 204,
+   "hp_ratio": 0.6470588235294118,
+   "floor": 16,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 48,
+   "HEAL": {
+    "greedy_floor": 48,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 34.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Perfected Strike",
+    "sampled_floor": 40.5,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000034",
+   "k": 105,
+   "hp_ratio": 0.8125,
+   "floor": 11,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 22,
+   "HEAL": {
+    "greedy_floor": 22,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 22.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 22,
+    "greedy_won": false,
+    "upgraded": "Fight Me!",
+    "sampled_floor": 23.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000049",
+   "k": 298,
+   "hp_ratio": 0.6375,
+   "floor": 32,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 33,
+   "HEAL": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Break",
+    "sampled_floor": 33.0,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000079",
+   "k": 75,
+   "hp_ratio": 0.8625,
+   "floor": 8,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 27,
+   "HEAL": {
+    "greedy_floor": 27,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 27.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 33,
+    "greedy_won": false,
+    "upgraded": "Unrelenting",
+    "sampled_floor": 28.75,
+    "sampled_win": 0.0
+   }
+  },
+  {
+   "seed": "1000094",
+   "k": 34,
+   "hp_ratio": 0.7375,
+   "floor": 7,
+   "chosen": "휴식(회복)",
+   "p_smith": 0.0,
+   "eval_floor": 17,
+   "HEAL": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": null,
+    "sampled_floor": 17.0,
+    "sampled_win": 0.0
+   },
+   "SMITH": {
+    "greedy_floor": 17,
+    "greedy_won": false,
+    "upgraded": "Infernal Blade",
+    "sampled_floor": 23.75,
+    "sampled_win": 0.0
+   }
+  }
+ ]
+}
