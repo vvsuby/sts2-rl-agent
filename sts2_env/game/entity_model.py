@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from sts2_env.game.entities import CAND_DIM, KINDS, NUM_DIM, TYPES, VOCAB
+from sts2_env.game.entities import CAND_DIM, KINDS, NUM3, NUM_DIM, TYPES, VOCAB
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -38,13 +38,17 @@ class EntityPolicy(nn.Module):
         self.cand_num = nn.Linear(CAND_DIM, d)
         nn.init.zeros_(self.cand_num.weight)
         nn.init.zeros_(self.cand_num.bias)
+        # Observation v3 numbers per token (entities.NUM3); zero at the start for the same reason.
+        self.num3 = nn.Linear(NUM3, d)
+        nn.init.zeros_(self.num3.weight)
+        nn.init.zeros_(self.num3.bias)
         self.score = nn.Sequential(nn.Linear(4 * d, d), nn.GELU(), nn.Linear(d, 1))
         self.value = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
 
     def forward(self, b: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
         """(logits [B, C], -1e9 on padding so masked terms stay finite in gradients, value [B])."""
         x = (self.id_emb(b["tok_id"]) + self.type_emb(b["tok_type"])
-             + self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1)) + self.num(b["tok_num"]))
+             + self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1)) + self.num(b["tok_num"]) + self.num3(b["tok_num3"]))
         h = self.norm(self.enc(x, src_key_padding_mask=~b["tok_mask"]))
         g = h[:, 0]
         hz = torch.cat([h, torch.zeros_like(h[:, :1])], 1)  # index T = "no token"
@@ -80,6 +84,7 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
     out = {
         "tok_type": np.zeros((B, T), np.int64), "tok_id": np.zeros((B, T), np.int64),
         "tok_slot": np.zeros((B, T), np.int64), "tok_num": np.zeros((B, T, NUM_DIM), np.float32),
+        "tok_num3": np.zeros((B, T, NUM3), np.float32), "explore": np.zeros(B, np.float32),
         "tok_mask": np.zeros((B, T), bool),
         "cand_kind": np.zeros((B, C), np.int64), "cand_src": np.full((B, C), -1, np.int64),
         "cand_tgt": np.full((B, C), -1, np.int64), "cand_mask": np.zeros((B, C), bool),
@@ -95,8 +100,23 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
             out[k][i, :c] = s[k]
         if "cand_num" in s:  # samples saved before the field existed stay zero
             out["cand_num"][i, :c] = s["cand_num"]
+        if "tok_num3" in s:
+            out["tok_num3"][i, :n] = s["tok_num3"]
+        out["explore"][i] = s.get("explore", 0.0)
         out["cand_mask"][i, :c] = True
     return {k: torch.as_tensor(v, device=device) for k, v in out.items()}
+
+
+def mixed_log_softmax(logits: torch.Tensor, explore: torch.Tensor, eps: float) -> torch.Tensor:
+    """Log-probabilities of the acting policy: in rows with explore = 1 a share *eps* of the choice is
+    uniform over the legal candidates (logits > -1e8), so a rest-site option never drops to ~0%."""
+    lp = torch.log_softmax(logits, -1)
+    if eps <= 0:
+        return lp
+    legal = logits > -1e8
+    uni = torch.where(legal, -torch.log(legal.sum(-1, keepdim=True).clamp(min=1).float()), torch.full_like(lp, -1e9))
+    mix = torch.logaddexp(lp + float(np.log1p(-eps)), uni + float(np.log(eps)))
+    return torch.where(explore[:, None] > 0, mix, lp)
 
 
 class GraphedPolicy:

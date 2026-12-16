@@ -1,5 +1,5 @@
 # Keep a detached training run going: whenever its process ends (RAM guard, crash) relaunch it with
-# --resume, unless it stopped on a STOP file or three relaunches in a row made no update.
+# --resume, unless it stopped on a STOP file, reached --steps, or three relaunches in a row made no update.
 #
 #   Start-Process powershell -WindowStyle Hidden -ArgumentList "-ExecutionPolicy Bypass -File scripts/keep_running.ps1 ppo --out runs/long5 ..."
 #
@@ -20,7 +20,7 @@ while ($true) {
     while (Get-Process -Id $id -ErrorAction SilentlyContinue) { Start-Sleep 30 }
     $last = (Get-Content "$out/stdout.log" -Tail 2) -join " | "
     Add-Content "$out/keep.log" "$(Get-Date -Format s) pid $id ended: $last"
-    if ($last -match "STOP file") { break }
+    if ($last -match "STOP file|DONE: --steps reached") { break }
     if ((& $rows) -gt $before) { $idle = 0 } else { $idle++ }
     if ($idle -ge 3) { Add-Content "$out/keep.log" "3 relaunches without an update: giving up"; break }
     Start-Sleep 120  # let memory settle

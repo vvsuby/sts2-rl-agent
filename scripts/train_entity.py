@@ -35,7 +35,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, n_params
+from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, mixed_log_softmax, n_params
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
 TRAIN_SEED_MIN = 10_000_000
@@ -54,12 +54,15 @@ def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
     os.replace(path + ".tmp", path)
 
 
+ZERO_INIT = ("cand_num.", "num3.")  # layers added later, zero at the start: older checkpoints act unchanged
+
+
 def load(path: str, device="cpu") -> EntityPolicy:
     ck = torch.load(path, map_location=device, weights_only=False)
     m = EntityPolicy(**ck["config"]).to(device)
     missing, unexpected = m.load_state_dict(ck["state"], strict=False)
     # Layers added later start at zero (EntityPolicy.cand_num), so older checkpoints act unchanged.
-    if unexpected or any(not k.startswith("cand_num.") for k in missing):
+    if unexpected or any(not k.startswith(ZERO_INIT) for k in missing):
         raise RuntimeError(f"{path}: missing {missing}, unexpected {unexpected}")
     return m
 
@@ -256,7 +259,8 @@ def resources() -> dict:
 class Collector:
     """N engine workers; collect(n) plays n decisions with *policy* and returns per-worker trajectories."""
 
-    def __init__(self, n: int, env_kwargs: dict, seed: int = 0):
+    def __init__(self, n: int, env_kwargs: dict, seed: int = 0, explore_eps: float = 0.0):
+        self.explore_eps = explore_eps  # see entity_model.mixed_log_softmax
         import multiprocessing as mp
         import sys
         from sts2_env.game.rollout_worker import worker
@@ -300,8 +304,10 @@ class Collector:
                 # On the CPU after one copy: the distribution's argument checks each waited for the GPU,
                 # which --overlap keeps busy with the update (30% of the collector's time in a profile).
                 logits = logits.float().cpu()
-                k = logits.argmax(-1) if greedy else                     torch.distributions.Categorical(logits=logits, validate_args=False).sample()
-                logp = torch.log_softmax(logits, -1).gather(1, k[:, None]).squeeze(1)
+                explore = torch.tensor([self.obs[i].get("explore", 0.0) for i in ready])
+                lp = mixed_log_softmax(logits, explore, self.explore_eps)
+                k = logits.argmax(-1) if greedy else                     torch.distributions.Categorical(logits=lp, validate_args=False).sample()
+                logp = lp.gather(1, k[:, None]).squeeze(1)
                 value = value.float().cpu()
                 for j, i in enumerate(ready):
                     o = self.obs[i]
@@ -368,9 +374,10 @@ class Run:
         if a.resume and os.path.exists(last):
             ck = torch.load(last, map_location=next(model.parameters()).device, weights_only=False)
             missing, unexpected = model.load_state_dict(ck["state"], strict=False)
-            if unexpected or any(not k.startswith("cand_num.") for k in missing):
+            if unexpected or any(not k.startswith(ZERO_INIT) for k in missing):
                 raise RuntimeError(f"{last}: missing {missing}, unexpected {unexpected}")
-            if "opt" in ck and not missing:
+            frozen = {n for n, q in model.named_parameters() if not q.requires_grad}
+            if "opt" in ck and all(k in frozen for k in missing):
                 opt.load_state_dict(ck["opt"])
             m = ck.get("meta", {})
             self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)
@@ -441,6 +448,8 @@ def ppo(a) -> None:
     anchor = load(a.init, dev).eval() if a.init and a.anchor_coef > 0 else None
     if a.freeze_cand_values:  # control run: the per-candidate engine values stay unused (weights stay 0)
         model.cand_num.requires_grad_(False)
+    if not a.obs_v3:  # observation v3 stays unused unless asked for (its layer stays 0): older runs resume unchanged
+        model.num3.requires_grad_(False)
     opt = torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=a.lr, weight_decay=0.0)
     run = Run(a, model, opt, "ppo")
     if a.reset_value:  # e.g. a critic fit to the WaterfallGiant ~2e6 rewards (fixed in cae953b): start it over
@@ -451,7 +460,7 @@ def ppo(a) -> None:
         torch.nn.init.zeros_(model.value[-1].bias)
         for p in model.value.parameters():
             opt.state.pop(p, None)  # Adam's moments saw the huge errors too
-    col = Collector(a.envs, _env_kwargs(a), run.seed)
+    col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
     # --overlap: an actor copy of the model collects the next rollout while the learner updates on the
     # last one (one update of policy lag; PPO's ratio uses the actor's own log-probabilities).
@@ -507,6 +516,8 @@ def ppo(a) -> None:
             stats["lr"] = opt.param_groups[0]["lr"]
             if not run.end_update(len(data), col, **stats):
                 break
+        if run.done():
+            print("DONE: --steps reached", flush=True)
     finally:
         if ex is not None:
             ex.shutdown()
@@ -562,7 +573,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 b = collate([data[j]["obs"] for j in ids], dev)
                 sel = torch.as_tensor(ids, device=dev)
                 logits, value = model(b)
-                logp_all = torch.log_softmax(logits, -1)
+                logp_all = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0))
                 logp = logp_all.gather(1, k_all[sel][:, None]).squeeze(1)
                 log_ratio = logp - logp_old[sel]
                 ratio = torch.exp(log_ratio)
@@ -617,7 +628,7 @@ def distill(a) -> None:
     student = load(a.init, dev) if a.init else EntityPolicy(**SIZES[a.size]).to(dev)
     opt = torch.optim.AdamW(student.parameters(), lr=a.lr, weight_decay=0.01)
     run = Run(a, student, opt, "distill")
-    col = Collector(a.envs, _env_kwargs(a), run.seed)
+    col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
     print(f"distill {n_params(teacher):,} -> {n_params(student):,} parameters, {a.envs} engines", flush=True)
     try:
         while not run.done():
@@ -718,6 +729,10 @@ def main() -> None:
             p.add_argument("--amp", action="store_true", help="bf16 autocast for the PPO update")
             p.add_argument("--kl-stop", type=float, default=0.0,
                            help="end the update when a minibatch's approx KL to the acting policy exceeds this")
+            p.add_argument("--obs-v3", action="store_true",
+                           help="train the observation v3 layer (card selection purpose, upgrade gains, routes)")
+            p.add_argument("--explore-eps", type=float, default=0.0,
+                           help="mix this share of uniform choice into the policy at rest sites (no collapse to one option)")
             p.add_argument("--freeze-cand-values", action="store_true",
                            help="keep the per-candidate engine values unused (A/B control)")
             p.add_argument("--overlap", action="store_true",

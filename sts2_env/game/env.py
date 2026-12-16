@@ -120,6 +120,61 @@ def _potion_usable(name: str | None) -> bool:
     return model is None or model.usage_type != PotionUsageType.AUTOMATIC
 
 
+PURPOSE_WORDS = (("upgrade", "upgrade"), ("remove", "remove"), ("transform", "transform"),
+                 ("enchant", "enchant"), ("duplicate", "duplicate"), ("copy", "duplicate"))
+
+
+def select_purpose(before: dict, cmd: dict) -> str | None:
+    """What a card selection opened by *cmd* is for, from the choice that opened it (observation v3):
+    rest-site Smith, the shop's card removal, or an event option whose text names it."""
+    d, a, g = before.get("decision"), cmd.get("action"), cmd.get("args") or {}
+    if a == "remove_card":
+        return "remove"
+    if a == "choose_option" and d in ("rest_site", "event_choice"):
+        o = next((x for x in before.get("options") or [] if x.get("index") == g.get("option_index")), {})
+        if o.get("option_id") == "SMITH":
+            return "upgrade"
+        text = f"{o.get('title') or ''} {o.get('description') or ''}".lower()
+        return next((p for w, p in PURPOSE_WORDS if w in text), None)
+    return None
+
+
+def _merge_routes(rs: list) -> dict | None:
+    """Min / max over several routes' summaries (the routes from any of these nodes)."""
+    rs = [r for r in rs if r]
+    if not rs:
+        return None
+    out = {k: (min(r[k][0] for r in rs), max(r[k][1] for r in rs)) for k in rs[0] if k != "len"}
+    out["len"] = max(r["len"] for r in rs)
+    return out
+
+
+ROUTE_KINDS = ("RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure")
+
+
+def route_summary(m: dict) -> dict:
+    """For each node of a get_map reply: min / max rooms of each kind on its routes to the boss
+    (itself included) and its floors to go; ("here", col, row) = the same from the node's children."""
+    nodes = {(n["col"], n["row"]): n for row in m.get("rows") or [] for n in row}
+    memo: dict = {}
+
+    def walk(key):
+        if key not in memo:
+            n = nodes.get(key)
+            if n is None:  # the boss or off the map
+                memo[key] = {**{k: (0, 0) for k in ROUTE_KINDS}, "len": 0}
+            else:
+                kids = _merge_routes([walk((c["col"], c["row"])) for c in n.get("children") or []]) or                     {**{k: (0, 0) for k in ROUTE_KINDS}, "len": 0}
+                own = {k: (kids[k][0] + (n.get("type") == k), kids[k][1] + (n.get("type") == k)) for k in ROUTE_KINDS}
+                memo[key] = {**own, "len": kids["len"] + 1}
+        return memo[key]
+
+    out = {key: walk(key) for key in nodes}
+    for key, n in nodes.items():
+        out[("here",) + key] = _merge_routes([walk((c["col"], c["row"])) for c in n.get("children") or []])
+    return out
+
+
 def legal_actions(
     state: dict,
     selected: frozenset | set = frozenset(),
@@ -373,6 +428,9 @@ class STS2GameEnv(gymnasium.Env):
         self._in_combat = False
         self._dead: set[str] = set()
         self._prev_enemy_hp = 0
+        self._purpose: str | None = None  # what the next card selection is for (observation v3)
+        self._route: dict | None = None   # route summary of this act's map, by node
+        self._route_act, self._pos = None, None
         self._set_state(state)
         p = state.get("player") or {}
         self._prev_total_floor = self.total_floor
@@ -588,6 +646,10 @@ class STS2GameEnv(gymnasium.Env):
 
     def _send(self, cmd: dict) -> None:
         before = self._state
+        if (before or {}).get("decision") != "card_select":
+            self._purpose = select_purpose(before or {}, cmd)
+        if cmd.get("action") == "select_map_node":
+            self._pos = ((cmd.get("args") or {}).get("col"), (cmd.get("args") or {}).get("row"))
         resp = self._client.request(cmd)
         if resp.get("type") == "error":
             if resp.get("error_code") == "combat_turn_timeout":
@@ -630,6 +692,7 @@ class STS2GameEnv(gymnasium.Env):
         if act != self._act:
             self._floor_offset += self._act_floor
             self._act = act
+            self._pos = None
         self._act_floor = ctx.get("floor") or 0
         d = s.get("decision")
         if d == "card_select":
@@ -649,8 +712,30 @@ class STS2GameEnv(gymnasium.Env):
             key, size = _CAPACITY[d]
             if len(s.get(key) or []) > size:
                 self._stats[f"over_capacity:{d}"] += 1
+        self._attach_v3(s)
         self._state = s
         self._save_at_boss(s)
+
+    def _attach_v3(self, s: dict) -> None:
+        """Observation v3 extras on the state: card selection purpose, route summaries (entities.py)."""
+        d = s.get("decision")
+        if d == "card_select":
+            s["select_purpose"] = self._purpose
+        if d == "map_select" and self._route_act != self._act and self._client is not None and self._client.alive:
+            try:
+                m = self._client.request({"cmd": "get_map"})
+                if m.get("type") == "map":
+                    self._route, self._route_act = route_summary(m), self._act
+            except GameEngineError:  # a missing map only leaves the extras at zero
+                self._route = None
+        if self._route is None or self._route_act != self._act:
+            return
+        if d == "map_select":
+            s["route_choices"] = {(c.get("col"), c.get("row")): self._route.get((c.get("col"), c.get("row")))
+                                  for c in s.get("choices") or []}
+        here = self._route.get(("here",) + tuple(self._pos)) if self._pos else None
+        s["route_here"] = here or _merge_routes([self._route.get((c.get("col"), c.get("row")))
+                                                 for c in s.get("choices") or []] if d == "map_select" else [])
 
     def _encode(self) -> dict[str, np.ndarray]:
         game_map = None

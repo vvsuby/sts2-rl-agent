@@ -35,6 +35,14 @@ for _name, _w in WIDTH.items():
 # Per-candidate values worked out from the engine's own numbers (damage_by_target, intents, block):
 # what the action does this turn. 0 for actions outside combat. See _cand_feats.
 CAND_DIM = 8
+# Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
+# unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
+# (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
+NUM3 = 12
+PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
+ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
+REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
+EXPLORE_DECISIONS = ("rest_site",)  # decisions train_entity --explore-eps keeps from collapsing
 CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
 TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
 DECISIONS = ["combat_play", "map_select", "card_reward", "bundle_select", "card_select", "shop",
@@ -73,18 +81,56 @@ def _onehot(value, names) -> list[float]:
 
 class _Tokens:
     def __init__(self):
-        self.type, self.id, self.slot, self.num = [], [], [], []
+        self.type, self.id, self.slot, self.num, self.num3 = [], [], [], [], []
 
-    def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0) -> int:
+    def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0, v3: list[float] = ()) -> int:
         row = np.zeros(NUM_DIM, np.float32)
         o, w = _OFF[kind], WIDTH[kind]
         assert len(feats) <= w, (kind, len(feats))
         row[o:o + len(feats)] = feats
+        assert len(v3) <= NUM3, (kind, len(v3))
+        row3 = np.zeros(NUM3, np.float32)
+        row3[:len(v3)] = v3
         self.type.append(T[kind])
         self.id.append(hid(key) if key else 0)
         self.slot.append(slot)
         self.num.append(row)
+        self.num3.append(row3)
         return len(self.type) - 1
+
+
+def _upgrade_feats(c: dict) -> list[float]:
+    """What upgrading this card adds: [can upgrade, +damage, +block, -cost, +other numbers, keywords changed]."""
+    up = c.get("after_upgrade")
+    if c.get("upgraded") or not up:
+        return []
+    old, new = c.get("stats") or {}, up.get("stats") or {}
+    delta = {k: (new.get(k) or 0) - (old.get(k) or 0) for k in set(old) | set(new)
+             if isinstance(new.get(k, 0), (int, float)) and isinstance(old.get(k, 0), (int, float))}
+    dmg = max(delta.get("damage", 0), delta.get("calculationbase", 0), delta.get("extradamage", 0))
+    other = sum(abs(v) for k, v in delta.items() if k not in ("damage", "block", "calculationbase", "extradamage", "calculateddamage"))
+    cost = (c.get("cost", c.get("card_cost")) or 0) - (up.get("cost") or 0)
+    kws = len(up.get("added_keywords") or []) + len(up.get("removed_keywords") or [])
+    return [1.0, _n(dmg, 10), _n(delta.get("block", 0), 10), _n(cost, 3), _n(other, 5), _n(kws, 2)]
+
+
+def _route_feats(r: dict | None) -> list[float]:
+    """Min / max rooms of each kind on the routes from a node to the boss (route_summary), + floors left."""
+    if not r:
+        return []
+    out = []
+    for t in ROUTE_TYPES:
+        lo, hi = r.get(t, (0, 0))
+        out += [_n(lo, 5), _n(hi, 5)]
+    return out[:NUM3 - 1] + [_n(r.get("len", 0), 16)]
+
+
+def _global_route(r: dict | None) -> list[float]:
+    """Rests, elites and shops still possible before the boss, and floors left (6 numbers)."""
+    if not r:
+        return [0.0] * 6
+    (rl, rh), (el, eh), (_, sh) = r.get("RestSite", (0, 0)), r.get("Elite", (0, 0)), r.get("Shop", (0, 0))
+    return [_n(rl, 5), _n(rh, 5), _n(el, 5), _n(eh, 5), _n(sh, 5), _n(r.get("len", 0), 16)]
 
 
 def _card_feats(c: dict, *, price: float = 0.0, selected: bool = False, count: int = 1) -> list[float]:
@@ -160,20 +206,22 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         _n(p.get("gold"), 500), _n(ctx.get("floor"), 20), _n(ctx.get("act"), 3), _n(state.get("round"), 20),
         _n(state.get("draw_pile_count"), 40), _n(state.get("discard_pile_count"), 40),
         _n(p.get("deck_size"), 50), _n(len(potions), 5), _n(ascension, 10), _n(state.get("stars"), 10),
-        _n(len(selected), 5), float(d == "combat_play")])
+        _n(len(selected), 5), float(d == "combat_play")],
+        v3=(_onehot(state.get("select_purpose") or "other", PURPOSES) if d == "card_select" else [0.0] * len(PURPOSES))
+        + _global_route(state.get("route_here")))
     boss = (ctx.get("boss") or {}).get("id")
     if boss:
         tk.add("option", f"boss:{boss}", [0, 0, 0, 1])
 
     hand = {}
     for i, c in enumerate(state.get("hand") or []):
-        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c))
+        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c))
     merged: dict[tuple, list] = {}
     for c in p.get("deck") or []:
         key = (c.get("id"), bool(c.get("upgraded")), c.get("enchantment"))
         merged.setdefault(key, [c, 0])[1] += 1
     for (cid, _, ench), (c, n) in merged.items():
-        tk.add("deck", cid + (f"|{ench}" if ench else ""), _card_feats(c, count=n))
+        tk.add("deck", cid + (f"|{ench}" if ench else ""), _card_feats(c, count=n), v3=_upgrade_feats(c))
 
     enemy = {}
     for j, e in enumerate(state.get("enemies") or []):
@@ -223,10 +271,12 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     if d == "map_select":
         for k, ch in enumerate(state.get("choices") or []):
             offer[("map", ch.get("col"), ch.get("row"))] = tk.add(
-                "map", f"node:{ch.get('type')}", [_n(ch.get("col"), 7), _n(ch.get("row"), 16), _n(k, 5)])
+                "map", f"node:{ch.get('type')}", [_n(ch.get("col"), 7), _n(ch.get("row"), 16), _n(k, 5)],
+                v3=_route_feats((state.get("route_choices") or {}).get((ch.get("col"), ch.get("row")))))
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
-            offer[("card", c.get("index", k))] = tk.add("offer", c.get("id"), _card_feats(c, selected=c.get("index", k) in selected))
+            offer[("card", c.get("index", k))] = tk.add("offer", c.get("id"), _card_feats(c, selected=c.get("index", k) in selected),
+                                                        v3=_upgrade_feats(c))
     elif d == "bundle_select":
         for k, b in enumerate(state.get("bundles") or []):
             ids = "+".join(sorted(str(c.get("id")) for c in b.get("cards") or []))
@@ -234,7 +284,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     elif d == "shop":
         for c in state.get("cards") or []:
             offer[("buy_card", c.get("index"))] = tk.add("offer", c.get("id"), _card_feats(
-                c, price=c.get("cost") or 0) )
+                c, price=c.get("cost") or 0), v3=_upgrade_feats(c))
         for r in state.get("relics") or []:
             offer[("buy_relic", r.get("index"))] = tk.add("relic", r.get("id") or f"relic:{r.get('name')}",
                                                           [_n(r.get("cost"), 300), 1.0])
@@ -244,8 +294,13 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     elif d in ("event_choice", "rest_site"):
         for o in state.get("options") or []:
             key = o.get("text_key") or o.get("option_id") or o.get("title")
+            heal = []
+            if d == "rest_site" and o.get("option_id") == "HEAL":
+                mx, hp = p.get("max_hp") or 1, p.get("hp") or 0
+                amount = int(mx * REST_HEAL)
+                heal = [amount / mx, (mx - hp) / mx, max(0, amount - (mx - hp)) / mx]
             offer[("option", o.get("index"))] = tk.add("option", f"{d}:{key}", [
-                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")])
+                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")], v3=heal)
 
     elif d == "crystal_sphere":
         # One token per (hidden cell, tool): the cells it uncovers and what shows next to them,
@@ -302,7 +357,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         action.append(a)
     return {
         "tok_type": np.asarray(tk.type, np.int64), "tok_id": np.asarray(tk.id, np.int64),
-        "tok_slot": np.asarray(tk.slot, np.int64), "tok_num": np.stack(tk.num),
+        "tok_slot": np.asarray(tk.slot, np.int64), "tok_num": np.stack(tk.num), "tok_num3": np.stack(tk.num3),
+        "explore": float(d in EXPLORE_DECISIONS),
         "cand_kind": np.asarray(kind, np.int64), "cand_src": np.asarray(src, np.int64),
         "cand_tgt": np.asarray(tgt, np.int64), "cand_action": np.asarray(action, np.int64),
         "cand_num": np.asarray(cnum, np.float32).reshape(-1, CAND_DIM),

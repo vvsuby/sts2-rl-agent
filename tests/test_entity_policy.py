@@ -168,3 +168,32 @@ def test_reward_overrides_are_per_env(tmp_path):
     assert R.REWARD_WIN == 1.0 and STS2GameEnv(cli_dir=tmp_path).R.REWARD_WIN == 1.0
     with pytest.raises(AssertionError):
         STS2GameEnv(cli_dir=tmp_path, rewards={"REWARD_WINN": 4.0})
+
+
+def test_route_summary_counts_rooms_to_the_boss():
+    from sts2_env.game.env import route_summary
+    m = {"rows": [[{"col": 0, "row": 1, "type": "Monster", "children": [{"col": 0, "row": 2}, {"col": 1, "row": 2}]}],
+                  [{"col": 0, "row": 2, "type": "RestSite", "children": [{"col": 0, "row": 9}]},
+                   {"col": 1, "row": 2, "type": "Elite", "children": [{"col": 0, "row": 9}]}]]}
+    r = route_summary(m)
+    assert r[(0, 1)]["Monster"] == (1, 1) and r[(0, 1)]["RestSite"] == (0, 1) and r[(0, 1)]["Elite"] == (0, 1)
+    assert r[(0, 1)]["len"] == 2 and r[("here", 0, 1)]["len"] == 1  # the boss (row 9) is off the map: 0
+
+
+def test_select_purpose_from_the_opening_choice():
+    from sts2_env.game.env import select_purpose
+    rest = {"decision": "rest_site", "options": [{"index": 1, "option_id": "SMITH"}]}
+    event = {"decision": "event_choice", "options": [{"index": 0, "title": "Scissors", "description": "Remove 1 card from your Deck."}]}
+    assert select_purpose(rest, {"action": "choose_option", "args": {"option_index": 1}}) == "upgrade"
+    assert select_purpose(event, {"action": "choose_option", "args": {"option_index": 0}}) == "remove"
+    assert select_purpose({"decision": "shop"}, {"action": "remove_card"}) == "remove"
+    assert select_purpose({"decision": "combat_play"}, {"action": "play_card"}) is None
+
+
+def test_mixed_log_softmax_keeps_a_floor_on_explore_rows():
+    from sts2_env.game.entity_model import mixed_log_softmax
+    logits = torch.tensor([[10.0, -10.0, -1e9], [10.0, -10.0, -1e9]])
+    lp = mixed_log_softmax(logits, torch.tensor([1.0, 0.0]), 0.1)
+    p = lp.exp()
+    assert torch.allclose(p.sum(-1), torch.ones(2), atol=1e-5)
+    assert p[0, 1] >= 0.05 - 1e-6 and p[1, 1] < 1e-6 and p[0, 2] < 1e-6  # floor eps/n on explore rows only
