@@ -80,3 +80,4 @@ paper/*.fls
 paper/*.out
 paper/*.synctex.gz
 paper/main.pdf
+results/logs/
