@@ -20,7 +20,9 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(__file__))
-from train_entity import collate, load  # noqa: E402
+from train_entity import collate, load, pool_seeds  # noqa: E402
+
+REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
 
 ROOM = {"Monster": "일반 전투", "Elite": "엘리트", "Boss": "보스", "Event": "이벤트", "RestSite": "휴식처",
         "Shop": "상점", "Treasure": "보물", "Map": "지도", "Unknown": "?"}
@@ -95,10 +97,40 @@ def deck_text(p: dict) -> str:
     return ", ".join(f"{n} x{k}" if k > 1 else n for n, k in sorted(names.items()))
 
 
+def waste(s: dict, cmd: dict) -> dict:
+    """Diagnostic "a little wasteful" amounts of a move, read off the state it was chosen in."""
+    p, a, g = s.get("player") or {}, cmd.get("action"), cmd.get("args") or {}
+    hp, mx = p.get("hp") or 0, p.get("max_hp") or 0
+    if a == "use_potion":
+        pot = next((x for x in p.get("potions") or [] if x.get("index") == g.get("potion_index")), {})
+        pct = (pot.get("vars") or {}).get("HealPercent")
+        if pct:
+            return {"overheal": max(0, round(mx * pct / 100) - (mx - hp))}
+    if a == "choose_option" and s.get("decision") == "rest_site":
+        o = next((x for x in s.get("options") or [] if x.get("index") == g.get("option_index")), {})
+        if o.get("option_id") == "HEAL":
+            return {"overheal": max(0, int(mx * REST_HEAL) - (mx - hp))}
+    if a == "end_turn" and s.get("decision") == "combat_play":
+        energy = s.get("energy") or 0
+        playable = any(c.get("can_play") and ((c.get("cost") or 0) <= energy or (c.get("cost") or 0) < 0)
+                       for c in s.get("hand") or [])
+        incoming = sum((i.get("damage") or 0) * (i.get("hits") or 1) for x in s.get("enemies") or []
+                       if (x.get("hp") or 0) > 0 for i in x.get("intents") or [] if i.get("type") == "Attack")
+        keeps = any(w.get("name") == "Barricade" for w in p.get("powers") or []) or any(
+            r.get("name") in ("Calipers", "Parrying Shield") for r in p.get("relics") or [])
+        out = {"energy_left": energy if playable and energy > 0 else 0}
+        if not keeps:
+            out["excess_block"] = max(0, (p.get("block") or 0) - incoming)
+        return out
+    return {}
+
+
 @torch.no_grad()
-def replay(model, env, seed: str) -> tuple[list[str], dict]:
+def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
+    """HTML lines, final info, and one record per model decision (value, reward-to-go, waste, upgrades)."""
     env.reset(options={"run_seed": seed})
     out, last_floor, last_round, last_dec = [], None, None, None
+    recs, rewards, smith, prev = [], [], False, None  # prev = (out index of the last move line, its value)
     while True:
         s = env._state or {}
         e = env.entities()
@@ -119,7 +151,11 @@ def replay(model, env, seed: str) -> tuple[list[str], dict]:
         if len(e["cand_action"]) == 0:
             action, note = int(np.flatnonzero(env.action_masks())[0]), None
         else:
-            logits, _ = model(collate([e]))
+            logits, value = model(collate([e]))
+            v = float(value[0])
+            if prev:  # what the last move did to the model's own estimate
+                i, v0 = prev
+                out[i] = out[i][:-5] + f" <span class=v>평가 {v0:.2f}→{v:.2f} ({v - v0:+.2f})</span></li>"
             prob = torch.softmax(logits[0].float(), -1)
             best = int(logits[0].argmax())  # as eval's play(): ties (two identical cards) go to the first
             order = [best] + [k for k in prob.argsort(descending=True).tolist() if k != best]
@@ -129,6 +165,22 @@ def replay(model, env, seed: str) -> tuple[list[str], dict]:
             now = f" (그때 HP {p.get('hp')}/{p.get('max_hp')})" if legal[action].get("action") == "use_potion" else ""
             note = (f"→ <b>{html.escape(label(s, legal[action]) + now)}</b> <span class=p>{prob[order[0]]:.0%}</span>"
                     + (f" <span class=alt>(다른 후보: {', '.join(alts)})</span>" if alts else ""))
+            w = waste(s, legal[action])
+            if w.get("overheal"):
+                note += f" <span class=w>넘친 회복 {w['overheal']}</span>"
+            if w.get("energy_left"):
+                note += f" <span class=w>남긴 에너지 {w['energy_left']}</span>"
+            if w.get("excess_block", 0) >= 10:
+                note += f" <span class=w>남는 방어도 {w['excess_block']}</span>"
+            rec = {"v": v, "t": len(rewards), "d": d, "floor": env.total_floor, **w}
+            if smith and d == "card_select":
+                rec["upgrade"] = label(s, legal[action]).removeprefix("고름: ")
+            if d == "rest_site":
+                rec["rest"] = label(s, legal[action])
+                rec["hp_ratio"] = (p.get("hp") or 0) / max(p.get("max_hp") or 1, 1)
+                rec["rest_p"] = {label(s, legal[int(e["cand_action"][k])]): round(float(prob[k]), 4) for k in order}
+            smith = d == "rest_site" and label(s, legal[action]) == "강화"
+            recs.append(rec)
         if d == "combat_play" and s.get("round") != last_round:
             last_round = s.get("round")
             foes = "<br>".join(f"&nbsp;&nbsp;{html.escape(x.get('name', '?'))} HP {x.get('hp')}/{x.get('max_hp')}"
@@ -149,23 +201,82 @@ def replay(model, env, seed: str) -> tuple[list[str], dict]:
                 out.append(f"<li class=ctx>{html.escape(opts())}</li>")
         if note:
             out.append(f"<li>{note}</li>")
+            prev = (len(out) - 1, v)
         last_dec = d
-        _, _, term, trunc, info = env.step(action)
+        _, r, term, trunc, info = env.step(action)
+        rewards.append(r)
         if term or trunc:
+            togo = np.cumsum(rewards[::-1])[::-1]
+            for rec in recs:
+                rec["G"], rec["won"] = float(togo[rec.pop("t")]), bool(info.get("player_won"))
             fs = env._state or {}
             fp = fs.get("player") or p
             end = "승리 🏆" if info.get("player_won") else ("시간 초과" if trunc else "사망")
             out.append(f"</ul></details><h2>결과: {end} — {info.get('floor')}층, HP {fp.get('hp')}</h2>"
                        f"<p class=deck>최종 덱: {html.escape(deck_text(fp))}</p>")
-            return out, info
+            return out, info, recs
 
 
 PAGE = """<!DOCTYPE html><html lang=ko><meta charset=utf-8><title>{title}</title><style>
 body{{font:14px/1.5 system-ui,sans-serif;max-width:1000px;margin:20px auto;padding:0 12px}}
 summary{{cursor:pointer;padding:4px;background:#eef}} ul{{margin:4px 0 10px}} li{{margin:2px 0}}
 .round{{list-style:none;background:#f7f7f7;padding:4px;margin-top:6px}} .p{{color:#06c}} .alt{{color:#888;font-size:12px}}
-.ctx{{list-style:none;color:#555}} .deck{{list-style:none;color:#363;font-size:13px}}</style>
-<h1>{title}</h1><p>모델: {ckpt} · 승천 {asc} · 아이언클래드 · %는 모델이 그 행동을 고른 확률</p>{body}</html>"""
+.ctx{{list-style:none;color:#555}} .deck{{list-style:none;color:#363;font-size:13px}}
+.v{{color:#a60;font-size:12px}} .w{{color:#c00;font-size:12px}}</style>
+<h1>{title}</h1><p>모델: {ckpt} · 승천 {asc} · 아이언클래드 · %는 모델이 그 행동을 고른 확률<br>
+평가 = 모델이 본 "이 상태에서 앞으로 받을 점수" (승리 +4 · 사망 −1 · 층마다 +0.02 · 막 보스 +0.5). 행동 뒤 평가가 오르면 모델은 그 행동이 판을 좋게 만들었다고 본 것.<br>
+빨간 글씨 = 조금 아까운 행동(진단용, 학습 보상에는 안 들어감)</p>{body}</html>"""
+
+
+def make_env(a):
+    from sts2_env.game.env import STS2GameEnv
+    rewards = json.load(open(a.rewards, encoding="utf-8")) if a.rewards else None
+    return STS2GameEnv(character_id="Ironclad", ascension_level=a.ascension, max_acts=3,
+                       reward_shaping=True, rewards=rewards)  # the training rewards: reward-to-go matches the value
+
+
+def _stats_worker(job) -> list[dict]:
+    a, seeds = job
+    logging.disable(logging.WARNING)
+    torch.set_num_threads(1)
+    model, env = load(a.ckpt).eval(), make_env(a)
+    recs = []
+    for seed in seeds:
+        recs += replay(model, env, seed)[2]
+    env.close()
+    return recs
+
+
+def stats(recs: list[dict]) -> dict:
+    """Waste per run and value calibration (predicted vs actual reward-to-go, by tenth of predictions)."""
+    from collections import Counter
+    turns = [r for r in recs if "energy_left" in r]
+    v = np.array([r["v"] for r in recs])
+    g = np.array([r["G"] for r in recs])
+    edges = np.quantile(v, np.linspace(0, 1, 11))
+    bins = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (v >= lo) & (v <= hi)
+        won = np.array([r["won"] for r in recs])[m]
+        bins.append({"pred": round(float(v[m].mean()), 3), "actual": round(float(g[m].mean()), 3),
+                     "win_rate": round(float(won.mean()), 4), "n": int(m.sum())})
+    up = Counter(r["upgrade"] for r in recs if "upgrade" in r)
+    return {
+        "decisions": len(recs), "end_turns": len(turns),
+        "end_turn_with_energy_and_playable_card": round(sum(r["energy_left"] > 0 for r in turns) / max(len(turns), 1), 4),
+        "energy_left_per_turn": round(sum(r["energy_left"] for r in turns) / max(len(turns), 1), 3),
+        "excess_block_per_turn": round(float(np.mean([r["excess_block"] for r in turns if "excess_block" in r])), 2),
+        "turns_with_excess_block_10plus": round(float(np.mean([r["excess_block"] >= 10 for r in turns if "excess_block" in r])), 4),
+        "heals": sum("overheal" in r for r in recs), "overheal_total": sum(r.get("overheal", 0) for r in recs),
+        "heals_with_overheal": sum(r.get("overheal", 0) > 0 for r in recs),
+        "rest_choices": dict(Counter(r["rest"] for r in recs if "rest" in r)),
+        "rest_smith_prob_mean": round(float(np.mean([r["rest_p"].get("강화", 0) for r in recs if "rest" in r] or [0])), 4),
+        "rest_hp_ratio_when_heal": round(float(np.mean([r["hp_ratio"] for r in recs if r.get("rest") == "휴식(회복)"] or [0])), 3),
+        "rest_by_hp": {f"{lo:.0%}-{hi:.0%}": dict(Counter(r["rest"] for r in recs if "rest" in r and lo <= r["hp_ratio"] < hi))
+                       for lo, hi in ((0, .5), (.5, .7), (.7, .8), (.8, .9), (.9, 1.01))},
+        "upgrades": dict(up.most_common(15)), "upgrades_total": sum(up.values()),
+        "value_calibration": bins, "value_corr": round(float(np.corrcoef(v, g)[0, 1]), 3),
+    }
 
 
 def main() -> None:
@@ -176,8 +287,21 @@ def main() -> None:
     p.add_argument("--won", action="store_true", help="every won seed of --eval")
     p.add_argument("--floor", type=int, help="every seed of --eval that ended on this floor")
     p.add_argument("--ascension", type=int, default=10)
+    p.add_argument("--rewards", default="configs/rewards_alphadefect_like.json", help="as the checkpoint was trained with")
     p.add_argument("--out-dir", default="results/logs")
+    p.add_argument("--stats", type=int, help="no logs: play this many dev seeds and write waste + value calibration")
+    p.add_argument("--workers", type=int, default=4)
     a = p.parse_args()
+    if a.stats:
+        import multiprocessing as mp
+        seeds = pool_seeds("dev", a.stats)
+        with mp.get_context("spawn").Pool(a.workers) as pool:
+            recs = [r for rs in pool.map(_stats_worker, [(a, seeds[i::a.workers]) for i in range(a.workers)]) for r in rs]
+        out = {"ckpt": a.ckpt, "runs": a.stats, **stats(recs)}
+        path = f"results/eval/diag_{os.path.splitext(os.path.basename(a.ckpt))[0]}_dev{a.stats}.json"
+        json.dump(out, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print(json.dumps(out, ensure_ascii=False, indent=1))
+        return
     seeds = list(a.seed)
     if a.eval:
         rs = json.load(open(a.eval, encoding="utf-8"))["results"]
@@ -185,18 +309,16 @@ def main() -> None:
     if not seeds:
         p.error("no seeds: give --seed or --eval with --won / --floor")
     logging.disable(logging.WARNING)
-    from sts2_env.game.env import STS2GameEnv
     torch.set_num_threads(1)  # as the eval workers: other thread counts round differently and can flip a close choice
-    model = load(a.ckpt).eval()
-    env = STS2GameEnv(character_id="Ironclad", ascension_level=a.ascension, max_acts=3)
+    model, env = load(a.ckpt).eval(), make_env(a)
     os.makedirs(a.out_dir, exist_ok=True)
     tag = os.path.splitext(os.path.basename(a.ckpt))[0]
     for seed in seeds:
-        body, info = replay(model, env, seed)
+        body, info, _ = replay(model, env, seed)
         title = f"시드 {seed} — {'승리' if info.get('player_won') else '사망'} {info.get('floor')}층"
         path = os.path.join(a.out_dir, f"{tag}_seed{seed}.html")
         with open(path, "w", encoding="utf-8") as f:
-            f.write(PAGE.format(title=title, ckpt=html.escape(a.ckpt), asc=a.ascension, body="\n".join(body)))
+            f.write(PAGE.format(title=title, ckpt=html.escape(a.ckpt), asc=a.ascension, body=chr(10).join(body)))
         print(f"{seed}: {'win' if info.get('player_won') else 'loss'} floor {info.get('floor')} -> {os.path.abspath(path)}")
     env.close()
 

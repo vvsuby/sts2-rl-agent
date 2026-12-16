@@ -1,0 +1,122 @@
+{
+ "ckpt": "runs/long4/ppo_416844853.pt",
+ "runs": 300,
+ "decisions": 90477,
+ "end_turns": 14662,
+ "end_turn_with_energy_and_playable_card": 0.015,
+ "energy_left_per_turn": 0.016,
+ "excess_block_per_turn": 1.55,
+ "turns_with_excess_block_10plus": 0.0503,
+ "heals": 1296,
+ "overheal_total": 5154,
+ "heals_with_overheal": 464,
+ "rest_choices": {
+  "휴식(회복)": 1181,
+  "강화": 125,
+  "KINDLE": 1,
+  "LIFT": 4
+ },
+ "rest_smith_prob_mean": 0.0953,
+ "rest_hp_ratio_when_heal": 0.611,
+ "rest_by_hp": {
+  "0%-50%": {
+   "휴식(회복)": 361
+  },
+  "50%-70%": {
+   "휴식(회복)": 347
+  },
+  "70%-80%": {
+   "휴식(회복)": 182
+  },
+  "80%-90%": {
+   "휴식(회복)": 184
+  },
+  "90%-101%": {
+   "강화": 125,
+   "휴식(회복)": 107,
+   "KINDLE": 1,
+   "LIFT": 4
+  }
+ },
+ "upgrades": {
+  "Perfected Strike": 19,
+  "Bludgeon": 18,
+  "Taunt": 10,
+  "Fight Me!": 10,
+  "Unrelenting": 10,
+  "Uppercut": 9,
+  "Mangle": 6,
+  "Twin Strike": 5,
+  "Bash": 4,
+  "Break": 4,
+  "Dramatic Entrance": 3,
+  "Dominate": 3,
+  "Pommel Strike": 3,
+  "Infernal Blade": 2,
+  "Setup Strike": 2
+ },
+ "upgrades_total": 125,
+ "value_calibration": [
+  {
+   "pred": -0.764,
+   "actual": -0.815,
+   "win_rate": 0.0002,
+   "n": 9048
+  },
+  {
+   "pred": -0.462,
+   "actual": -0.531,
+   "win_rate": 0.004,
+   "n": 9048
+  },
+  {
+   "pred": -0.215,
+   "actual": -0.255,
+   "win_rate": 0.0171,
+   "n": 9047
+  },
+  {
+   "pred": 0.017,
+   "actual": -0.082,
+   "win_rate": 0.0093,
+   "n": 9048
+  },
+  {
+   "pred": 0.234,
+   "actual": 0.057,
+   "win_rate": 0.0036,
+   "n": 9048
+  },
+  {
+   "pred": 0.424,
+   "actual": 0.3,
+   "win_rate": 0.0105,
+   "n": 9048
+  },
+  {
+   "pred": 0.577,
+   "actual": 0.474,
+   "win_rate": 0.0162,
+   "n": 9048
+  },
+  {
+   "pred": 0.723,
+   "actual": 0.723,
+   "win_rate": 0.0189,
+   "n": 9047
+  },
+  {
+   "pred": 0.879,
+   "actual": 0.775,
+   "win_rate": 0.0165,
+   "n": 9048
+  },
+  {
+   "pred": 1.229,
+   "actual": 1.005,
+   "win_rate": 0.0435,
+   "n": 9048
+  }
+ ],
+ "value_corr": 0.512
+}
