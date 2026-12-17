@@ -181,6 +181,19 @@ class StyleTracker:
 
 
 @torch.no_grad()
+@torch.no_grad()
+def boss_odds(model, s: dict, legal: dict, ascension: int) -> list[tuple[str, float]]:
+    """boss_head's "beats this act's boss" estimate if each offered card joined the deck (and if none did):
+    the same decision re-encoded with the card added, so only the deck differs."""
+    from sts2_env.game.entities import encode_entities
+    p = s.get("player") or {}
+    names = ["안 집음"] + [c.get("name", "?") + ("+" if c.get("upgraded") else "") for c in s.get("cards") or []]
+    decks = [p.get("deck") or []] + [(p.get("deck") or []) + [c] for c in s.get("cards") or []]
+    obs = [encode_entities({**s, "player": {**p, "deck": d}}, legal, set(), ascension) for d in decks]
+    prob = torch.sigmoid(model(collate(obs), aux=True)[2].float()).tolist()
+    return list(zip(names, prob))
+
+
 def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
     """HTML lines, final info, and one record per model decision (value, reward-to-go, waste, upgrades)."""
     env.reset(options={"run_seed": seed})
@@ -221,6 +234,10 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             now = f" (그때 HP {p.get('hp')}/{p.get('max_hp')})" if legal[action].get("action") == "use_potion" else ""
             note = (f"→ <b>{html.escape(label(s, legal[action]) + now)}</b> <span class=p>{prob[order[0]]:.0%}</span>"
                     + (f" <span class=alt>(다른 후보: {', '.join(alts)})</span>" if alts else ""))
+            if d == "card_reward" and s.get("cards"):  # why this card: the boss estimate with each choice
+                odds = boss_odds(model, s, legal, env.ascension_level)
+                note += " <span class=v>이번 막 보스 승리 예측: " + html.escape(
+                    " · ".join(f"{n} {q:.0%}" for n, q in odds)) + "</span>"
             w = waste(s, legal[action])
             if w.get("overheal"):
                 note += f" <span class=w>넘친 회복 {w['overheal']}</span>"
@@ -229,6 +246,8 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             if w.get("excess_block", 0) >= 10:
                 note += f" <span class=w>남는 방어도 {w['excess_block']}</span>"
             rec = {"v": v, "t": len(rewards), "d": d, "floor": env.total_floor, **w}
+            if d == "card_reward" and s.get("cards"):
+                rec["boss_odds"] = odds
             if smith and d == "card_select":
                 rec["upgrade"] = label(s, legal[action]).removeprefix("고름: ")
             if d == "rest_site":
