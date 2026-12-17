@@ -450,7 +450,8 @@ class Run:
             if unexpected or any(not k.startswith(ZERO_INIT) for k in missing):
                 raise RuntimeError(f"{last}: missing {missing}, unexpected {unexpected}")
             frozen = {n for n, q in model.named_parameters() if not q.requires_grad}
-            if "opt" in ck and all(k in frozen for k in missing):
+            same = all(v.shape == ck["state"][k].shape for k, v in model.state_dict().items() if k in ck["state"])
+            if "opt" in ck and same and all(k in frozen for k in missing):  # Adam's moments only fit the same shapes
                 opt.load_state_dict(ck["opt"])
             m = ck.get("meta", {})
             self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)

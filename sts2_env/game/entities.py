@@ -34,7 +34,7 @@ for _name, _w in WIDTH.items():
     _OFF[_name], NUM_DIM = NUM_DIM, NUM_DIM + _w
 # Per-candidate values worked out from the engine's own numbers (damage_by_target, intents, block):
 # what the action does this turn. 0 for actions outside combat. See _cand_feats.
-CAND_DIM = 8
+CAND_DIM = 10  # 8 base + 2 survival columns (_survival)
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
@@ -157,13 +157,56 @@ def _hit(dmg: float, e: dict) -> tuple[float, float]:
     return loss, float(hp > 0 and loss >= hp)
 
 
+# Cards that hurt their holder at the end of the turn while in hand (sts2_env/cards/status.py):
+# blockable damage, or HP loss ("regret": one per card in hand). The engine's own stats win when present.
+END_TURN_IN_HAND = {"CARD.BURN": ("damage", 2), "CARD.DECAY": ("damage", 2), "CARD.TOXIC": ("damage", 5),
+                    "CARD.INFECTION": ("damage", 3), "CARD.WITHER": ("damage", 3),
+                    "CARD.BECKON": ("hploss", 6), "CARD.BAD_LUCK": ("hploss", 13), "CARD.REGRET": ("regret", 0)}
+
+
+def _survival(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
+    """[HP lost if the turn ends right after this action /30, that loss is lethal]: the intents of
+    enemies this card kills drop out, its block and HP cost count, and so do end-of-turn cards in hand.
+    Not counted: Weak/Strength changes it applies, powers and relics at end of turn."""
+    if state.get("decision") != "combat_play" or name not in ("end_turn", "play_card"):
+        return [0.0, 0.0]
+    p = state.get("player") or {}
+    played = cards.get(args.get("card_index")) if name == "play_card" else None
+    killed, block, hploss = set(), p.get("block") or 0, 0.0
+    if played is not None:
+        stats = played.get("stats") or {}
+        hits = max(1, int(stats.get("repeat") or 1))
+        by = {t.get("target_index"): (t.get("damage") or 0) * hits for t in played.get("damage_by_target") or []}
+        if "target_index" in args:
+            by = {args["target_index"]: by.get(args["target_index"], 0)}
+        killed = {i for i, dmg in by.items() if i in enemies and _hit(dmg, enemies[i])[1]}
+        block += stats.get("block") or 0
+        hploss += stats.get("hploss") or 0
+    left = [c for i, c in cards.items() if c is not played]
+    dmg = sum(_total(e.get("intents") or []) for i, e in enemies.items() if i not in killed)
+    for c in left:
+        kind, base = END_TURN_IN_HAND.get(c.get("id"), (None, 0))
+        if kind == "damage":
+            dmg += (c.get("stats") or {}).get("damage") or base
+        elif kind == "hploss":
+            hploss += (c.get("stats") or {}).get("hploss") or base
+        elif kind == "regret":
+            hploss += len(left)
+    lost = max(0.0, dmg - block) + hploss
+    return [lost / 30, float(lost >= (p.get("hp") or 0) > 0)]
+
+
 def _cand_feats(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
+    return _cand_base(name, args, state, cards, enemies) + _survival(name, args, state, cards, enemies)
+
+
+def _cand_base(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
     """[target HP lost /30, kills, share of the targets' HP removed, block that stops this turn's
     incoming damage /30, block beyond it /30, HP lost if the turn ends now /30, that loss is lethal,
     energy left /5]. Engine numbers: the card's damage per target (Strength, Vulnerable ... applied)
     and the intents' damage; thorns, poison and end-of-turn effects are not counted."""
     if state.get("decision") != "combat_play":
-        return [0.0] * CAND_DIM
+        return [0.0] * 8
     p = state.get("player") or {}
     energy = state.get("energy") or 0
     incoming = sum(_total(e.get("intents") or []) for e in enemies.values())
@@ -171,7 +214,7 @@ def _cand_feats(name: str, args: dict, state: dict, cards: dict, enemies: dict) 
     if name == "end_turn":
         return [0, 0, 0, 0, 0, unblocked / 30, float(unblocked >= (p.get("hp") or 0) > 0), energy / 5]
     if name != "play_card":
-        return [0.0] * CAND_DIM
+        return [0.0] * 8
     c = cards.get(args.get("card_index")) or {}
     stats = c.get("stats") or {}
     hits = max(1, int(stats.get("repeat") or 1))

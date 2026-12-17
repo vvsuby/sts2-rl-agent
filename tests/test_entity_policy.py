@@ -131,10 +131,10 @@ def test_candidate_values_from_engine_numbers():
              3: {"action": "play_card", "args": {"card_index": 1}}}
     f = encode_entities(state, legal)["cand_num"]
     # incoming 8 + 12 = 20 against 5 block: 15 gets through
-    assert f[0] == pytest.approx([0, 0, 0, 0, 0, 15 / 30, 0, 2 / 5])
-    assert f[1] == pytest.approx([6 / 30, 0, 6 / 17, 0, 0, 0, 0, 1 / 5])
-    assert f[2] == pytest.approx([4 / 30, 1, 1, 0, 0, 0, 0, 1 / 5])  # 6 - 2 block = 4 = its HP: a kill
-    assert f[3] == pytest.approx([0, 0, 0, 5 / 30, 0, 0, 0, 1 / 5])
+    assert f[0] == pytest.approx([0, 0, 0, 0, 0, 15 / 30, 0, 2 / 5, 15 / 30, 0])
+    assert f[1] == pytest.approx([6 / 30, 0, 6 / 17, 0, 0, 0, 0, 1 / 5, 15 / 30, 0])
+    assert f[2] == pytest.approx([4 / 30, 1, 1, 0, 0, 0, 0, 1 / 5, 3 / 30, 0])  # 6 - 2 block = 4 = its HP: a kill; 8 - 5 then
+    assert f[3] == pytest.approx([0, 0, 0, 5 / 30, 0, 0, 0, 1 / 5, 10 / 30, 0])
 
 
 def test_old_checkpoint_scores_unchanged_with_candidate_values():
@@ -271,3 +271,30 @@ def test_boss_saves_scored_by_boss_head(tmp_path):
     assert score_boss_saves(EntityPolicy(), str(tmp_path), "cpu") == 2
     p = json.load(open(tmp_path / "learn.json"))
     assert set(p) == {"1_a1_f16.save", "2_a2_f33.save"} and all(0 < v < 1 for v in p.values())
+
+
+def test_survival_columns_count_kills_block_and_cards_in_hand():
+    from sts2_env.game.entities import encode_entities
+    s = {"decision": "combat_play", "energy": 3, "player": {"hp": 10, "max_hp": 80, "block": 0}, "context": {},
+         "enemies": [{"index": 0, "hp": 5, "max_hp": 40, "intents": [{"type": "Attack", "damage": 8}]},
+                     {"index": 1, "hp": 30, "max_hp": 40, "intents": [{"type": "Attack", "damage": 4}]}],
+         "hand": [{"index": 0, "id": "CARD.STRIKE_IRONCLAD", "can_play": True, "target_type": "AnyEnemy", "cost": 1,
+                   "stats": {"damage": 6}, "damage_by_target": [{"target_index": 0, "damage": 6}, {"target_index": 1, "damage": 6}]},
+                  {"index": 1, "id": "CARD.BURN", "can_play": False, "type": "Status", "stats": {"damage": 2}}]}
+    legal = legal_actions(s)
+    e = encode_entities(s, legal)
+    by = {str(legal[int(a)].get("args")): e["cand_num"][k] for k, a in enumerate(e["cand_action"])}
+    end = by[str(None)]
+    assert abs(end[8] * 30 - 14) < 1e-5 and end[9] == 1  # 8 + 4 + Burn 2 >= 10 HP
+    kill = by[str({"card_index": 0, "target_index": 0})]
+    assert abs(kill[8] * 30 - 6) < 1e-5 and kill[9] == 0  # the first enemy dies: 4 + Burn 2
+
+
+def test_old_checkpoint_loads_with_new_candidate_columns():
+    from sts2_env.game.entities import CAND_DIM
+    m = EntityPolicy()
+    old = dict(m.state_dict())
+    old["cand_num.weight"] = old["cand_num.weight"][:, :8]
+    m2 = EntityPolicy()
+    m2.load_state_dict(old)
+    assert m2.cand_num.weight.shape[1] == CAND_DIM and not m2.cand_num.weight[:, 8:].any()

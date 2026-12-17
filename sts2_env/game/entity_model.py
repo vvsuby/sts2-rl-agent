@@ -54,6 +54,9 @@ class EntityPolicy(nn.Module):
         state = dict(state)
         for k in [k for k in state if k.startswith("value.")]:
             state.setdefault("value_ooc." + k[len("value."):], state[k])
+        w = state.get("cand_num.weight")
+        if w is not None and w.shape[1] < CAND_DIM:  # candidate columns added later: zero weights, same outputs
+            state["cand_num.weight"] = torch.cat([w, w.new_zeros(w.shape[0], CAND_DIM - w.shape[1])], 1)
         return super().load_state_dict(state, strict, **kw)
 
     def forward(self, b: dict[str, torch.Tensor], aux: bool = False):
@@ -115,7 +118,7 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
         for k in ("cand_kind", "cand_src", "cand_tgt"):
             out[k][i, :c] = s[k]
         if "cand_num" in s:  # samples saved before the field existed stay zero
-            out["cand_num"][i, :c] = s["cand_num"]
+            out["cand_num"][i, :c, :s["cand_num"].shape[1]] = s["cand_num"]  # older samples: fewer columns
         if "tok_num3" in s:
             out["tok_num3"][i, :n] = s["tok_num3"]
         out["explore"][i] = s.get("explore", 0.0)
