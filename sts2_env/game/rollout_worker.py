@@ -16,7 +16,9 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
     from sts2_env.game.env import STS2GameEnv
     env_kwargs = dict(env_kwargs)
     restart = env_kwargs.pop("boss_restart", 0.0)  # share of runs that start at a saved act boss's map choice
-    by_act = env_kwargs.pop("restart_by_act", False)  # pick the act first, so act 2/3 bosses get as much practice as act 1
+    by_act = env_kwargs.pop("restart_by_act", False)
+    learn_k = env_kwargs.pop("restart_learn", 0.0)  # weight saves by [p(1-p)]^k, p = boss_head's estimate
+    learn = {"mtime": None, "p": {}}  # pick the act first, so act 2/3 bosses get as much practice as act 1
     deck_log = env_kwargs.pop("deck_log", None)  # folder: one JSON line per finished run (deck, relics, floor, won)
     if deck_log:
         os.makedirs(deck_log, exist_ok=True)
@@ -38,16 +40,33 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
         saves = sorted((f for f in os.listdir(folder) if f.endswith(".save")), key=age)
         if seed % 1000 == 0:  # one worker trims the folder
             for f in saves[:-BOSS_SAVES_KEPT]:
-                try:
-                    os.remove(os.path.join(folder, f))
-                except OSError:
-                    pass
+                for g in (f, f[:-len(".save")] + ".obs"):
+                    try:
+                        os.remove(os.path.join(folder, g))
+                    except OSError:
+                        pass
             saves = saves[-BOSS_SAVES_KEPT:]
         if by_act and saves:
             acts = sorted({f.rsplit("_", 2)[1] for f in saves})  # name: <seed>_a<act>_f<floor>.save
             act = acts[int(rng.integers(len(acts)))]
             saves = [f for f in saves if f.rsplit("_", 2)[1] == act]
-        return os.path.join(folder, saves[int(rng.integers(len(saves)))]) if saves else None
+        if not saves:
+            return None
+        if learn_k:
+            path = os.path.join(folder, "learn.json")  # written by the learner: {save name: p}
+            try:
+                mt = os.path.getmtime(path)
+                if mt != learn["mtime"]:
+                    learn["p"], learn["mtime"] = json.load(open(path, encoding="utf-8")), mt
+            except (OSError, ValueError):  # not written yet, or being replaced: keep the last one
+                pass
+            if learn["p"]:
+                w = np.array([(lambda p: (p * (1 - p)) ** learn_k)(learn["p"][f]) if f in learn["p"] else np.nan
+                              for f in saves])
+                known = w[~np.isnan(w)]
+                w = np.nan_to_num(w, nan=known.mean() if len(known) else 1.0) + 1e-12  # unscored: average weight
+                return os.path.join(folder, saves[int(rng.choice(len(saves), p=w / w.sum()))])
+        return os.path.join(folder, saves[int(rng.integers(len(saves)))])
 
     def pick():  # the next run: a saved boss map choice or a fresh seed (its engine is prefetched)
         save = boss_save()

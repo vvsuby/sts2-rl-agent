@@ -255,3 +255,19 @@ def test_combat_card_select_shows_the_card_that_opened_it():
     n0 = len(encode_entities(s, legal_actions(s))["tok_type"])
     n1 = len(encode_entities({**s, "select_opener": "ARMAMENTS"}, legal_actions(s))["tok_type"])
     assert n1 == n0 + 1
+
+
+def test_boss_saves_scored_by_boss_head(tmp_path):
+    import pickle
+    import sys
+    sys.path.insert(0, "scripts")
+    from train_entity import score_boss_saves
+    s = {"decision": "map_select", "choices": [{"col": 0, "row": 1, "type": "Boss"}], "player": {}, "context": {}}
+    e = encode_entities(s, legal_actions(s))
+    for name in ("1_a1_f16", "2_a2_f33"):
+        (tmp_path / f"{name}.save").write_bytes(b"x")
+        pickle.dump(e, open(tmp_path / f"{name}.obs", "wb"))
+    (tmp_path / "3_a3_f49.obs").write_bytes(b"")  # its save was trimmed: ignored
+    assert score_boss_saves(EntityPolicy(), str(tmp_path), "cpu") == 2
+    p = json.load(open(tmp_path / "learn.json"))
+    assert set(p) == {"1_a1_f16.save", "2_a2_f33.save"} and all(0 < v < 1 for v in p.values())

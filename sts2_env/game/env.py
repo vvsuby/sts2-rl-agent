@@ -15,6 +15,7 @@ Differences from the simulator are listed in docs/GAME_BACKEND.md.
 from __future__ import annotations
 
 import copy
+import pickle
 import json
 import logging
 import os
@@ -496,6 +497,10 @@ class STS2GameEnv(gymnasium.Env):
         r = self._client.request({"cmd": "write_continue_save", "path": os.path.abspath(tmp)})
         if r.get("success"):
             os.replace(tmp, path)  # whole file or none for the workers that read the folder
+            # the decision's tokens beside it, for train_entity --restart-learn (boss_head scores the save)
+            with open(f"{tmp}.obs", "wb") as f:
+                pickle.dump(self.entities(), f)
+            os.replace(f"{tmp}.obs", path[:-len(".save")] + ".obs")
         else:
             self._stats["boss_save_failed"] += 1
 

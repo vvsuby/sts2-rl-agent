@@ -351,6 +351,30 @@ def _gae(trajs, last_values, gamma, lam):
     return out
 
 
+@torch.no_grad()
+def score_boss_saves(model, folder: str, dev) -> int:
+    """--restart-learn: boss_head's win estimate for each save's decision -> <folder>/learn.json."""
+    import pickle
+    names, obs = [], []
+    for f in os.listdir(folder):
+        if f.endswith(".obs") and os.path.exists(os.path.join(folder, f[:-4] + ".save")):
+            try:
+                obs.append(pickle.load(open(os.path.join(folder, f), "rb")))
+                names.append(f[:-4] + ".save")
+            except (OSError, EOFError, pickle.UnpicklingError):  # being written or trimmed
+                pass
+    was = model.training
+    model.eval()
+    p = []
+    for i in range(0, len(obs), 256):
+        p += torch.sigmoid(model(collate(obs[i:i + 256], dev), aux=True)[2].float()).tolist()
+    model.train(was)
+    tmp = os.path.join(folder, f"learn.json.{os.getpid()}.tmp")
+    json.dump(dict(zip(names, p)), open(tmp, "w", encoding="utf-8"))
+    os.replace(tmp, os.path.join(folder, "learn.json"))
+    return len(names)
+
+
 def _boss_labels(trajs) -> None:
     """t["boss"] for --aux-boss: 1 if the step's episode beat the boss of the act the step is in
     (won, or ended in a later act), 0 if not, -1 for the unfinished episode at a rollout's end."""
@@ -404,7 +428,7 @@ def _env_kwargs(a) -> dict:
         kw["rewards"] = json.loads(open(a.rewards).read() if os.path.isfile(a.rewards) else a.rewards)  # JSON or a file
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"),
-                  restart_by_act=getattr(a, "restart_by_act", False))
+                  restart_by_act=getattr(a, "restart_by_act", False), restart_learn=getattr(a, "restart_learn", 0.0))
     if getattr(a, "log_decks", False):  # finished runs' decks for card-synergy analysis
         kw["deck_log"] = os.path.join(a.out, "decks")
     return kw
@@ -566,6 +590,8 @@ def ppo(a) -> None:
                 for g in opt.param_groups:
                     g["lr"] = adapt_lr(g["lr"], ema, a.kl_target, a.kl_gain, a.lr_min, a.lr_max)
             stats["lr"] = opt.param_groups[0]["lr"]
+            if getattr(a, "restart_learn", 0) and run.upd % 10 == 0:
+                stats["saves_scored"] = score_boss_saves(model, os.path.join(a.out, "boss_saves"), dev)
             if not run.end_update(len(data), col, **stats):
                 break
         if run.done():
@@ -818,6 +844,9 @@ def main() -> None:
                            help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
             p.add_argument("--restart-by-act", action="store_true",
                            help="boss restarts pick an act uniformly first (more act 2/3 boss practice)")
+            p.add_argument("--restart-learn", type=float, default=0.0,
+                           help="k: draw boss saves by [p(1-p)]^k, p = boss_head's win estimate (AlphaDefect uses 3; "
+                                "needs --aux-boss); rescored every 10 updates")
         else:
             p.add_argument("--teacher", required=True)
             p.add_argument("--lr", type=float, default=3e-4)
