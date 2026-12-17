@@ -54,7 +54,7 @@ def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
     os.replace(path + ".tmp", path)
 
 
-ZERO_INIT = ("cand_num.", "num3.")  # layers added later, zero at the start: older checkpoints act unchanged
+ZERO_INIT = ("cand_num.", "num3.", "boss_head.")  # layers added later, zero at the start: older checkpoints act unchanged
 
 
 def load(path: str, device="cpu") -> EntityPolicy:
@@ -326,6 +326,7 @@ class Collector:
                 self.obs[i] = o
                 if ep:
                     self.episodes.append(ep)
+                    trajs[i][-1]["ep"] = ep
         return trajs
 
     def close(self) -> None:
@@ -348,6 +349,19 @@ def _gae(trajs, last_values, gamma, lam):
             nxt = t["value"]
         out += tr
     return out
+
+
+def _boss_labels(trajs) -> None:
+    """t["boss"] for --aux-boss: 1 if the step's episode beat the boss of the act the step is in
+    (won, or ended in a later act), 0 if not, -1 for the unfinished episode at a rollout's end."""
+    for tr in trajs.values():
+        cur = None
+        for t in reversed(tr):
+            if t.get("ep") is not None:
+                ep = t["ep"]
+                cur = (bool(ep.get("player_won")), ep.get("act") or 0)
+            act = t["obs"].get("act")
+            t["boss"] = -1.0 if cur is None or act is None else float(cur[0] or cur[1] > act)
 
 
 def is_combat(o: dict) -> bool:
@@ -530,6 +544,8 @@ def ppo(a) -> None:
         while not run.done():
             trajs, last, collect_s = pending if a.overlap else rollout()
             t = time.time()
+            if getattr(a, "aux_boss", 0):
+                _boss_labels(trajs)
             data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
             if a.overlap:
@@ -597,6 +613,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
     k_all = torch.tensor([t["k"] for t in data], device=dev)  # built once, indexed per piece
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
     ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
+    aux_coef = getattr(a, "aux_boss", 0.0)
+    boss_all = torch.tensor([t.get("boss", -1.0) for t in data], device=dev) if aux_coef else None
     out = Counter()
     n = 0
     stop = False
@@ -612,7 +630,10 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 w = len(ids) / len(mb_ids)
                 b = collate([data[j]["obs"] for j in ids], dev)
                 sel = torch.as_tensor(ids, device=dev)
-                logits, value = model(b)
+                if aux_coef:
+                    logits, value, boss_logit = model(b, aux=True)
+                else:
+                    logits, value = model(b)
                 logp_all = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0))
                 logp = logp_all.gather(1, k_all[sel][:, None]).squeeze(1)
                 log_ratio = logp - logp_old[sel]
@@ -631,7 +652,16 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 loss = pg + a.vf_coef * vf - (coef * ent_s).mean()
                 if value_only:  # --value-warmup: fit the critic to new rewards before it steers the policy
                     loss = a.vf_coef * vf
-                elif anchor is not None:
+                if aux_coef:
+                    y = boss_all[sel]
+                    known = y >= 0
+                    if known.any():
+                        bl = boss_logit.float()[known]
+                        aux = F.binary_cross_entropy_with_logits(bl, y[known])
+                        loss = loss + aux_coef * aux
+                        out["aux_boss"] += w * aux.item()
+                        out["aux_boss_acc"] += w * ((bl > 0).float() == y[known]).float().mean().item()
+                if anchor is not None and not value_only:
                     with torch.no_grad():
                         ref = torch.log_softmax(anchor(b)[0], -1)
                     kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1).mean()
@@ -760,6 +790,8 @@ def main() -> None:
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--ent-coef-ooc", type=float, default=None,
                            help="entropy bonus for out-of-combat decisions (default: --ent-coef)")
+            p.add_argument("--aux-boss", type=float, default=0.0,
+                           help="weight of the auxiliary 'beats this act's boss' prediction (shared trunk)")
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")
             p.add_argument("--value-warmup", type=int, default=0, help="the run folder's first N updates train the value head only")

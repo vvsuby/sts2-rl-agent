@@ -65,6 +65,11 @@ CRYSTAL_TOOLS = ("big", "small")
 
 def crystal_action(x: int, y: int, tool: str) -> int:
     return R.TOTAL_ACTIONS + (y * 11 + x) * len(CRYSTAL_TOOLS) + CRYSTAL_TOOLS.index(tool)
+
+
+# Offers past a decision's flat slots (shops hold up to ~14 items, an act's first map row 6 nodes) get
+# numbers past the Crystal Sphere's: only the token policy, which scores candidates, can pick them.
+OVERFLOW = R.TOTAL_ACTIONS + 11 * 11 * len(CRYSTAL_TOOLS)
 _COMBAT_ROOMS = {"Monster", "Elite", "Boss"}
 # Unmasked when a decision has no mapped action; step() then sends fallback_command().
 _DEFAULT_SLOT = {
@@ -215,8 +220,8 @@ def legal_actions(
             else:
                 out[base] = _cmd("use_potion", potion_index=slot)
     elif d == "map_select":
-        for k, c in enumerate((state.get("choices") or [])[:L.map_size]):
-            out[L.map_start + k] = _cmd("select_map_node", col=c["col"], row=c["row"])
+        for k, c in enumerate(state.get("choices") or []):
+            out[L.map_start + k if k < L.map_size else OVERFLOW + k] = _cmd("select_map_node", col=c["col"], row=c["row"])
     elif d == "card_reward":
         n = len(state.get("cards") or [])
         for k in range(min(n, 3)):
@@ -281,10 +286,10 @@ def legal_actions(
         ]
         removal = state.get("card_removal_cost")
         if removal is not None and removal <= gold:
-            buys.append(_cmd("remove_card"))
+            buys.insert(0, _cmd("remove_card"))
         buys = [b for b in buys if _cmd_key(b) not in skip]
-        for k, b in enumerate(buys[:L.shop_size - 1]):
-            out[L.shop_start + 1 + k] = b
+        for k, b in enumerate(buys):
+            out[L.shop_start + 1 + k if k < L.shop_size - 1 else OVERFLOW + k] = b
     return out
 
 
@@ -429,6 +434,7 @@ class STS2GameEnv(gymnasium.Env):
         self._dead: set[str] = set()
         self._prev_enemy_hp = 0
         self._purpose: str | None = None  # what the next card selection is for (observation v3)
+        self._opener: str | None = None
         self._route: dict | None = None   # route summary of this act's map, by node
         self._route_act, self._pos = None, None
         self._set_state(state)
@@ -652,6 +658,11 @@ class STS2GameEnv(gymnasium.Env):
         before = self._state
         if (before or {}).get("decision") != "card_select":
             self._purpose = select_purpose(before or {}, cmd)
+            self._opener = None  # the card whose play opens a selection in combat (Armaments, True Grit ...)
+            if cmd.get("action") == "play_card":
+                i = (cmd.get("args") or {}).get("card_index")
+                self._opener = next((c.get("id") for j, c in enumerate((before or {}).get("hand") or [])
+                                     if c.get("index", j) == i), None)
         if cmd.get("action") == "select_map_node":
             self._pos = ((cmd.get("args") or {}).get("col"), (cmd.get("args") or {}).get("row"))
         resp = self._client.request(cmd)
@@ -724,7 +735,7 @@ class STS2GameEnv(gymnasium.Env):
         """Observation v3 extras on the state: card selection purpose, route summaries (entities.py)."""
         d = s.get("decision")
         if d == "card_select":
-            s["select_purpose"] = self._purpose
+            s["select_purpose"], s["select_opener"] = self._purpose, self._opener
         if d == "map_select" and self._route_act != self._act and self._client is not None and self._client.alive:
             try:
                 m = self._client.request({"cmd": "get_map"})

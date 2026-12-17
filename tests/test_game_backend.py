@@ -133,8 +133,10 @@ def test_non_combat_actions():
     assert sorted(legal_actions(STATES["event_choice"])) == [L.event_start + k for k in range(3)]
     shop = legal_actions(STATES["shop"])
     assert shop[L.shop_start]["action"] == "leave_room"
-    # 7 cards + 3 potions + removal are affordable; only 9 buy slots exist.
-    assert sorted(shop) == [L.shop_start + k for k in range(L.shop_size)]
+    # 7 cards + 3 potions + removal are affordable: 9 buy slots, the other 2 past the flat layout.
+    from sts2_env.game.env import OVERFLOW
+    assert sorted(shop) == [L.shop_start + k for k in range(L.shop_size)] + [OVERFLOW + 9, OVERFLOW + 10]
+    assert shop[L.shop_start + 1]["action"] == "remove_card"
     assert not any(v["action"] == "buy_relic" for v in shop.values())  # relics cost > gold
     assert fallback_command(STATES["shop"])["action"] == "leave_room"
     assert legal_actions(STATES["game_over"]) == {}
@@ -197,7 +199,8 @@ def test_missing_cli_dir_is_a_clear_error(monkeypatch):
 def _mask(state, selected=frozenset()):
     mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)
     for k in legal_actions(state, selected):
-        mask[k] = 1
+        if k < len(mask):  # as STS2GameEnv.action_masks: overflow offers are for the token policy only
+            mask[k] = 1
     if not mask.any():
         mask[0] = 1
     return mask
@@ -237,7 +240,8 @@ def test_bot_out_of_combat_rules():
     reward = STATES["card_reward"]
     assert choose_action(reward, _mask(reward)) == L.card_reward_start + 2  # Anger is a strong pick
     shop = STATES["shop"]
-    assert legal_actions(shop)[choose_action(shop, _mask(shop))]["action"] == "buy_card"
+    # removal (18 with a deck over 12) beats any card; it used to be cut off past the 9 buy slots
+    assert legal_actions(shop)[choose_action(shop, _mask(shop))]["action"] == "remove_card"
 
 
 def test_bot_card_select_toggles_then_confirms():

@@ -212,3 +212,46 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     assert tr[4]["ooc"] and abs(tr[4]["ret"] - (-1.0)) < 1e-6  # rest site: the run ended, no bootstrap
     assert abs(tr[0]["ret"] - (1.0 - 1.0)) < 1e-6  # map pick sees the fight AND what followed (lam_ooc 1)
     assert "ooc" not in tr[1]  # combat steps keep the per-step chain
+
+
+def test_boss_labels_per_act_and_unfinished_tail():
+    import sys
+    sys.path.insert(0, "scripts")
+    from train_entity import _boss_labels
+    st = lambda act, ep=None: {"obs": {"act": act}, "ep": ep}  # noqa: E731
+    # run 1 dies in act 1 (0-based); run 2 is still going when the rollout ends
+    tr = [st(0), st(1), st(1, {"act": 1, "player_won": False}), st(0)]
+    _boss_labels({0: tr})
+    assert [t["boss"] for t in tr] == [1.0, 0.0, 0.0, -1.0]
+
+
+def test_ooc_value_head_starts_as_a_copy_of_the_value_head():
+    m = EntityPolicy()
+    old = {k: v for k, v in m.state_dict().items() if not k.startswith(("value_ooc.", "boss_head."))}
+    m2 = EntityPolicy()
+    missing, _ = m2.load_state_dict(old, strict=False)
+    assert all(k.startswith("boss_head.") for k in missing)
+    for k, v in m.value.state_dict().items():
+        assert torch.equal(m2.value_ooc.state_dict()[k], v)
+
+
+def test_shop_card_removal_survives_a_full_shop():
+    items = [{"index": k, "cost": 10} for k in range(7)]
+    state = {"decision": "shop", "cards": items, "relics": items[:3], "potions": items[:3],
+             "card_removal_cost": 75, "player": {"gold": 999}}
+    acts = [c.get("action") for c in legal_actions(state).values()]
+    assert "remove_card" in acts and acts.count("buy_potion") == 3  # nothing cut at the shop's 10 slots
+
+
+def test_map_offers_every_node_of_a_wide_first_row():
+    state = {"decision": "map_select", "choices": [{"col": c, "row": 0} for c in range(7)]}
+    assert len(legal_actions(state)) == 7
+
+
+def test_combat_card_select_shows_the_card_that_opened_it():
+    from sts2_env.game.entities import encode_entities
+    s = {"decision": "card_select", "cards": [{"index": 0, "id": "STRIKE_IRONCLAD"}], "min_select": 1,
+         "max_select": 1, "player": {}, "context": {}}
+    n0 = len(encode_entities(s, legal_actions(s))["tok_type"])
+    n1 = len(encode_entities({**s, "select_opener": "ARMAMENTS"}, legal_actions(s))["tok_type"])
+    assert n1 == n0 + 1

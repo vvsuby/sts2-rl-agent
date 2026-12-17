@@ -67,6 +67,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
         while True:
             e = env.entities()
             if len(e["cand_action"]):
+                e["act"] = getattr(env, "_act", 1) - 1  # 0-based like info["act"]: train_entity --aux-boss labels
                 return e, reward, False, None
             _, r, term, trunc, info = env.step(int(np.flatnonzero(env.action_masks())[0]))
             reward += r

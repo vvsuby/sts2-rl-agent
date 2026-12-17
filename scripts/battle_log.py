@@ -140,6 +140,7 @@ class StyleTracker:
 
     def __init__(self):
         self.combats, self.decks, self.cur, self.turn = [], [], None, None
+        self.rewards, self.removes, self.shops = [], 0, []  # card rewards (floor, skipped, skip prob); shop removals
 
     def see(self, s: dict, cmd: dict | None, floor: int) -> None:
         d, p, ctx = s.get("decision"), s.get("player") or {}, s.get("context") or {}
@@ -176,7 +177,7 @@ class StyleTracker:
     def result(self, final: dict, won_run: bool) -> dict:
         if self.cur is not None:
             self._close(final, won=won_run)
-        return {"combats": self.combats, "decks": self.decks}
+        return {"combats": self.combats, "decks": self.decks, "rewards": self.rewards, "removes": self.removes, "shops": self.shops}
 
 
 @torch.no_grad()
@@ -235,6 +236,17 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
                 rec["hp_ratio"] = (p.get("hp") or 0) / max(p.get("max_hp") or 1, 1)
                 rec["rest_p"] = {label(s, legal[int(e["cand_action"][k])]): round(float(prob[k]), 4) for k in order}
             smith = d == "rest_site" and label(s, legal[action]) == "강화"
+            if d == "card_reward":
+                style.rewards.append((env.total_floor, legal[action].get("action") == "skip_card_reward",
+                                      float(sum(prob[k] for k in range(len(order))
+                                                if legal[int(e["cand_action"][k])].get("action") == "skip_card_reward"))))
+            if legal[action].get("action") == "remove_card":
+                style.removes += 1
+            if d == "shop":  # (removal affordable, offered as a candidate, its prob)
+                rm = [k for k in range(len(order)) if legal[int(e["cand_action"][k])].get("action") == "remove_card"]
+                cost = s.get("card_removal_cost")
+                style.shops.append((cost is not None and cost <= (p.get("gold") or 0), bool(rm),
+                                    float(sum(prob[k] for k in rm))))
             recs.append(rec)
         if d == "combat_play" and s.get("round") != last_round:
             last_round = s.get("round")
@@ -371,6 +383,21 @@ def style_summary(runs: list[dict]) -> dict:
     out["boss_decks"] = {k: q([m[k] for m, _ in dm]) for k in ("size", "upgraded_share", "basic_share", "curses")}
     out["boss_deck_vs_pass_spearman"] = {k: round(float(spearman([m[k] for m, _ in dm], [p for _, p in dm])), 3)
                                          for k in ("size", "upgraded_share", "basic_share", "curses")}
+    # route: elites fought per act (act = bosses already met), deck at the i-th boss
+    elites = [[0, 0, 0] for _ in runs]
+    for e, r in zip(elites, runs):
+        for c in r["combats"]:
+            if c["room"] == "Elite":
+                e[min(sum(dk["floor"] < c["floor"] for dk in r["decks"]), 2)] += 1
+    rw = [x for r in runs for x in r["rewards"]]
+    out["card_rewards"] = {"per_run": round(len(rw) / max(len(runs), 1), 1),
+                           "skip_rate": round(float(np.mean([x[1] for x in rw])), 3) if rw else None,
+                           "skip_prob_mean": round(float(np.mean([x[2] for x in rw])), 3) if rw else None,
+                           "removes_per_run": round(float(np.mean([r["removes"] for r in runs])), 2)}
+    out["elites_per_act"] = [round(float(np.mean([e[i] for e in elites])), 2) for i in range(3)]
+    out["deck_at_boss"] = [{"n": len(ds), "size": round(float(np.mean([len(d) for d in ds])), 1),
+                            "upgraded": round(float(np.mean([sum(c.endswith("+") for c in d) for d in ds])), 1)}
+                           for ds in ([r["decks"][i]["deck"] for r in runs if len(r["decks"]) > i] for i in range(2))]
     return out
 
 

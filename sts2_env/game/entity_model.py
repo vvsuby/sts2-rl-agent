@@ -44,9 +44,21 @@ class EntityPolicy(nn.Module):
         nn.init.zeros_(self.num3.bias)
         self.score = nn.Sequential(nn.Linear(4 * d, d), nn.GELU(), nn.Linear(d, 1))
         self.value = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+        # Out-of-combat decisions (map, rest, card pick, shop) get their own critic: their returns
+        # (the --ooc-chain) span floors, not one fight. Copied from value when loading older checkpoints.
+        self.value_ooc = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+        # Auxiliary: logit of "this run beats the boss of the act it is in" (train_entity --aux-boss).
+        self.boss_head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
 
-    def forward(self, b: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
-        """(logits [B, C], -1e9 on padding so masked terms stay finite in gradients, value [B])."""
+    def load_state_dict(self, state, strict: bool = True, **kw):
+        state = dict(state)
+        for k in [k for k in state if k.startswith("value.")]:
+            state.setdefault("value_ooc." + k[len("value."):], state[k])
+        return super().load_state_dict(state, strict, **kw)
+
+    def forward(self, b: dict[str, torch.Tensor], aux: bool = False):
+        """(logits [B, C], -1e9 on padding so masked terms stay finite in gradients, value [B]);
+        with aux, also the boss logit [B]."""
         x = (self.id_emb(b["tok_id"]) + self.type_emb(b["tok_type"])
              + self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1)) + self.num(b["tok_num"]) + self.num3(b["tok_num3"]))
         h = self.norm(self.enc(x, src_key_padding_mask=~b["tok_mask"]))
@@ -63,7 +75,11 @@ class EntityPolicy(nn.Module):
                            self.kind_emb(b["cand_kind"]) + self.cand_num(b["cand_num"]),
                            g.unsqueeze(1).expand(-1, C, -1)], -1)
         logits = self.score(feats).squeeze(-1).masked_fill(~b["cand_mask"], -1e9)
-        return logits, self.value(g).squeeze(-1)
+        combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
+        value = torch.where(combat, self.value(g).squeeze(-1), self.value_ooc(g).squeeze(-1))
+        if aux:
+            return logits, value, self.boss_head(g).squeeze(-1)
+        return logits, value
 
 
 def make(size: str = "student") -> EntityPolicy:
