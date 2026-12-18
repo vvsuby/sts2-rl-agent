@@ -384,6 +384,9 @@ class SharedCollector:
         self.want = threading.Event()  # the learner waits for a cut
         self.cutting = False           # ... and has not yet heard from every worker:
         self.unsent = np.zeros(n, bool)  # these
+        self.owed = [0] * n            # hand-overs a worker was not waited for at earlier cuts
+        self.partial = [[] for _ in range(n)]  # pieces of a hand-over whose last message has not come yet
+        self.grace = 0.3               # seconds a cut waits for the rest once one worker has handed over
         self.hold = False              # no forwards for now (train_entity --alternate)
         self.strict = False            # --alternate: a cut answers only the workers it still waits for
         self.served = self.cut_at = 0
@@ -469,18 +472,27 @@ class SharedCollector:
 
     def cut(self) -> tuple[dict[int, list[dict]], dict[int, float], dict]:
         """Everything played since the last cut, once that is n_steps or more: (trajectory per worker,
-        the value of the observation each worker goes on from, the acting thread's counts)."""
+        the value of the observation each worker goes on from, the acting thread's counts).
+        A worker in a long step (a run starting: 0.3 s, sometimes 2.5; an engine that does not answer:
+        10 s) is not waited for beyond *grace* seconds after the first worker has handed over: what it
+        played comes with the next cut, in front of that cut's own (self.owed counts the hand-overs it
+        still owes). Until 12-18 every cut waited for the slowest step, 2.5 s of an 18 s cycle."""
         from multiprocessing.connection import wait
+        n = len(self.conns)
         self.unsent[:] = True
         self.cutting = True
         self.want.set()
         t_cut = time.time()
-        trajs: dict[int, list[dict]] = {i: [] for i in range(len(self.conns))}
-        last: dict[int, float] = {}
+        trajs: dict[int, list[dict]] = {i: [] for i in range(n)}
+        last: dict[int, float] = dict.fromkeys(range(n), 0.0)  # of a worker that hands over nothing this time: unused
+        need = {i: 1 + self.owed[i] for i in range(n)}  # hand-overs to read from each worker
+        got = Counter()
         left = dict(enumerate(self.conns))  # workers that have not sent everything yet
         where, slowest = Counter(), 0.0
-        heard = time.time()
+        heard, first = time.time(), None  # the last message; the first complete hand-over of this cut
         while left:
+            if first is not None and time.time() - first > self.grace:
+                break  # the rest is late
             if self.error is not None:
                 raise RuntimeError("the acting thread stopped") from self.error
             if time.time() - heard > self.stall_s:  # nothing from any worker: say where everyone is, then end the run
@@ -493,18 +505,26 @@ class SharedCollector:
                     f"last cut at {self.cut_at}, epoch {int(self.S['epoch'][0])}, a cut is wanted: {self.want.is_set()}; "
                     f"acting thread alive: {self.thread.is_alive()}, at:" + chr(10)
                     + ("".join(traceback.format_stack(frame)) if frame is not None else "(no frame)"))
-            for c in wait(list(left.values()), timeout=1.0):
+            for c in wait(list(left.values()), timeout=1.0 if first is None else 0.05):
                 heard = time.time()
                 i = self.conns.index(c)
                 piece, end = c.recv()
-                trajs[i] += piece
+                self.partial[i] += piece  # a hand-over counts once its last message is in: that one has the value to go on from
                 if end is not None:
+                    trajs[i] += self.partial[i]
+                    self.partial[i] = []
                     last[i], spent = end
                     for k, v in spent.items():
                         where[k] += v
                     slowest = max(slowest, spent.get("longest", 0.0))
-                    self.unsent[i] = False
-                    del left[i]
+                    got[i] += 1
+                    if got[i] == need[i]:
+                        self.unsent[i] = False
+                        del left[i]
+                        first = first or time.time()
+        self.owed = [need[i] - got[i] for i in range(n)]
+        if max(self.owed) >= 10:  # not slow: gone (its engine or its process); the run starts over with all of them
+            raise RuntimeError(f"workers {[i for i in range(n) if self.owed[i] >= 10]} have not handed over for 10 cuts")
         self.cutting = False
         self.episodes += [t["ep"] for tr in trajs.values() for t in tr if "ep" in t]
         count, self.count = self.count, Counter()
@@ -512,6 +532,7 @@ class SharedCollector:
         total = (where["model"] + where["step"] + where["end"]) or 1.0  # queue and wake are parts of model
         count.update({"w_" + k: v / total for k, v in where.items()})  # where the workers' time went
         count["step_max_s"], count["cut_s"] = slowest, time.time() - t_cut  # the longest single step; the hand-over
+        count["late"] = len(left)  # workers not waited for
         count["engine_errors"] = sum(bool(t["ep"].get("engine_error")) for tr in trajs.values() for t in tr if "ep" in t)
         return trajs, last, count
 
@@ -855,7 +876,7 @@ def ppo(a) -> None:
                 f = max(count["fwd"], 1)
                 stats["rows_per_fwd"], stats["paused_s"] = count["rows"] / f, count["paused_s"]
                 stats.update({k.replace("t_", "ms_"): 1000 * v / f for k, v in count.items() if k.startswith("t_")})
-                stats.update({k: v for k, v in count.items() if k.startswith("w_") or k in ("step_max_s", "cut_s", "engine_errors")})
+                stats.update({k: v for k, v in count.items() if k.startswith("w_") or k in ("step_max_s", "cut_s", "engine_errors", "late")})
             stats["collect_s"], stats["update_s"] = collect_s, update_s
             stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
             warm = run.upd < a.value_warmup

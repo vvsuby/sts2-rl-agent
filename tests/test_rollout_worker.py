@@ -148,3 +148,62 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
     assert len(col.episodes) == sum("ep" in t for tr in (trajs, again) for ts in tr.values() for t in ts)
     for i, tr in again.items():  # a cut hands over the value of the observation the next piece starts with
         assert tr and tr[0]["value"] == last[i]
+
+
+def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
+    """One worker's steps take 0.8 s now and then: the cut goes on without it after the grace period,
+    and what it played comes with the next cut, in order and with nothing lost."""
+    import json
+    import sys
+    import time
+    from pathlib import Path
+
+    import torch
+
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import SIZES, EntityPolicy
+    from sts2_env.game.env import legal_actions
+    sys.path.insert(0, "scripts")
+    from train_entity import SharedCollector
+
+    states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))
+    enc = [encode_entities(s, legal_actions(s)) for s in states.values() if len(legal_actions(s)) > 1]
+
+    class Slow(FakeEnv):
+        made = 0
+
+        def __init__(self, **_):
+            super().__init__()
+            self.me, self.n = type(self).made, 0
+            type(self).made += 1
+
+        def entities(self):
+            return dict(enc[(self.me + self.n) % len(enc)])
+
+        def step(self, a):
+            self.n += 1
+            if self.me == 0 and self.n % 7 == 0:
+                time.sleep(0.8)
+            return None, float(self.n), self.n % 9 == 0, False, {"floor": 3, "player_won": False, "engine_error": False, "act": 1}
+
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Slow)
+    torch.manual_seed(0)
+    col = SharedCollector(3, {}, 0, 0.0, EntityPolicy(**SIZES["student"]).eval(), n_steps=30,
+                          spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start())
+    col.grace = 0.1
+    seen: dict[int, list[float]] = {0: [], 1: [], 2: []}
+    late, waited = 0, []
+    try:
+        for _ in range(8):
+            t = time.time()
+            trajs, last, count = col.cut()
+            waited.append(time.time() - t)
+            late += count["late"]
+            for i, tr in trajs.items():
+                seen[i] += [s["reward"] for s in tr]
+    finally:
+        col.close()
+    assert late > 0  # the slow worker was left behind at least once
+    for i, rewards in seen.items():  # each worker's steps arrive once, in the order it played them
+        assert rewards == [float(k) for k in range(1, len(rewards) + 1)], (i, rewards[:20])
+    assert len(seen[0]) > 0 and min(len(seen[1]), len(seen[2])) > 3 * len(seen[0])
