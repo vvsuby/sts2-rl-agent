@@ -90,7 +90,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
     threading.Thread(target=sender, daemon=True).start()
     traj, epoch = [], int(S["epoch"][0])
     # seconds: waiting for the model (of that: asked -> a forward took the row, answered -> awake), in a step, in a step that ended a run
-    spent = {"model": 0.0, "queue": 0.0, "wake": 0.0, "step": 0.0, "end": 0.0}
+    spent = {"model": 0.0, "queue": 0.0, "wake": 0.0, "step": 0.0, "end": 0.0, "longest": 0.0}  # longest: one step
     while True:
         t = time.perf_counter()
         put(S, row, e)
@@ -111,7 +111,9 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         spent["model"] += time.perf_counter() - t
         t = time.perf_counter()
         nxt, r, done, ep = step(int(e["cand_action"][k]))
-        spent["end" if done else "step"] += time.perf_counter() - t
+        took = time.perf_counter() - t
+        spent["end" if done else "step"] += took
+        spent["longest"] = max(spent["longest"], took)
         traj.append({"obs": e, "k": k, "logp": logp, "value": value, "reward": r, "done": done})
         if ep:
             traj[-1]["ep"] = ep

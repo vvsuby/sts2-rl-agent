@@ -382,7 +382,8 @@ class SharedCollector:
                 main.__file__ = path
         self.lock = threading.Lock()   # held for a forward; the learner takes it to swap the acting weights
         self.want = threading.Event()  # the learner waits for a cut
-        self.cutting = False           # ... and has not yet heard from every worker
+        self.cutting = False           # ... and has not yet heard from every worker:
+        self.unsent = np.zeros(n, bool)  # these
         self.hold = False              # no forwards for now (train_entity --alternate)
         self.served = self.cut_at = 0
         self.count = Counter()  # since the last cut: forwards, rows, seconds per part of the acting loop
@@ -408,15 +409,15 @@ class SharedCollector:
                             self.cut_at = self.served
                             self.want.clear()
                             S["epoch"][0] += 1
-                        # the learner is behind: the engines wait. Not during a cut: a worker that was in a long
-                        # step when the cut was called still needs an answer to learn of it (a deadlock on 12-18)
+                        # the learner is behind: the engines wait (below: all but those a cut still waits for)
                         elif not self.cutting and self.served - self.cut_at >= 1.5 * self.n_steps:
                             time.sleep(0.005)
                             self.count["paused_s"] += 0.005
                             continue
                     t_idle = time.perf_counter()
-                    if not self.ask.acquire(timeout=0.2):
-                        continue
+                    # a release says "a row waits"; after 0.2 s without one, look all the same: rows left
+                    # waiting below (past the cap) have used theirs up
+                    self.ask.acquire(timeout=0.2)
                     t0 = time.perf_counter()
                     while True:
                         ready = np.flatnonzero(S["state"] == 1)
@@ -424,6 +425,15 @@ class SharedCollector:
                         if len(ready) >= frac * n or left <= 0:
                             break
                         self.ask.acquire(timeout=left)
+                    if self.cutting and self.served - self.cut_at >= 1.5 * self.n_steps:
+                        # A worker that was in a long step when the cut was called still needs an answer to
+                        # learn of it (without one: a deadlock, 12-18). The others wait: while one worker
+                        # sat in a 30 s step the rest played 73,000 steps into the next rollout.
+                        ready = ready[self.unsent[ready]]
+                        if len(ready) == 0:
+                            time.sleep(0.002)
+                            self.count["paused_s"] += 0.002
+                            continue
                     if len(ready) == 0:
                         continue
                     self.count.update({"t_idle": t0 - t_idle, "t_gather": time.perf_counter() - t0})
@@ -458,12 +468,14 @@ class SharedCollector:
         """Everything played since the last cut, once that is n_steps or more: (trajectory per worker,
         the value of the observation each worker goes on from, the acting thread's counts)."""
         from multiprocessing.connection import wait
+        self.unsent[:] = True
         self.cutting = True
         self.want.set()
+        t_cut = time.time()
         trajs: dict[int, list[dict]] = {i: [] for i in range(len(self.conns))}
         last: dict[int, float] = {}
         left = dict(enumerate(self.conns))  # workers that have not sent everything yet
-        where = Counter()
+        where, slowest = Counter(), 0.0
         heard = time.time()
         while left:
             if self.error is not None:
@@ -487,12 +499,17 @@ class SharedCollector:
                     last[i], spent = end
                     for k, v in spent.items():
                         where[k] += v
+                    slowest = max(slowest, spent.get("longest", 0.0))
+                    self.unsent[i] = False
                     del left[i]
         self.cutting = False
         self.episodes += [t["ep"] for tr in trajs.values() for t in tr if "ep" in t]
         count, self.count = self.count, Counter()
-        total = sum(where.values()) or 1.0
+        where.pop("longest", None)
+        total = (where["model"] + where["step"] + where["end"]) or 1.0  # queue and wake are parts of model
         count.update({"w_" + k: v / total for k, v in where.items()})  # where the workers' time went
+        count["step_max_s"], count["cut_s"] = slowest, time.time() - t_cut  # the longest single step; the hand-over
+        count["engine_errors"] = sum(bool(t["ep"].get("engine_error")) for tr in trajs.values() for t in tr if "ep" in t)
         return trajs, last, count
 
     def close(self) -> None:
@@ -827,7 +844,7 @@ def ppo(a) -> None:
                 f = max(count["fwd"], 1)
                 stats["rows_per_fwd"], stats["paused_s"] = count["rows"] / f, count["paused_s"]
                 stats.update({k.replace("t_", "ms_"): 1000 * v / f for k, v in count.items() if k.startswith("t_")})
-                stats.update({k: v for k, v in count.items() if k.startswith("w_")})
+                stats.update({k: v for k, v in count.items() if k.startswith("w_") or k in ("step_max_s", "cut_s", "engine_errors")})
             stats["collect_s"], stats["update_s"] = collect_s, update_s
             stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
             warm = run.upd < a.value_warmup
