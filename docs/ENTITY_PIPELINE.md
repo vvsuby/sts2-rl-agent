@@ -123,4 +123,5 @@ $T eval    --ckpt runs/student/last.pt --episodes 50
 | BC student | best validation accuracy 0.553 (371 samples) after ~5 epochs, overfits later |
 | BC student, A10 Ironclad, 4 runs | floors 12, 6, 7, 14 (mean 9.75), no wins, no engine errors |
 | PPO, 16 engines | ~300 decisions/s including updates |
-| `next_moves` vs the move actually rolled, 4 human A10 wins replayed | next turn: 408/417 (98%) predicted just before ending the turn, 382/414 (92%) at turn start; 2 turns ahead 244/271 (90%); 3 turns ahead 134/162 (83%). The 4 replays still reproduce exactly. |
+| `next_moves` forecast (no roll) vs the move that came, 60 dev runs of long12, 2026-12-18 (`scripts/audit_actions.py`) | fixed follow-ups 3,668 / 3,679 (99.7%); at a roll the move that came was among the listed ones 389 / 396 (98.2%), mean chance given to it 0.49 over 2.07 options; conditions 155 / 180 (86%). Misses: stuns, forced moves, weights that change with the fight |
+| until 2026-12-18: rolled `next_moves` vs the move actually rolled, 4 human A10 wins replayed | next turn: 408/417 (98%) predicted just before ending the turn, 382/414 (92%) at turn start; 2 turns ahead 244/271 (90%); 3 turns ahead 134/162 (83%). The 4 replays still reproduce exactly. |

@@ -1,0 +1,4461 @@
+{
+ "ckpt": "runs/long12/ppo_29492637.pt",
+ "rules": [
+  "elite12",
+  "remove",
+  "smith"
+ ],
+ "ascension": 0,
+ "results": [
+  {
+   "seed": "1000000",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 11,
+    "remove_basic": 9,
+    "smith": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 12,
+   "relics": 15
+  },
+  {
+   "seed": "1000001",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 5,
+    "elite": 2,
+    "remove": 11,
+    "remove_basic": 10
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 10,
+   "relics": 14
+  },
+  {
+   "seed": "1000002",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 3,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 9,
+   "relics": 14
+  },
+  {
+   "seed": "1000003",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 3,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 10,
+   "relics": 11
+  },
+  {
+   "seed": "1000004",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 6,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 45,
+   "upgraded": 39,
+   "relics": 14
+  },
+  {
+   "seed": "1000005",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "remove": 11,
+    "remove_basic": 10,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 12,
+   "relics": 15
+  },
+  {
+   "seed": "1000006",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 4,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 11,
+   "relics": 19
+  },
+  {
+   "seed": "1000007",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 12,
+   "relics": 15
+  },
+  {
+   "seed": "1000008",
+   "floor": 17,
+   "won": false,
+   "used": {
+    "remove": 2,
+    "remove_basic": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 2,
+   "relics": 4
+  },
+  {
+   "seed": "1000009",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 9,
+   "relics": 12
+  },
+  {
+   "seed": "1000010",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 7,
+    "elite": 1,
+    "remove": 9,
+    "remove_basic": 9
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 11,
+   "relics": 9
+  },
+  {
+   "seed": "1000011",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 8,
+    "remove_basic": 6,
+    "smith": 7,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 5,
+   "relics": 10
+  },
+  {
+   "seed": "1000012",
+   "floor": 43,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 7,
+   "relics": 11
+  },
+  {
+   "seed": "1000013",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 3,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 9,
+   "relics": 13
+  },
+  {
+   "seed": "1000014",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 8,
+    "elite": 2,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 57,
+   "upgraded": 29,
+   "relics": 16
+  },
+  {
+   "seed": "1000015",
+   "floor": 50,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 13,
+   "relics": 14
+  },
+  {
+   "seed": "1000016",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 6,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 12,
+   "relics": 14
+  },
+  {
+   "seed": "1000017",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 3,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 8,
+   "relics": 8
+  },
+  {
+   "seed": "1000018",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 3,
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 8
+   },
+   "engine_error": null,
+   "deck": 54,
+   "upgraded": 23,
+   "relics": 14
+  },
+  {
+   "seed": "1000019",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove_basic": 4,
+    "remove": 3,
+    "elite": 1,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 11,
+   "relics": 6
+  },
+  {
+   "seed": "1000020",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 62,
+   "upgraded": 18,
+   "relics": 23
+  },
+  {
+   "seed": "1000021",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 3,
+    "smith": 5,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 22,
+   "relics": 13
+  },
+  {
+   "seed": "1000022",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 5,
+    "smith": 8,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 15,
+   "relics": 16
+  },
+  {
+   "seed": "1000023",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 6,
+    "elite": 5
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 29,
+   "relics": 13
+  },
+  {
+   "seed": "1000024",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 14,
+   "relics": 14
+  },
+  {
+   "seed": "1000025",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 15,
+   "relics": 11
+  },
+  {
+   "seed": "1000026",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 2,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 4,
+   "relics": 9
+  },
+  {
+   "seed": "1000027",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 13,
+   "relics": 10
+  },
+  {
+   "seed": "1000028",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 6,
+   "relics": 9
+  },
+  {
+   "seed": "1000029",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 7,
+    "remove": 13,
+    "remove_basic": 12,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 35,
+   "upgraded": 21,
+   "relics": 20
+  },
+  {
+   "seed": "1000030",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 4,
+   "relics": 14
+  },
+  {
+   "seed": "1000031",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 4,
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 9,
+   "relics": 12
+  },
+  {
+   "seed": "1000032",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 22,
+   "relics": 14
+  },
+  {
+   "seed": "1000033",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 4,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 15,
+   "relics": 14
+  },
+  {
+   "seed": "1000034",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 6,
+    "remove": 12,
+    "remove_basic": 9
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 9,
+   "relics": 12
+  },
+  {
+   "seed": "1000035",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 18,
+   "relics": 9
+  },
+  {
+   "seed": "1000036",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 5,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 14,
+   "relics": 15
+  },
+  {
+   "seed": "1000037",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 11,
+   "relics": 12
+  },
+  {
+   "seed": "1000038",
+   "floor": 7,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 11,
+   "upgraded": 0,
+   "relics": 2
+  },
+  {
+   "seed": "1000039",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 5,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 14,
+   "relics": 11
+  },
+  {
+   "seed": "1000040",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 1,
+    "smith": 5,
+    "remove": 8,
+    "remove_basic": 8
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 12,
+   "relics": 14
+  },
+  {
+   "seed": "1000041",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 7,
+   "relics": 15
+  },
+  {
+   "seed": "1000042",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 7,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 14,
+   "relics": 12
+  },
+  {
+   "seed": "1000043",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 2,
+    "smith": 6,
+    "remove": 3,
+    "remove_basic": 3
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 12,
+   "relics": 14
+  },
+  {
+   "seed": "1000044",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 9,
+    "remove_basic": 7,
+    "elite": 1,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 8,
+   "relics": 12
+  },
+  {
+   "seed": "1000045",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 9,
+    "elite": 2,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 43,
+   "upgraded": 25,
+   "relics": 13
+  },
+  {
+   "seed": "1000046",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 11,
+   "relics": 13
+  },
+  {
+   "seed": "1000047",
+   "floor": 50,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000048",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 10,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 46,
+   "upgraded": 29,
+   "relics": 13
+  },
+  {
+   "seed": "1000049",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 1,
+    "smith": 5,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 54,
+   "upgraded": 20,
+   "relics": 12
+  },
+  {
+   "seed": "1000050",
+   "floor": 24,
+   "won": false,
+   "used": {
+    "smith": 1,
+    "elite": 1,
+    "remove": 3,
+    "remove_basic": 3
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 2,
+   "relics": 6
+  },
+  {
+   "seed": "1000051",
+   "floor": 39,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 4,
+   "relics": 6
+  },
+  {
+   "seed": "1000052",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 6,
+   "relics": 7
+  },
+  {
+   "seed": "1000053",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 15,
+   "relics": 10
+  },
+  {
+   "seed": "1000054",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 8,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 45,
+   "upgraded": 21,
+   "relics": 13
+  },
+  {
+   "seed": "1000055",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 3,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 6,
+   "relics": 17
+  },
+  {
+   "seed": "1000056",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 13,
+   "relics": 13
+  },
+  {
+   "seed": "1000057",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 3,
+    "remove": 7,
+    "remove_basic": 7
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 13,
+   "relics": 12
+  },
+  {
+   "seed": "1000058",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 8,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 13,
+   "relics": 10
+  },
+  {
+   "seed": "1000059",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 9,
+   "relics": 13
+  },
+  {
+   "seed": "1000060",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 3,
+    "remove": 9,
+    "remove_basic": 9
+   },
+   "engine_error": null,
+   "deck": 17,
+   "upgraded": 8,
+   "relics": 10
+  },
+  {
+   "seed": "1000061",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 8,
+   "relics": 8
+  },
+  {
+   "seed": "1000062",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 9,
+    "remove_basic": 9,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 10,
+   "relics": 17
+  },
+  {
+   "seed": "1000063",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 40,
+   "upgraded": 8,
+   "relics": 16
+  },
+  {
+   "seed": "1000064",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 17,
+   "upgraded": 4,
+   "relics": 6
+  },
+  {
+   "seed": "1000065",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 13,
+    "remove_basic": 9,
+    "elite": 1,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 17,
+   "upgraded": 8,
+   "relics": 12
+  },
+  {
+   "seed": "1000066",
+   "floor": 43,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 11,
+   "relics": 14
+  },
+  {
+   "seed": "1000067",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 8,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000068",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 36,
+   "upgraded": 15,
+   "relics": 15
+  },
+  {
+   "seed": "1000069",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 3,
+    "remove": 4,
+    "remove_basic": 4
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 6,
+   "relics": 11
+  },
+  {
+   "seed": "1000070",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 5,
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 32,
+   "upgraded": 11,
+   "relics": 9
+  },
+  {
+   "seed": "1000071",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 2,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 16,
+   "relics": 10
+  },
+  {
+   "seed": "1000072",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 10,
+   "relics": 15
+  },
+  {
+   "seed": "1000073",
+   "floor": 50,
+   "won": false,
+   "used": {
+    "smith": 6,
+    "remove": 7,
+    "remove_basic": 7
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 11,
+   "relics": 12
+  },
+  {
+   "seed": "1000074",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 8,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 45,
+   "upgraded": 29,
+   "relics": 12
+  },
+  {
+   "seed": "1000075",
+   "floor": 42,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 1,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 32,
+   "upgraded": 10,
+   "relics": 10
+  },
+  {
+   "seed": "1000076",
+   "floor": 44,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 2,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 10,
+   "relics": 12
+  },
+  {
+   "seed": "1000077",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 11,
+   "relics": 14
+  },
+  {
+   "seed": "1000078",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 7,
+   "relics": 14
+  },
+  {
+   "seed": "1000079",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 2,
+    "remove_basic": 2,
+    "smith": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 9,
+   "relics": 6
+  },
+  {
+   "seed": "1000080",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 11,
+    "remove_basic": 7,
+    "elite": 1,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 6,
+   "relics": 11
+  },
+  {
+   "seed": "1000081",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 16,
+   "relics": 12
+  },
+  {
+   "seed": "1000082",
+   "floor": 31,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 3,
+   "relics": 9
+  },
+  {
+   "seed": "1000083",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 8,
+   "relics": 8
+  },
+  {
+   "seed": "1000084",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 4,
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 32,
+   "upgraded": 12,
+   "relics": 13
+  },
+  {
+   "seed": "1000085",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000086",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 1,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 3,
+   "relics": 8
+  },
+  {
+   "seed": "1000087",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 9,
+   "relics": 14
+  },
+  {
+   "seed": "1000088",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 2,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 14,
+   "relics": 12
+  },
+  {
+   "seed": "1000089",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "remove": 9,
+    "remove_basic": 9,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 13,
+   "relics": 15
+  },
+  {
+   "seed": "1000090",
+   "floor": 50,
+   "won": false,
+   "used": {
+    "remove": 10,
+    "remove_basic": 7,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 16,
+   "upgraded": 6,
+   "relics": 15
+  },
+  {
+   "seed": "1000091",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 2,
+    "smith": 3,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 35,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000092",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 7,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 12,
+   "relics": 14
+  },
+  {
+   "seed": "1000093",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "elite": 3,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 11,
+   "relics": 13
+  },
+  {
+   "seed": "1000094",
+   "floor": 7,
+   "won": false,
+   "used": {
+    "remove": 1,
+    "remove_basic": 1,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 12,
+   "upgraded": 1,
+   "relics": 2
+  },
+  {
+   "seed": "1000095",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 3,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 9,
+   "relics": 16
+  },
+  {
+   "seed": "1000096",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 10,
+   "relics": 14
+  },
+  {
+   "seed": "1000097",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 9,
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 15,
+   "relics": 12
+  },
+  {
+   "seed": "1000098",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 14,
+   "relics": 12
+  },
+  {
+   "seed": "1000099",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 17,
+   "relics": 11
+  },
+  {
+   "seed": "1000100",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 49,
+   "upgraded": 22,
+   "relics": 10
+  },
+  {
+   "seed": "1000101",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 2,
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 7,
+   "relics": 12
+  },
+  {
+   "seed": "1000102",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 5,
+   "relics": 16
+  },
+  {
+   "seed": "1000103",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 7,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 13,
+   "relics": 15
+  },
+  {
+   "seed": "1000104",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 4,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 37,
+   "upgraded": 6,
+   "relics": 10
+  },
+  {
+   "seed": "1000105",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 7,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 18,
+   "relics": 11
+  },
+  {
+   "seed": "1000106",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 13,
+   "relics": 15
+  },
+  {
+   "seed": "1000107",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "remove": 4,
+    "remove_basic": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 12,
+   "relics": 12
+  },
+  {
+   "seed": "1000108",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 51,
+   "upgraded": 25,
+   "relics": 13
+  },
+  {
+   "seed": "1000109",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 20,
+   "relics": 11
+  },
+  {
+   "seed": "1000110",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 8,
+   "relics": 6
+  },
+  {
+   "seed": "1000111",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 1,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 11,
+   "relics": 11
+  },
+  {
+   "seed": "1000112",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 3,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 17,
+   "relics": 17
+  },
+  {
+   "seed": "1000113",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "smith": 7,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 35,
+   "upgraded": 18,
+   "relics": 13
+  },
+  {
+   "seed": "1000114",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 3,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 46,
+   "upgraded": 14,
+   "relics": 13
+  },
+  {
+   "seed": "1000115",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 6,
+    "elite": 1,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 9,
+   "relics": 12
+  },
+  {
+   "seed": "1000116",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 7,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 13,
+   "relics": 13
+  },
+  {
+   "seed": "1000117",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 10,
+   "relics": 21
+  },
+  {
+   "seed": "1000118",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 4,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 32,
+   "upgraded": 20,
+   "relics": 11
+  },
+  {
+   "seed": "1000119",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 1,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 15,
+   "relics": 14
+  },
+  {
+   "seed": "1000120",
+   "floor": 39,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 50,
+   "upgraded": 6,
+   "relics": 10
+  },
+  {
+   "seed": "1000121",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 11,
+   "relics": 20
+  },
+  {
+   "seed": "1000122",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 3,
+   "relics": 7
+  },
+  {
+   "seed": "1000123",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 3,
+    "elite": 2,
+    "remove": 10,
+    "remove_basic": 9
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 10,
+   "relics": 15
+  },
+  {
+   "seed": "1000124",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 10,
+    "remove_basic": 10,
+    "elite": 2,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 51,
+   "upgraded": 23,
+   "relics": 11
+  },
+  {
+   "seed": "1000125",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "elite": 3,
+    "smith": 1,
+    "remove": 7,
+    "remove_basic": 7
+   },
+   "engine_error": null,
+   "deck": 15,
+   "upgraded": 4,
+   "relics": 11
+  },
+  {
+   "seed": "1000126",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 6,
+   "relics": 7
+  },
+  {
+   "seed": "1000127",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 1,
+    "remove": 9,
+    "remove_basic": 9,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 17,
+   "upgraded": 9,
+   "relics": 12
+  },
+  {
+   "seed": "1000128",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 15,
+   "relics": 10
+  },
+  {
+   "seed": "1000129",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 4,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 11,
+   "relics": 12
+  },
+  {
+   "seed": "1000130",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 7,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 14,
+   "relics": 11
+  },
+  {
+   "seed": "1000131",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 2,
+    "elite": 5
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 5,
+   "relics": 11
+  },
+  {
+   "seed": "1000132",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 2,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 33,
+   "upgraded": 12,
+   "relics": 10
+  },
+  {
+   "seed": "1000133",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 1,
+    "remove_basic": 1,
+    "elite": 3,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 17,
+   "relics": 16
+  },
+  {
+   "seed": "1000134",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 7,
+   "relics": 12
+  },
+  {
+   "seed": "1000135",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 13,
+   "relics": 11
+  },
+  {
+   "seed": "1000136",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 32,
+   "upgraded": 15,
+   "relics": 11
+  },
+  {
+   "seed": "1000137",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 9,
+   "relics": 11
+  },
+  {
+   "seed": "1000138",
+   "floor": 17,
+   "won": false,
+   "used": {
+    "remove": 2,
+    "remove_basic": 2,
+    "elite": 2,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 17,
+   "upgraded": 6,
+   "relics": 6
+  },
+  {
+   "seed": "1000139",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove_basic": 5,
+    "smith": 5,
+    "remove": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 11,
+   "relics": 12
+  },
+  {
+   "seed": "1000140",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 2,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 46,
+   "upgraded": 10,
+   "relics": 9
+  },
+  {
+   "seed": "1000141",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 8,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 53,
+   "upgraded": 17,
+   "relics": 11
+  },
+  {
+   "seed": "1000142",
+   "floor": 50,
+   "won": true,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 3,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 47,
+   "upgraded": 16,
+   "relics": 17
+  },
+  {
+   "seed": "1000143",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 61,
+   "upgraded": 34,
+   "relics": 13
+  },
+  {
+   "seed": "1000144",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 49,
+   "upgraded": 17,
+   "relics": 10
+  },
+  {
+   "seed": "1000145",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "smith": 5,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 63,
+   "upgraded": 18,
+   "relics": 14
+  },
+  {
+   "seed": "1000146",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 2,
+    "smith": 4,
+    "remove": 4,
+    "remove_basic": 4
+   },
+   "engine_error": null,
+   "deck": 59,
+   "upgraded": 18,
+   "relics": 13
+  },
+  {
+   "seed": "1000147",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 3,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 14,
+   "relics": 12
+  },
+  {
+   "seed": "1000148",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 3,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 11,
+   "relics": 12
+  },
+  {
+   "seed": "1000149",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 9,
+    "remove_basic": 9,
+    "smith": 5,
+    "elite": 4
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 9,
+   "relics": 14
+  },
+  {
+   "seed": "1000150",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 13,
+   "relics": 10
+  },
+  {
+   "seed": "1000151",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 1,
+    "smith": 4,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 13,
+   "relics": 10
+  },
+  {
+   "seed": "1000152",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 3,
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 33,
+   "upgraded": 10,
+   "relics": 11
+  },
+  {
+   "seed": "1000153",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 43,
+   "upgraded": 15,
+   "relics": 11
+  },
+  {
+   "seed": "1000154",
+   "floor": 50,
+   "won": false,
+   "used": {
+    "elite": 1,
+    "smith": 4,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 15,
+   "relics": 17
+  },
+  {
+   "seed": "1000155",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 1,
+    "smith": 8
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 10,
+   "relics": 9
+  },
+  {
+   "seed": "1000156",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 14,
+   "relics": 13
+  },
+  {
+   "seed": "1000157",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 5,
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 33,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000158",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 8,
+   "relics": 19
+  },
+  {
+   "seed": "1000159",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 13,
+   "relics": 12
+  },
+  {
+   "seed": "1000160",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 12,
+   "relics": 10
+  },
+  {
+   "seed": "1000161",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 8,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 35,
+   "upgraded": 26,
+   "relics": 18
+  },
+  {
+   "seed": "1000162",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 10,
+   "relics": 17
+  },
+  {
+   "seed": "1000163",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "elite": 1,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 12,
+   "relics": 11
+  },
+  {
+   "seed": "1000164",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 12,
+   "relics": 12
+  },
+  {
+   "seed": "1000165",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 3,
+    "elite": 2,
+    "remove": 8,
+    "remove_basic": 8
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 9,
+   "relics": 11
+  },
+  {
+   "seed": "1000166",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "elite": 2,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 11,
+   "relics": 13
+  },
+  {
+   "seed": "1000167",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 11,
+   "relics": 12
+  },
+  {
+   "seed": "1000168",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 16,
+   "relics": 13
+  },
+  {
+   "seed": "1000169",
+   "floor": 30,
+   "won": false,
+   "used": {
+    "smith": 5,
+    "elite": 2,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 16,
+   "upgraded": 7,
+   "relics": 7
+  },
+  {
+   "seed": "1000170",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 1,
+    "remove_basic": 2,
+    "elite": 1,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 9,
+   "relics": 10
+  },
+  {
+   "seed": "1000171",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 17,
+   "relics": 11
+  },
+  {
+   "seed": "1000172",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 12,
+   "relics": 11
+  },
+  {
+   "seed": "1000173",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 53,
+   "upgraded": 20,
+   "relics": 12
+  },
+  {
+   "seed": "1000174",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 8,
+   "relics": 14
+  },
+  {
+   "seed": "1000175",
+   "floor": 46,
+   "won": false,
+   "used": {
+    "elite": 4,
+    "smith": 3,
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 10,
+   "relics": 15
+  },
+  {
+   "seed": "1000176",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 13,
+   "relics": 12
+  },
+  {
+   "seed": "1000177",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 8,
+    "remove": 4,
+    "remove_basic": 4
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 20,
+   "relics": 13
+  },
+  {
+   "seed": "1000178",
+   "floor": 9,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 9,
+   "upgraded": 0,
+   "relics": 3
+  },
+  {
+   "seed": "1000179",
+   "floor": 50,
+   "won": true,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 49,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000180",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 54,
+   "upgraded": 21,
+   "relics": 11
+  },
+  {
+   "seed": "1000181",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 22,
+   "relics": 10
+  },
+  {
+   "seed": "1000182",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 4,
+    "elite": 2,
+    "remove": 11,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 4,
+   "relics": 14
+  },
+  {
+   "seed": "1000183",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 7,
+    "elite": 6
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 15,
+   "relics": 18
+  },
+  {
+   "seed": "1000184",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 14,
+   "relics": 12
+  },
+  {
+   "seed": "1000185",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 10,
+   "relics": 13
+  },
+  {
+   "seed": "1000186",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 7,
+    "remove": 10,
+    "remove_basic": 9,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 38,
+   "upgraded": 15,
+   "relics": 11
+  },
+  {
+   "seed": "1000187",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 7,
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 40,
+   "upgraded": 25,
+   "relics": 12
+  },
+  {
+   "seed": "1000188",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 43,
+   "upgraded": 18,
+   "relics": 9
+  },
+  {
+   "seed": "1000189",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 1,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 10,
+   "relics": 13
+  },
+  {
+   "seed": "1000190",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 1,
+    "remove": 10,
+    "remove_basic": 10
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 7,
+   "relics": 12
+  },
+  {
+   "seed": "1000191",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 43,
+   "upgraded": 8,
+   "relics": 21
+  },
+  {
+   "seed": "1000192",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "smith": 5,
+    "remove": 10,
+    "remove_basic": 10
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 12,
+   "relics": 13
+  },
+  {
+   "seed": "1000193",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "smith": 8,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 13,
+   "relics": 14
+  },
+  {
+   "seed": "1000194",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 14,
+   "relics": 13
+  },
+  {
+   "seed": "1000195",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 8,
+   "relics": 13
+  },
+  {
+   "seed": "1000196",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 7,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 10,
+   "relics": 13
+  },
+  {
+   "seed": "1000197",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 8,
+   "relics": 12
+  },
+  {
+   "seed": "1000198",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 15,
+   "relics": 12
+  },
+  {
+   "seed": "1000199",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "elite": 3,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 50,
+   "upgraded": 12,
+   "relics": 11
+  },
+  {
+   "seed": "1000200",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "smith": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 11,
+   "relics": 14
+  },
+  {
+   "seed": "1000201",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 17,
+   "relics": 11
+  },
+  {
+   "seed": "1000202",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 2,
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 9,
+   "relics": 14
+  },
+  {
+   "seed": "1000203",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 34,
+   "upgraded": 7,
+   "relics": 15
+  },
+  {
+   "seed": "1000204",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 8,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 16,
+   "relics": 14
+  },
+  {
+   "seed": "1000205",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 10,
+    "remove_basic": 10,
+    "smith": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 11,
+   "relics": 13
+  },
+  {
+   "seed": "1000206",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 2,
+    "remove_basic": 2,
+    "smith": 8,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 18,
+   "relics": 12
+  },
+  {
+   "seed": "1000207",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 7,
+    "remove": 10,
+    "remove_basic": 9,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 14,
+   "relics": 10
+  },
+  {
+   "seed": "1000208",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "elite": 4,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 47,
+   "upgraded": 17,
+   "relics": 14
+  },
+  {
+   "seed": "1000209",
+   "floor": 50,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 1,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 44,
+   "upgraded": 14,
+   "relics": 16
+  },
+  {
+   "seed": "1000210",
+   "floor": 50,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 4,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 13,
+   "relics": 17
+  },
+  {
+   "seed": "1000211",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 8,
+    "remove_basic": 8,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 6,
+   "relics": 13
+  },
+  {
+   "seed": "1000212",
+   "floor": 31,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 3,
+    "smith": 2,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 4,
+   "relics": 7
+  },
+  {
+   "seed": "1000213",
+   "floor": 31,
+   "won": false,
+   "used": {
+    "smith": 4,
+    "elite": 3,
+    "remove": 8,
+    "remove_basic": 8
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 6,
+   "relics": 9
+  },
+  {
+   "seed": "1000214",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000215",
+   "floor": 50,
+   "won": false,
+   "used": {
+    "remove": 9,
+    "remove_basic": 9,
+    "elite": 1,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 42,
+   "upgraded": 16,
+   "relics": 17
+  },
+  {
+   "seed": "1000216",
+   "floor": 17,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 11,
+   "upgraded": 3,
+   "relics": 5
+  },
+  {
+   "seed": "1000217",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 10,
+    "remove_basic": 8,
+    "elite": 3,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 7,
+   "relics": 12
+  },
+  {
+   "seed": "1000218",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 5,
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 13,
+   "relics": 10
+  },
+  {
+   "seed": "1000219",
+   "floor": 9,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 10,
+   "upgraded": 2,
+   "relics": 2
+  },
+  {
+   "seed": "1000220",
+   "floor": 27,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 12,
+   "upgraded": 3,
+   "relics": 8
+  },
+  {
+   "seed": "1000221",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 3,
+    "smith": 5,
+    "remove": 10,
+    "remove_basic": 9
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 10,
+   "relics": 16
+  },
+  {
+   "seed": "1000222",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 7,
+   "relics": 12
+  },
+  {
+   "seed": "1000223",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 2,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 10,
+   "relics": 12
+  },
+  {
+   "seed": "1000224",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 10,
+    "remove_basic": 10,
+    "elite": 2,
+    "smith": 9
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 13,
+   "relics": 12
+  },
+  {
+   "seed": "1000225",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 1,
+    "elite": 1,
+    "remove": 4,
+    "remove_basic": 4
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 4,
+   "relics": 10
+  },
+  {
+   "seed": "1000226",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 6,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 13,
+   "relics": 11
+  },
+  {
+   "seed": "1000227",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 15,
+   "relics": 13
+  },
+  {
+   "seed": "1000228",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 9,
+   "relics": 14
+  },
+  {
+   "seed": "1000229",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 40,
+   "upgraded": 11,
+   "relics": 16
+  },
+  {
+   "seed": "1000230",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 1,
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 8,
+   "relics": 13
+  },
+  {
+   "seed": "1000231",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 6,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 39,
+   "upgraded": 15,
+   "relics": 19
+  },
+  {
+   "seed": "1000232",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "smith": 3,
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 4,
+   "relics": 10
+  },
+  {
+   "seed": "1000233",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 2,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 16,
+   "relics": 15
+  },
+  {
+   "seed": "1000234",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 10,
+   "relics": 13
+  },
+  {
+   "seed": "1000235",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 53,
+   "upgraded": 24,
+   "relics": 13
+  },
+  {
+   "seed": "1000236",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 9,
+    "remove_basic": 9,
+    "elite": 1,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 9,
+   "relics": 11
+  },
+  {
+   "seed": "1000237",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 13,
+   "relics": 9
+  },
+  {
+   "seed": "1000238",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 4,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 15,
+   "upgraded": 5,
+   "relics": 12
+  },
+  {
+   "seed": "1000239",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 3,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 17,
+   "relics": 12
+  },
+  {
+   "seed": "1000240",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 3,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 10,
+   "relics": 13
+  },
+  {
+   "seed": "1000241",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 14,
+   "relics": 9
+  },
+  {
+   "seed": "1000242",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 4,
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 37,
+   "upgraded": 21,
+   "relics": 11
+  },
+  {
+   "seed": "1000243",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "elite": 2,
+    "smith": 2,
+    "remove": 7,
+    "remove_basic": 4
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 8,
+   "relics": 14
+  },
+  {
+   "seed": "1000244",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 9,
+    "remove_basic": 9,
+    "elite": 2,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 14,
+   "relics": 10
+  },
+  {
+   "seed": "1000245",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 10,
+    "remove_basic": 10,
+    "elite": 3,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 36,
+   "upgraded": 12,
+   "relics": 17
+  },
+  {
+   "seed": "1000246",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 3,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 13,
+   "relics": 12
+  },
+  {
+   "seed": "1000247",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 8,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 12,
+   "relics": 14
+  },
+  {
+   "seed": "1000248",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 15,
+   "relics": 8
+  },
+  {
+   "seed": "1000249",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 12,
+   "relics": 12
+  },
+  {
+   "seed": "1000250",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 35,
+   "upgraded": 13,
+   "relics": 21
+  },
+  {
+   "seed": "1000251",
+   "floor": 6,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5
+   },
+   "engine_error": null,
+   "deck": 8,
+   "upgraded": 0,
+   "relics": 2
+  },
+  {
+   "seed": "1000252",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 8,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 17,
+   "relics": 16
+  },
+  {
+   "seed": "1000253",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 15,
+   "relics": 14
+  },
+  {
+   "seed": "1000254",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 7,
+    "elite": 3,
+    "remove": 7,
+    "remove_basic": 7
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 14,
+   "relics": 11
+  },
+  {
+   "seed": "1000255",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 4,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 9,
+   "relics": 15
+  },
+  {
+   "seed": "1000256",
+   "floor": 42,
+   "won": false,
+   "used": {
+    "remove": 11,
+    "remove_basic": 7
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 4,
+   "relics": 9
+  },
+  {
+   "seed": "1000257",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 3,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 10,
+   "relics": 13
+  },
+  {
+   "seed": "1000258",
+   "floor": 45,
+   "won": false,
+   "used": {
+    "smith": 5,
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 11,
+   "relics": 10
+  },
+  {
+   "seed": "1000259",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 1,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 15,
+   "relics": 15
+  },
+  {
+   "seed": "1000260",
+   "floor": 46,
+   "won": false,
+   "used": {
+    "remove": 12,
+    "remove_basic": 10,
+    "elite": 3,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 7,
+   "relics": 11
+  },
+  {
+   "seed": "1000261",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 9,
+   "relics": 11
+  },
+  {
+   "seed": "1000262",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 51,
+   "upgraded": 17,
+   "relics": 11
+  },
+  {
+   "seed": "1000263",
+   "floor": 38,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 24,
+   "upgraded": 7,
+   "relics": 10
+  },
+  {
+   "seed": "1000264",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "smith": 4,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 42,
+   "upgraded": 14,
+   "relics": 15
+  },
+  {
+   "seed": "1000265",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 11,
+    "remove_basic": 10,
+    "elite": 3,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 15,
+   "relics": 15
+  },
+  {
+   "seed": "1000266",
+   "floor": 45,
+   "won": false,
+   "used": {
+    "smith": 7,
+    "remove": 3,
+    "remove_basic": 3
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 11,
+   "relics": 9
+  },
+  {
+   "seed": "1000267",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "smith": 4,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 4,
+   "relics": 9
+  },
+  {
+   "seed": "1000268",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "elite": 3,
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 4
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 10,
+   "relics": 11
+  },
+  {
+   "seed": "1000269",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 22,
+   "upgraded": 8,
+   "relics": 14
+  },
+  {
+   "seed": "1000270",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 4,
+    "smith": 7,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 13,
+   "relics": 13
+  },
+  {
+   "seed": "1000271",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 8,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 14,
+   "relics": 13
+  },
+  {
+   "seed": "1000272",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 7,
+    "elite": 4
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 13,
+   "relics": 15
+  },
+  {
+   "seed": "1000273",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 6,
+    "remove_basic": 6,
+    "elite": 1,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 37,
+   "upgraded": 23,
+   "relics": 12
+  },
+  {
+   "seed": "1000274",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 7,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 20,
+   "relics": 10
+  },
+  {
+   "seed": "1000275",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 2,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 14,
+   "relics": 11
+  },
+  {
+   "seed": "1000276",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 1,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 9,
+   "relics": 7
+  },
+  {
+   "seed": "1000277",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 2,
+    "smith": 7
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 18,
+   "relics": 12
+  },
+  {
+   "seed": "1000278",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 4,
+    "elite": 4,
+    "remove": 6,
+    "remove_basic": 6
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 13,
+   "relics": 16
+  },
+  {
+   "seed": "1000279",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 7,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 12,
+   "relics": 12
+  },
+  {
+   "seed": "1000280",
+   "floor": 35,
+   "won": false,
+   "used": {
+    "remove": 7,
+    "remove_basic": 7,
+    "elite": 1,
+    "smith": 2
+   },
+   "engine_error": null,
+   "deck": 18,
+   "upgraded": 8,
+   "relics": 11
+  },
+  {
+   "seed": "1000281",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "elite": 1,
+    "remove": 11,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 13,
+   "upgraded": 4,
+   "relics": 8
+  },
+  {
+   "seed": "1000282",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "elite": 1,
+    "remove": 9,
+    "remove_basic": 8
+   },
+   "engine_error": null,
+   "deck": 17,
+   "upgraded": 10,
+   "relics": 13
+  },
+  {
+   "seed": "1000283",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "smith": 4,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 32,
+   "upgraded": 14,
+   "relics": 16
+  },
+  {
+   "seed": "1000284",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 6,
+    "remove": 5,
+    "remove_basic": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 19,
+   "upgraded": 12,
+   "relics": 8
+  },
+  {
+   "seed": "1000285",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 5,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 28,
+   "upgraded": 10,
+   "relics": 17
+  },
+  {
+   "seed": "1000286",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 2,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 58,
+   "upgraded": 16,
+   "relics": 12
+  },
+  {
+   "seed": "1000287",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 6,
+    "remove": 10,
+    "remove_basic": 9,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 21,
+   "upgraded": 9,
+   "relics": 15
+  },
+  {
+   "seed": "1000288",
+   "floor": 33,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 2,
+    "smith": 3
+   },
+   "engine_error": null,
+   "deck": 27,
+   "upgraded": 3,
+   "relics": 8
+  },
+  {
+   "seed": "1000289",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 4,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 30,
+   "upgraded": 14,
+   "relics": 10
+  },
+  {
+   "seed": "1000290",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 11,
+    "remove_basic": 6,
+    "elite": 4,
+    "smith": 6
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 8,
+   "relics": 13
+  },
+  {
+   "seed": "1000291",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "smith": 2,
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 1
+   },
+   "engine_error": null,
+   "deck": 50,
+   "upgraded": 12,
+   "relics": 11
+  },
+  {
+   "seed": "1000292",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "elite": 3,
+    "smith": 8
+   },
+   "engine_error": null,
+   "deck": 25,
+   "upgraded": 14,
+   "relics": 13
+  },
+  {
+   "seed": "1000293",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 6,
+    "elite": 2,
+    "remove": 7,
+    "remove_basic": 7
+   },
+   "engine_error": null,
+   "deck": 45,
+   "upgraded": 28,
+   "relics": 13
+  },
+  {
+   "seed": "1000294",
+   "floor": 25,
+   "won": false,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 2,
+    "elite": 3
+   },
+   "engine_error": null,
+   "deck": 20,
+   "upgraded": 5,
+   "relics": 7
+  },
+  {
+   "seed": "1000295",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 3,
+    "remove_basic": 3,
+    "smith": 5
+   },
+   "engine_error": null,
+   "deck": 29,
+   "upgraded": 20,
+   "relics": 13
+  },
+  {
+   "seed": "1000296",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "smith": 7,
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 4
+   },
+   "engine_error": null,
+   "deck": 26,
+   "upgraded": 14,
+   "relics": 14
+  },
+  {
+   "seed": "1000297",
+   "floor": 48,
+   "won": false,
+   "used": {
+    "remove": 5,
+    "remove_basic": 5,
+    "elite": 2,
+    "smith": 1
+   },
+   "engine_error": null,
+   "deck": 31,
+   "upgraded": 20,
+   "relics": 10
+  },
+  {
+   "seed": "1000298",
+   "floor": 40,
+   "won": false,
+   "used": {
+    "smith": 4,
+    "remove": 9,
+    "remove_basic": 9
+   },
+   "engine_error": null,
+   "deck": 23,
+   "upgraded": 11,
+   "relics": 8
+  },
+  {
+   "seed": "1000299",
+   "floor": 48,
+   "won": true,
+   "used": {
+    "remove": 4,
+    "remove_basic": 4,
+    "smith": 6,
+    "elite": 2
+   },
+   "engine_error": null,
+   "deck": 55,
+   "upgraded": 19,
+   "relics": 14
+  }
+ ]
+}
