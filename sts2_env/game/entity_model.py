@@ -169,7 +169,7 @@ class GraphedPolicy:
 
     T_BUCKETS = (32, 48, 64, 96, 128, 192, 256, 384, 512)
     C_BUCKETS = (16, 32, 64, 128, 256)
-    FEW = 4
+    ROWS = (4, 8, 16, 24)
 
     def __init__(self, model: nn.Module, max_batch: int):
         self.model, self.B = model, max_batch
@@ -231,11 +231,13 @@ class GraphedPolicy:
     def rows(self, batch: dict[str, np.ndarray], n: int) -> tuple[torch.Tensor, torch.Tensor]:
         """n rows as numpy arrays under collate()'s keys, already padded to a bucket(): (logits, value) on
         the CPU. The graph's other rows keep what an earlier call left there; their outputs are not returned.
-        Up to FEW rows run in a graph of FEW rows: the one long observation in a batch (a map, a shop) cost
-        a forward of max_batch rows at its length, 6 ms where the others take 2."""
+        The rows run in the smallest graph of ROWS that holds them: a forward of 48 tokens took 0.7 ms for
+        4 rows, 0.85 for 8, 1.1 for 16 and 1.85 for 40 (12-18), and the collector mostly asks for 5-10 rows;
+        the one long observation (a map, a shop) used to cost a forward of max_batch rows at its length."""
         dev = next(self.model.parameters()).device
         tb, cb = batch["tok_type"].shape[1], batch["cand_kind"].shape[1]
-        g = self._graph(tb, cb, dev, self.FEW if n <= self.FEW else None) if dev.type == "cuda" and n <= self.B else None
+        nb = next((r for r in self.ROWS if n <= r < self.B), None)
+        g = self._graph(tb, cb, dev, nb) if dev.type == "cuda" and n <= self.B else None
         if g is None:
             logits, value = self.model({k: torch.as_tensor(v, device=dev) for k, v in batch.items()})
             return logits.float().cpu(), value.float().cpu()

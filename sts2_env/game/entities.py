@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import zlib
 from collections import Counter
+from functools import lru_cache
 
 import numpy as np
 
@@ -70,6 +71,7 @@ DECISIONS = ["combat_play", "map_select", "card_reward", "bundle_select", "card_
              "rest_site", "event_choice"]
 
 
+@lru_cache(maxsize=None)  # a few thousand ids and names, asked for at every token of every observation
 def hid(key: str) -> int:
     """Stable hashed id in 1..VOCAB-1 (0 is padding)."""
     return 1 + zlib.crc32(key.encode("utf-8")) % (VOCAB - 1)
@@ -100,11 +102,13 @@ def _onehot(value, names) -> list[float]:
     return [float(value == n) for n in names]
 
 
+@lru_cache(maxsize=None)
 def hid2(key: str) -> int:
     """A second, independent hashed id in 1..ID2_VOCAB-1: two keys that share hid() differ here."""
     return 1 + zlib.crc32(("2|" + key).encode("utf-8")) % (ID2_VOCAB - 1)
 
 
+@lru_cache(maxsize=None)
 def stat_rows(name: str) -> tuple[int, int]:
     """The two rows of the stat table a (name, value) pair is read from."""
     return (1 + zlib.crc32(("s|" + name).encode("utf-8")) % (STAT_VOCAB - 1),

@@ -517,7 +517,7 @@ index 68d74ca..bcdb50f 100644
              {
                  var args = new Dictionary<string, JsonElement>();
 diff --git a/src/Sts2Headless/RunSimulator.cs b/src/Sts2Headless/RunSimulator.cs
-index 1b2c41e..de3046a 100644
+index 1b2c41e..bea032c 100644
 --- a/src/Sts2Headless/RunSimulator.cs
 +++ b/src/Sts2Headless/RunSimulator.cs
 @@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Entities.RestSite;
@@ -850,14 +850,20 @@ index 1b2c41e..de3046a 100644
              _syncCtx.Pump();
              WaitForActionExecutor();
              return DetectDecisionPoint();
-@@ -1240,20 +1427,21 @@ public class RunSimulator
+@@ -1236,24 +1423,25 @@ public class RunSimulator
+             // continues once the selector's TCS is fed by select_cards.
+             var inv = merchantRoom.GetLocalInventory();
+             var task = Task.Run(() => entry.OnTryPurchaseWrapper(inv));
+-            for (int i = 0; i < 100; i++)
++            for (int i = 0; i < 1000; i++)
              {
                  _syncCtx.Pump();
                  if (_cardSelector.HasPending || _cardSelector.HasPendingReward) break;
 -                if (_pendingBundles != null) break;
 +                if (_pendingBundles != null || CrystalSpherePending) break;
                  if (task.IsCompleted) break;
-                 Thread.Sleep(10);
+-                Thread.Sleep(10);
++                Thread.Sleep(1);
              }
 -            if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null)
 +            if (_cardSelector.HasPending || _cardSelector.HasPendingReward || _pendingBundles != null || CrystalSpherePending)
@@ -886,7 +892,18 @@ index 1b2c41e..de3046a 100644
          }
          catch (Exception ex)
          {
-@@ -1310,6 +1498,7 @@ public class RunSimulator
+@@ -1301,15 +1489,16 @@ public class RunSimulator
+         {
+             // Run on background thread so card selection can pause (same pattern as event options)
+             var task = Task.Run(() => removal.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()));
+-            for (int i = 0; i < 100; i++)
++            for (int i = 0; i < 1000; i++)
+             {
+                 _syncCtx.Pump();
+                 if (_cardSelector.HasPending) break;
+                 if (task.IsCompleted) break;
+-                Thread.Sleep(10);
++                Thread.Sleep(1);
              }
              if (_cardSelector.HasPending)
              {
@@ -985,14 +1002,16 @@ index 1b2c41e..de3046a 100644
              {
                  // Run on background thread so Smith card selection can pause
                  var task = Task.Run(() => RunManager.Instance.RestSiteSynchronizer.ChooseLocalOption(optionIndex));
+-                for (int i = 0; i < 100; i++)
 +                // A card selection (Smith) or a card reward (Dream Catcher after resting) pauses the option
-                 for (int i = 0; i < 100; i++)
++                for (int i = 0; i < 1000; i++)
                  {
                      _syncCtx.Pump();
 -                    if (_cardSelector.HasPending) break;
 +                    if (_cardSelector.HasPending || _cardSelector.HasPendingReward) break;
                      if (task.IsCompleted) break;
-                     Thread.Sleep(10);
+-                    Thread.Sleep(10);
++                    Thread.Sleep(1);
                  }
 -                if (_cardSelector.HasPending)
 +                if (_cardSelector.HasPending || _cardSelector.HasPendingReward)
@@ -1233,10 +1252,10 @@ index 1b2c41e..de3046a 100644
 +
 +    private void WaitExtraReward()
 +    {
-+        for (int i = 0; _extraRewardTask != null && !_extraRewardTask.IsCompleted && i < 200; i++)
++        for (int i = 0; _extraRewardTask != null && !_extraRewardTask.IsCompleted && i < 2000; i++)
 +        {
 +            _syncCtx.Pump();
-+            Thread.Sleep(10);
++            Thread.Sleep(1);
 +        }
 +        if (_extraRewardTask is { IsFaulted: true }) Log($"Extra reward: {_extraRewardTask.Exception?.GetBaseException().Message}");
 +        _extraRewardTask = null;
@@ -1292,13 +1311,13 @@ index 1b2c41e..de3046a 100644
 +                var extra = _extraRewards.Dequeue();
 +                Log($"Extra reward: {extra.GetType().Name}");
 +                _extraRewardTask = Task.Run(() => extra.SelectUnsynchronized());
-+                for (int i = 0; i < 200 && !_extraRewardTask.IsCompleted && !_cardSelector.HasPending; i++)
++                for (int i = 0; i < 2000 && !_extraRewardTask.IsCompleted && !_cardSelector.HasPending; i++)
                  {
 -                    _pendingCardReward = cardRewards[0];
 -                    _pendingRewards = rewards;
 -                    return CardRewardState(player, combatRoom);
 +                    _syncCtx.Pump();
-+                    Thread.Sleep(10);
++                    Thread.Sleep(1);
                  }
 -
 -                _pendingRewards = null;
@@ -1394,7 +1413,31 @@ index 1b2c41e..de3046a 100644
      private void WaitForActionExecutor()
      {
          try
-@@ -2906,6 +3205,36 @@ public class RunSimulator
+@@ -2869,9 +3168,23 @@ public class RunSimulator
+     }
+ 
+     /// <summary>Compute what a card would look like after upgrading (stats + cost + description).</summary>
++    // What a card becomes with one more upgrade depends on its id, its upgrade level and its keywords only.
++    // Until 12-18 every export cloned every card of the deck and hand for it (some 35 clones per step);
++    // the engine process grew ~10 MB per run.
++    private readonly Dictionary<string, Dictionary<string, object?>?> _upgradedInfo = new();
++
+     private Dictionary<string, object?>? GetUpgradedInfo(CardModel card)
+     {
+         if (!card.IsUpgradable) return null;
++        var kws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).OrderBy(k => k) ?? Enumerable.Empty<string>();
++        var key = $"{card.Id}|{card.CurrentUpgradeLevel}|{string.Join(",", kws)}";
++        if (!_upgradedInfo.TryGetValue(key, out var info))
++            _upgradedInfo[key] = info = ComputeUpgradedInfo(card);
++        return info;
++    }
++
++    private Dictionary<string, object?>? ComputeUpgradedInfo(CardModel card)
++    {
+         try
+         {
+             var clone = ModelDb.GetById<CardModel>(card.Id).ToMutable();
+@@ -2906,6 +3219,36 @@ public class RunSimulator
          catch { return null; }
      }
  
@@ -1431,7 +1474,7 @@ index 1b2c41e..de3046a 100644
      private Dictionary<string, object?> PlayerSummary(Player player)
      {
          return new Dictionary<string, object?>
-@@ -2921,6 +3250,7 @@ public class RunSimulator
+@@ -2921,6 +3264,7 @@ public class RunSimulator
                  try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
                  return new Dictionary<string, object?>
                  {
@@ -1439,7 +1482,7 @@ index 1b2c41e..de3046a 100644
                      ["name"] = _loc.Relic(r.Id.Entry),
                      ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
                      ["vars"] = vars.Count > 0 ? vars : null,
-@@ -2934,6 +3264,7 @@ public class RunSimulator
+@@ -2934,6 +3278,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -1447,7 +1490,7 @@ index 1b2c41e..de3046a 100644
                      ["name"] = _loc.Potion(p.Id.Entry),
                      ["description"] = _loc.Bilingual("potions", p.Id.Entry + ".description"),
                      ["vars"] = pvars.Count > 0 ? pvars : null,
-@@ -2952,6 +3283,7 @@ public class RunSimulator
+@@ -2952,6 +3297,7 @@ public class RunSimulator
                      ["name"] = _loc.Card(c.Id.Entry),
                      ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
                      ["type"] = c.Type.ToString(),
@@ -1455,7 +1498,7 @@ index 1b2c41e..de3046a 100644
                      ["upgraded"] = c.IsUpgraded,
                      ["description"] = _loc.Bilingual("cards", c.Id.Entry + ".description"),
                      ["stats"] = dstats.Count > 0 ? dstats : null,
-@@ -3002,6 +3334,10 @@ public class RunSimulator
+@@ -3002,6 +3348,10 @@ public class RunSimulator
                      ["name"] = _loc.Monster(monsterKey),
                  };
              }
@@ -1466,7 +1509,7 @@ index 1b2c41e..de3046a 100644
          }
          catch { }
  
-@@ -3060,6 +3396,14 @@ public class RunSimulator
+@@ -3060,6 +3410,14 @@ public class RunSimulator
          // moves (e.g. BygoneEffigy.WakeMove) NRE in headless and break the enemy turn.
          PatchTalkCmd();
  
@@ -1481,7 +1524,7 @@ index 1b2c41e..de3046a 100644
          // Initialize localization system (needed for events, cards, etc.)
          InitLocManager();
  
-@@ -3109,19 +3453,58 @@ public class RunSimulator
+@@ -3109,19 +3467,58 @@ public class RunSimulator
          }
      }
  
@@ -1546,7 +1589,7 @@ index 1b2c41e..de3046a 100644
      private static void PatchCmdWait()
      {
          try
-@@ -3867,3 +4250,42 @@ public class RunSimulator
+@@ -3867,3 +4264,42 @@ public class RunSimulator
  
      #endregion
  }

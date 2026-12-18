@@ -146,8 +146,11 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
                 return os.path.getmtime(os.path.join(folder, f))
             except OSError:
                 return 0.0
-        saves = sorted((f for f in os.listdir(folder) if f.endswith(".save")), key=age)
-        if seed % 1000 == 0:  # one worker trims the folder
+        saves = [f for f in os.listdir(folder) if f.endswith(".save")]
+        if seed % 1000 == 0 and len(saves) > BOSS_SAVES_KEPT:  # one worker trims the folder
+            # (the ages only here: asking for them at every run's end, 3,000 files each time, was 28% of a
+            # worker's CPU time, 12-18)
+            saves.sort(key=age)
             for f in saves[:-BOSS_SAVES_KEPT]:
                 for g in (f, f[:-len(".save")] + ".obs"):
                     try:
