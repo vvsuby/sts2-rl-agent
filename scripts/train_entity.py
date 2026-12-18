@@ -969,7 +969,8 @@ def adapt_lr(lr: float, kl: float, target: float, gain: float = 0.5, lo: float =
 # samples x tokens^2 per forward pass. On Windows the GPU memory a process holds is charged to the system's
 # commit as well: with 512 * 96 * 96 an update held 6.5 GB on the GPU (0.7 GB between updates) and the commit
 # charge stood at 42.3 of 44 GB during every update (12-18; a fork failed, background shells were reaped).
-ATTN_BUDGET = 192 * 96 * 96
+# 192 * 96 * 96: 2.9 GB, and the update itself took 5.9 s instead of 7.4.
+ATTN_BUDGET = 96 * 96 * 96
 
 
 def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:

@@ -6,7 +6,8 @@
 # Per segment: scripts/keep_running.ps1 (relaunches the trainer after a crash or the RAM guard) until
 # "DONE: --steps reached", then the newest numbered checkpoint plays dev 300 at Ascension 10 and at
 # Ascension 0 (scripts/eval_rules.py with no rule: floors, wins, and each run's deck size, upgrades and
-# relics), compared run by run with $BASELINE and $BASELINE_A0. Writes runs/<run>/segments.log and
+# relics), compared run by run with $BASELINE and $BASELINE_A0 (one checkpoint alone, to the terminal:
+# EVAL_ONLY=runs/long13/ppo_123.pt scripts/train_segments.sh long13 l13 ""). Writes runs/<run>/segments.log and
 # runs/<run>/seg_<target>.done (a chain started again skips the targets that have one).
 # Stop after the current segment: touch runs/<run>/STOPCHAIN; end the segment itself after its current
 # update: touch runs/<run>/STOP as well.
@@ -22,6 +23,35 @@ build() {  # mean deck size, upgraded cards and relics at the end of the runs of
 }
 out=runs/$run
 mkdir -p $out
+EVAL_RUNS=${EVAL_RUNS:-300} EVAL_TIMEOUT=${EVAL_TIMEOUT:-5400}
+sweep() {  # sweep <since>: what a cut-short evaluation leaves behind. Its workers play on without their parent,
+  # each with an engine: end the workers started since <since> whose parent is gone, then the engines whose
+  # parent is gone. A trainer's workers and engines have a living parent and are left alone.
+  powershell -c "\$t = [datetime]'$1'; Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { \$_.CommandLine -match 'multiprocessing-fork' -and \$_.CreationDate -ge \$t -and -not (Get-Process -Id \$_.ParentProcessId -ErrorAction SilentlyContinue) } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2; Get-CimInstance Win32_Process -Filter \"Name='dotnet.exe'\" | Where-Object { \$_.CommandLine -match 'Sts2Headless' -and -not (Get-Process -Id \$_.ParentProcessId -ErrorAction SilentlyContinue) } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" > /dev/null 2>&1
+}
+ev() {  # ev <checkpoint> <result.json> <ascension> <baseline.json>: dev runs with no rule, compared run by run
+  # 6 workers: each imports torch, ~1.6 GB of commit on Windows, and beside what else runs on this PC 10 of
+  # them come close to its commit limit (12-18). An evaluation that hangs or dies is cut after 90 minutes and
+  # tried once more, so it cannot hold the next segment up.
+  local line try since
+  for try in 1 2; do
+    since=$(date '+%Y-%m-%dT%H:%M:%S')
+    # to a file, not a pipe: workers left behind would hold a pipe open and this line would wait for them
+    timeout $EVAL_TIMEOUT $PY scripts/eval_rules.py $1 $EVAL_RUNS 6 $2 none $3 > $out/eval.log 2>&1
+    line=$(tail -1 $out/eval.log)
+    echo "$line" | cut -c1-400
+    case "$line" in rules*) $PY scripts/paired.py $4 $2; build $2; return 0;; esac
+    sweep $since
+    echo "  the evaluation gave no result (try $try of 2)"
+  done
+  return 1
+}
+if [ -n "$EVAL_ONLY" ]; then  # EVAL_ONLY=<checkpoint>: evaluate it as a segment would, to the terminal, and leave
+  name=${tag}_$(basename $EVAL_ONLY .pt)
+  ev $EVAL_ONLY results/eval/${name}_dev$EVAL_RUNS.json 10 $BASELINE
+  ev $EVAL_ONLY results/eval/${name}_a0_dev$EVAL_RUNS.json 0 $BASELINE_A0
+  exit
+fi
 exec >> $out/segments.log 2>&1
 # one chain per run: two of them evaluate and relaunch at the same time (scripts/stop_run.sh ends a chain)
 if [ -f $out/chain.pid ] && kill -0 "$(cat $out/chain.pid)" 2>/dev/null; then
@@ -48,16 +78,8 @@ for T in $targets; do
   ck=$(ls -t $out/ppo_*.pt | head -1); name=${tag}_$(basename $ck .pt)
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k trained; evaluating $ck"
   grep "^update=" $out/stdout.log | tail -1 | grep -o "update=[0-9]*\|steps=[0-9]*\|sps=[0-9.]*\|asc_[a-z_]*=[0-9.A-Za-z]*\|p_[a-z]*=[0-9.e-]*\|bias_[a-z]*=[0-9.e-]*\|approx_kl=[0-9.e-]*\| lr=[0-9.e-]*\| win=[0-9.]*\| floor=[0-9.]*" | tr '\n' ' '; echo
-  # 10 workers: each imports torch, ~1.6 GB of commit on Windows, and 16 of them come close to the commit
-  # limit of this PC. timeout: an evaluation that hangs must not hold the next segment up.
-  timeout 2400 $PY scripts/eval_rules.py $ck 300 10 results/eval/${name}_dev300.json none 10 2>&1 | tail -1
-  $PY scripts/paired.py $BASELINE results/eval/${name}_dev300.json
-  build results/eval/${name}_dev300.json
-  timeout 2400 $PY scripts/eval_rules.py $ck 300 10 results/eval/${name}_a0_dev300.json none 0 2>&1 | tail -1
-  $PY scripts/paired.py $BASELINE_A0 results/eval/${name}_a0_dev300.json
-  build results/eval/${name}_a0_dev300.json
-  # engines of an evaluation that was cut short (only this project's: other dotnet processes are not ours)
-  powershell -c "Get-CimInstance Win32_Process -Filter \"Name='dotnet.exe'\" | Where-Object { \$_.CommandLine -match 'Sts2Headless' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" > /dev/null 2>&1
+  ev $ck results/eval/${name}_dev$EVAL_RUNS.json 10 $BASELINE
+  ev $ck results/eval/${name}_a0_dev$EVAL_RUNS.json 0 $BASELINE_A0
   echo "$name" > $out/seg_$T.done
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k done"
 done
