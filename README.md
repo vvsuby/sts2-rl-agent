@@ -25,7 +25,8 @@ The agent plays complete Ironclad runs at Ascension 10 (combat, map, card reward
 | Stage | Result | Date |
 |---|---|---|
 | Behaviour cloning, teacher (6.2M params) | validation accuracy 0.582; A10 Ironclad, 20 runs: **0 wins, mean floor 7.85** | 2026-12-08 |
-| PPO teacher | training (6M decisions, 16 engines, ~380 decisions/s on a Ryzen 9 7950X + RTX 4080) | in progress |
+| PPO teacher at Ascension 10 only (long1 to long12, ~0.58B decisions) | A10 Ironclad, dev 300: **36.5 of 49 floors, 1 win**; the same network wins 35% at Ascension 0 | 2026-12-18 |
+| PPO teacher across ascensions (long13) | training (32 engines, ~1,250 decisions/s on a Ryzen 9 7950X + RTX 4080 SUPER) | in progress |
 | Distilled student (1.4M params) | not started | — |
 
 These are early numbers. Published agents reach 62–92% at Ascension 10 (AlphaDefect, [arXiv:2611.31076](https://arxiv.org/abs/2611.31076); SpireNet, [arXiv:2612.14299](https://arxiv.org/abs/2612.14299)); this project is far below them (no wins in 300 runs as of 2026-12-18). Checkpoints trained before 2026-12-18 also saw the enemies' true future rolls: see *Enemy moves* below.
@@ -40,6 +41,8 @@ These are early numbers. Published agents reach 62–92% at Ascension 10 (AlphaD
 
 - **Model** — every card, enemy, enemy move, relic, potion and map node is its own token; a pre-LN transformer reads them, and each legal action is scored from the tokens it points at. Details: [docs/ENTITY_PIPELINE.md](docs/ENTITY_PIPELINE.md).
 - **Enemy moves** — each enemy token is followed by its current move and a forecast from the monster's own pattern: fixed follow-ups up to three turns ahead, and where a roll decides, every move it can land on with its chance. The roll itself is never read, so the policy knows what a player who knows the monster knows (the rule of AlphaDefect and SpireNet). Until 2026-12-18 the engine rolled the moves ahead on a copy of the game's RNG, which a human player cannot see; results from before that date are not comparable.
+- **Seen by the policy** — hand, deck, where each card's copies are (draw / discard / exhaust pile, without the draw order), every number and keyword the engine reports for a card, relics, potions, the route ahead. Nothing a player cannot open on screen.
+- **Training** — PPO on full runs, with fresh runs spread over ascensions around the highest one still won often enough, and a small probability floor that keeps an Elite path, Smith and card removal from dying out. Why: [results/diag/20261218](results/diag/20261218/README.md).
 - **Pointless moves masked** — e.g. Blood Potion or resting at full HP.
 - **Teacher → student** — the large teacher learns on a big GPU; the small student is distilled from it so an RTX 3060/4060 can train and run it.
 

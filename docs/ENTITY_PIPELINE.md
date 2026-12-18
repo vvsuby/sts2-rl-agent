@@ -23,6 +23,22 @@ enemies with their intents and powers, relics, potions, map nodes and options.
 Each token has a hashed id (crc32 of the name, 4,096 buckets), a type, a slot
 and its own numeric features.
 
+Observation v4 (2026-12-18) adds what every published agent shows its policy and
+this one did not, each through a layer that starts at zero, so an older checkpoint
+scores a state exactly as before until training gives the layer weights:
+
+- **Piles.** In a fight every deck token says how many of its copies are in the
+  draw, discard and exhaust pile and in hand; a card only the piles hold (a status
+  card, a card made in the fight: 16% of pile cards in a sample) gets a deck token
+  with count 0. The engine sends the draw pile sorted by id, not in draw order.
+- **A second id row** (`hid2`, 16,384 rows). One hash into 4,095 rows gave 78 of
+  the game's 624 cards a row shared with another card (`DEFEND_IRONCLAD` and
+  `SHOCKWAVE`, `scripts/id_collisions.py`); two keys never share both rows.
+- **Named numbers** (`_card_stats`, a 4,096-row table read at two rows per name):
+  up to 8 (name, value) pairs per token from what the engine already sent and the
+  encoder ignored: every card variable (cards drawn, Vulnerable applied, energy,
+  HP loss ...), keywords, rarity, enchantment, relic and potion variables.
+
 Each enemy also gets one token per move: the one it shows now (step 0) and a
 forecast of what follows (`next_moves` in the state JSON). The patched engine
 walks the monster's own state machine and reads no random stream: a fixed
@@ -113,6 +129,26 @@ $T eval    --ckpt runs/student/last.pt --episodes 50
 - `distill` lets the teacher act at first and hands control to the student
   over `--handover` steps.
 - Each run folder holds `log.jsonl` (one line per update) and `last.pt`.
+
+From long13 (2026-12-18) `ppo` runs with three more switches; the measurements behind
+them are in `results/diag/20261218/README.md`:
+
+- `--asc-curriculum`: each fresh run's ascension is drawn around the highest one the
+  sampling policy still wins at (at least 15% of its last 200 runs): 30% one above,
+  20% two above, 20% at it, 10% below, 10% Ascension 10, 10% spread lower. Trained at
+  Ascension 10 alone the policy won 0.05% of its training runs, so the win reward did
+  not act and floors and boss milestones made up the return; at Ascension 0 the same
+  policy won 35%. Evaluation stays at Ascension 10.
+- `--floor 0.05`: an Elite node, Smith and card removal had sunk to a probability near
+  zero (0.01%, 0 of 582, 0.07%) and could never be tried again. A logit offset per
+  option is steered after each update so its mean probability stays near the floor
+  and returns to 0 as the policy's own logits rise (`hold_open`). No reward is attached:
+  forcing these choices lowers the return at Ascension 10 and raises the win rate at
+  Ascension 0, so what they earn in the runs they are tried in decides.
+- `--kl-target 0.006`: the learning rate follows the policy change per update.
+
+`scripts/train_segments.sh` trains a run in segments and evaluates between them
+(dev 300 at Ascension 10, dev 100 at Ascension 0, compared run by run with a baseline).
 
 ## Measured (2026-12-08, this PC)
 
