@@ -491,8 +491,11 @@ class SharedCollector:
         where, slowest = Counter(), 0.0
         heard, first = time.time(), None  # the last message; the first complete hand-over of this cut
         while left:
-            if first is not None and time.time() - first > self.grace:
-                break  # the rest is late
+            # late = nothing of its hand-over has come by now. One that is being read is not late: reading
+            # 40 hand-overs takes ~2 s, and counting from the first complete one left 30 of 40 "late" with
+            # their steps already in the pipes (long14, updates 277-285: they came a cut later, KL 0.27).
+            if first is not None and time.time() - first > self.grace and not any(self.partial[i] for i in left):
+                break
             if self.error is not None:
                 raise RuntimeError("the acting thread stopped") from self.error
             if time.time() - heard > self.stall_s:  # nothing from any worker: say where everyone is, then end the run
