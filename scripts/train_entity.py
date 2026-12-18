@@ -889,8 +889,11 @@ def ppo(a) -> None:
                         model.alive_bias[i] = hold_open(float(model.alive_bias[i]), stats["p_" + name], a.floor, a.floor_gain)
                     stats["bias_" + name] = float(model.alive_bias[i])
             if a.kl_target > 0 and not warm:  # keep the per-update policy change near a target (idea from SpireZero, own code)
+                # one update counts for at most 3x the target: a single outlier (0.27 from data that came a
+                # cut late, 12-18) otherwise held the learning rate at its minimum for the next 30 updates
+                kl = min(stats["approx_kl"], 3 * a.kl_target)
                 ema = run.state.get("kl_ema")
-                run.state["kl_ema"] = ema = stats["approx_kl"] if ema is None else 0.9 * ema + 0.1 * stats["approx_kl"]
+                run.state["kl_ema"] = ema = kl if ema is None else 0.9 * ema + 0.1 * kl
                 for g in opt.param_groups:
                     g["lr"] = adapt_lr(g["lr"], ema, a.kl_target, a.kl_gain, a.lr_min, a.lr_max)
             stats["lr"] = opt.param_groups[0]["lr"]
