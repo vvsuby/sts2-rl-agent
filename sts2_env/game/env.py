@@ -459,6 +459,7 @@ class STS2GameEnv(gymnasium.Env):
         self._milestones = 0.0            # milestone reward earned this run, before SHAPING_MILESTONE_SCALE
         self._final_boss_floors = set()   # floors of the last act's boss fights seen
         self._prev_hp_ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
+        self._prev_build = self._build_worth()  # what a run (or a boss save) starts with earns nothing
         self._prev_enemy_hp = self._enemy_hp()
         self._prev_enemies, self._prev_in_combat = state.get("enemies") or [], self._in_combat
         self._prev_alive = len(state.get("enemies") or [])
@@ -879,8 +880,20 @@ class STS2GameEnv(gymnasium.Env):
             self._prev_hp_ratio = ratio
         if self.R.SHAPING_ENEMY_DAMAGE_WEIGHT != 0.0:
             bonus += self.R.SHAPING_ENEMY_DAMAGE_WEIGHT * self._enemy_hp_drop()
+        if self.R.SHAPING_UPGRADE_BONUS or self.R.SHAPING_RELIC_BONUS:
+            worth = self._build_worth()
+            bonus += worth - self._prev_build
+            self._prev_build = worth
         self._prev_total_floor, self._prev_act_index = floor, act_index
         return bonus
+
+    def _build_worth(self) -> float:
+        """SHAPING_UPGRADE_BONUS per upgraded card of the deck + SHAPING_RELIC_BONUS per relic (run_env.py)."""
+        p = (self._state or {}).get("player") or {}
+        if "deck" not in p:  # a state without the player's summary (game over): no change
+            return getattr(self, "_prev_build", 0.0)
+        return (self.R.SHAPING_UPGRADE_BONUS * sum(bool(c.get("upgraded")) for c in p.get("deck") or [])
+                + self.R.SHAPING_RELIC_BONUS * len(p.get("relics") or []))
 
     def _heuristic_bonus(self) -> float:
         """STS2RunEnv._compute_heuristic_bonus, computed from the JSON."""

@@ -358,6 +358,13 @@ SHAPING_ACT_CLEAR_BONUS = 0.3   # bonus when an act boss is cleared mid-run
 SHAPING_HP_DELTA_WEIGHT = 0.0   # weight on HP-ratio delta (kept off; high variance)
 # Beating the first of the last act's two bosses (Ascension 10); used by game/env.py only.
 SHAPING_FINAL_ACT_BOSS_BONUS = 0.0
+# What the deck and the relic bar are worth, used by game/env.py only (0 = off): each upgraded card and each
+# relic held counts this much, and a step is paid the change (gaining one pays, losing one takes it back).
+# A kick for investments a policy has stopped trying (Smith, elites), to be lowered again once they hold up
+# by themselves. Same sizes as AlphaDefect's early Defect runs used next to the same 0.02 per floor
+# (upgrade 0.04-0.08, relic 0.05; their later runs have both at 0).
+SHAPING_UPGRADE_BONUS = 0.0
+SHAPING_RELIC_BONUS = 0.0
 # Milestones (floors, act bosses) are paid times this scale during a run; the rest of what the
 # run earned is refunded in one lump at a clear, so every cleared run scores the same (game/env.py).
 SHAPING_MILESTONE_SCALE = 1.0

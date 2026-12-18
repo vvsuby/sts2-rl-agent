@@ -190,6 +190,26 @@ def test_reward_overrides_are_per_env(tmp_path):
         STS2GameEnv(cli_dir=tmp_path, rewards={"REWARD_WINN": 4.0})
 
 
+def test_upgrades_and_relics_pay_their_change_only(tmp_path):
+    """SHAPING_UPGRADE_BONUS / SHAPING_RELIC_BONUS: a step earns what it added to the deck's upgrades and
+    the relic bar; what the run (or a boss save) started with earns nothing."""
+    from sts2_env.game.env import STS2GameEnv
+    dll = tmp_path / "src/Sts2Headless/bin/Debug/net9.0/Sts2Headless.dll"
+    dll.parent.mkdir(parents=True)
+    dll.touch()
+    env = STS2GameEnv(cli_dir=tmp_path, rewards={"SHAPING_UPGRADE_BONUS": 0.06, "SHAPING_RELIC_BONUS": 0.05})
+    card = lambda up: {"id": "STRIKE", "upgraded": up}
+    env._state = {"player": {"deck": [card(True), card(False)], "relics": [{"id": "A"}]}}
+    start = env._build_worth()
+    assert start == pytest.approx(0.06 + 0.05)
+    env._state = {"player": {"deck": [card(True), card(True)], "relics": [{"id": "A"}, {"id": "B"}]}}
+    assert env._build_worth() - start == pytest.approx(0.06 + 0.05)  # one Smith, one relic
+    env._prev_build = env._build_worth()
+    env._state = {"decision": "game_over"}
+    assert env._build_worth() == env._prev_build  # no player summary: nothing is taken back
+    assert STS2GameEnv(cli_dir=tmp_path).R.SHAPING_UPGRADE_BONUS == 0.0  # off unless asked for
+
+
 def test_route_summary_counts_rooms_to_the_boss():
     from sts2_env.game.env import route_summary
     m = {"rows": [[{"col": 0, "row": 1, "type": "Monster", "children": [{"col": 0, "row": 2}, {"col": 1, "row": 2}]}],
