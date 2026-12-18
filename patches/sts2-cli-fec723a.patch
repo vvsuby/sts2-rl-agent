@@ -499,7 +499,7 @@ index 68d74ca..549972a 100644
              {
                  var args = new Dictionary<string, JsonElement>();
 diff --git a/src/Sts2Headless/RunSimulator.cs b/src/Sts2Headless/RunSimulator.cs
-index 1b2c41e..856603e 100644
+index 1b2c41e..e345076 100644
 --- a/src/Sts2Headless/RunSimulator.cs
 +++ b/src/Sts2Headless/RunSimulator.cs
 @@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Entities.RestSite;
@@ -1119,7 +1119,7 @@ index 1b2c41e..856603e 100644
          // Player powers/buffs
          var playerPowers = player.Creature?.Powers?.Select(pw => new Dictionary<string, object?>
          {
-@@ -2196,6 +2426,7 @@ public class RunSimulator
+@@ -2196,10 +2426,14 @@ public class RunSimulator
              ["max_energy"] = pcs?.MaxEnergy ?? 0,
              ["hand"] = hand,
              ["enemies"] = enemies,
@@ -1127,7 +1127,14 @@ index 1b2c41e..856603e 100644
              ["player"] = PlayerSummary(player),
              ["player_powers"] = playerPowers?.Count > 0 ? playerPowers : null,
              ["draw_pile_count"] = pcs?.DrawPile?.Cards?.Count ?? 0,
-@@ -2252,6 +2483,22 @@ public class RunSimulator
+             ["discard_pile_count"] = pcs?.DiscardPile?.Cards?.Count ?? 0,
++            ["draw_pile"] = PileCards(pcs?.DrawPile),
++            ["discard_pile"] = PileCards(pcs?.DiscardPile),
++            ["exhaust_pile"] = PileCards(pcs?.ExhaustPile),
+         };
+ 
+         // Character-specific mechanics
+@@ -2252,6 +2486,22 @@ public class RunSimulator
          return result;
      }
  
@@ -1150,7 +1157,7 @@ index 1b2c41e..856603e 100644
      private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
      {
          Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
-@@ -2267,11 +2514,13 @@ public class RunSimulator
+@@ -2267,11 +2517,13 @@ public class RunSimulator
                  // build 23372702: GenerateWithoutOffering() now returns Task (void);
                  // generated rewards live on rewardsSet.Rewards afterwards.
                  rewardsSet.GenerateWithoutOffering().GetAwaiter().GetResult();
@@ -1165,7 +1172,7 @@ index 1b2c41e..856603e 100644
                  foreach (var reward in rewards)
                  {
                      if (reward is GoldReward || reward is MegaCrit.Sts2.Core.Rewards.RelicReward
-@@ -2281,21 +2530,37 @@ public class RunSimulator
+@@ -2281,21 +2533,37 @@ public class RunSimulator
                          catch (Exception ex) { Log($"Auto-collect reward: {ex.Message}"); }
                      }
                      else if (reward is CardReward cr)
@@ -1213,7 +1220,7 @@ index 1b2c41e..856603e 100644
          }
  
          // No more pending rewards — proceed
-@@ -2311,6 +2576,7 @@ public class RunSimulator
+@@ -2311,6 +2579,7 @@ public class RunSimulator
          {
              if (_runState != null && _runState.CurrentActIndex >= 2)
              {
@@ -1221,7 +1228,7 @@ index 1b2c41e..856603e 100644
                  Log($"Final boss defeated (Act {_runState.CurrentActIndex + 1}), reporting victory");
                  return GameOverState(true);
              }
-@@ -2320,7 +2586,6 @@ public class RunSimulator
+@@ -2320,7 +2589,6 @@ public class RunSimulator
                  RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
                  _syncCtx.Pump();
                  WaitForActionExecutor();
@@ -1229,7 +1236,7 @@ index 1b2c41e..856603e 100644
              }
              catch (Exception ex) { Log($"EnterNextAct: {ex.Message}"); }
              return DetectDecisionPoint();
-@@ -2620,6 +2885,7 @@ public class RunSimulator
+@@ -2620,6 +2888,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -1237,7 +1244,7 @@ index 1b2c41e..856603e 100644
                      ["name"] = _loc.Card(entry),
                      ["type"] = card?.Type.ToString() ?? "?",
                      ["rarity"] = card?.Rarity.ToString() ?? "?",
-@@ -2637,6 +2903,7 @@ public class RunSimulator
+@@ -2637,6 +2906,7 @@ public class RunSimulator
          var relics = inv.RelicEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -1245,7 +1252,7 @@ index 1b2c41e..856603e 100644
              ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("relics", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2646,6 +2913,7 @@ public class RunSimulator
+@@ -2646,6 +2916,7 @@ public class RunSimulator
          var potions = inv.PotionEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -1253,7 +1260,7 @@ index 1b2c41e..856603e 100644
              ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("potions", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2777,7 +3045,7 @@ public class RunSimulator
+@@ -2777,7 +3048,7 @@ public class RunSimulator
      #region Helpers
  
      private bool HasPendingSelection => _cardSelector.HasPending || _cardSelector.HasPendingReward ||
@@ -1262,7 +1269,7 @@ index 1b2c41e..856603e 100644
  
      private Dictionary<string, object?> CombatTurnTimeoutState(Player player)
      {
-@@ -2807,7 +3075,7 @@ public class RunSimulator
+@@ -2807,7 +3078,7 @@ public class RunSimulator
              _syncCtx.Pump();
              if (task.IsCompleted) break;
              if (_cardSelector.HasPending || _cardSelector.HasPendingReward ||
@@ -1271,7 +1278,44 @@ index 1b2c41e..856603e 100644
                  return;
              if (Environment.TickCount64 >= deadline)
                  throw new TimeoutException("Event option did not finish or reach a selection within 3 seconds");
-@@ -2921,6 +3189,7 @@ public class RunSimulator
+@@ -2906,6 +3177,36 @@ public class RunSimulator
+         catch { return null; }
+     }
+ 
++    // A pile as the player sees it on opening it: its cards, sorted by id so the draw order is not given
++    // away (the game sorts the draw pile it shows as well). Each with enough to tell it from the deck's
++    // copies and to describe one the deck does not hold (a status card, a card made during the fight).
++    private List<Dictionary<string, object?>> PileCards(CardPile? pile)
++    {
++        var cards = new List<Dictionary<string, object?>>();
++        if (pile?.Cards == null) return cards;
++        foreach (var c in pile.Cards)
++        {
++            if (c == null) continue;
++            var stats = new Dictionary<string, object?>();
++            try { foreach (var dv in c.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++            var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
++            var card = new Dictionary<string, object?>
++            {
++                ["id"] = c.Id.ToString(),
++                ["upgraded"] = c.IsUpgraded,
++                ["type"] = c.Type.ToString(),
++                ["rarity"] = c.Rarity.ToString(),
++                ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
++                ["stats"] = stats.Count > 0 ? stats : null,
++                ["keywords"] = kws?.Count > 0 ? kws : null,
++            };
++            if (c.Enchantment != null)
++                card["enchantment"] = _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title");
++            cards.Add(card);
++        }
++        return cards.OrderBy(d => (string)d["id"]!, StringComparer.Ordinal).ThenBy(d => (bool)d["upgraded"]!).ToList();
++    }
++
+     private Dictionary<string, object?> PlayerSummary(Player player)
+     {
+         return new Dictionary<string, object?>
+@@ -2921,6 +3222,7 @@ public class RunSimulator
                  try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
                  return new Dictionary<string, object?>
                  {
@@ -1279,7 +1323,7 @@ index 1b2c41e..856603e 100644
                      ["name"] = _loc.Relic(r.Id.Entry),
                      ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
                      ["vars"] = vars.Count > 0 ? vars : null,
-@@ -2934,6 +3203,7 @@ public class RunSimulator
+@@ -2934,6 +3236,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -1287,7 +1331,15 @@ index 1b2c41e..856603e 100644
                      ["name"] = _loc.Potion(p.Id.Entry),
                      ["description"] = _loc.Bilingual("potions", p.Id.Entry + ".description"),
                      ["vars"] = pvars.Count > 0 ? pvars : null,
-@@ -3002,6 +3272,10 @@ public class RunSimulator
+@@ -2952,6 +3255,7 @@ public class RunSimulator
+                     ["name"] = _loc.Card(c.Id.Entry),
+                     ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
+                     ["type"] = c.Type.ToString(),
++                    ["rarity"] = c.Rarity.ToString(),
+                     ["upgraded"] = c.IsUpgraded,
+                     ["description"] = _loc.Bilingual("cards", c.Id.Entry + ".description"),
+                     ["stats"] = dstats.Count > 0 ? dstats : null,
+@@ -3002,6 +3306,10 @@ public class RunSimulator
                      ["name"] = _loc.Monster(monsterKey),
                  };
              }
@@ -1298,7 +1350,7 @@ index 1b2c41e..856603e 100644
          }
          catch { }
  
-@@ -3060,6 +3334,14 @@ public class RunSimulator
+@@ -3060,6 +3368,14 @@ public class RunSimulator
          // moves (e.g. BygoneEffigy.WakeMove) NRE in headless and break the enemy turn.
          PatchTalkCmd();
  
@@ -1313,7 +1365,7 @@ index 1b2c41e..856603e 100644
          // Initialize localization system (needed for events, cards, etc.)
          InitLocManager();
  
-@@ -3109,19 +3391,58 @@ public class RunSimulator
+@@ -3109,19 +3425,58 @@ public class RunSimulator
          }
      }
  
@@ -1378,7 +1430,7 @@ index 1b2c41e..856603e 100644
      private static void PatchCmdWait()
      {
          try
-@@ -3867,3 +4188,42 @@ public class RunSimulator
+@@ -3867,3 +4222,42 @@ public class RunSimulator
  
      #endregion
  }
