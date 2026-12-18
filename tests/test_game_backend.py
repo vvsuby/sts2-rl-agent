@@ -307,6 +307,31 @@ def test_random_runs_finish_without_engine_errors(character):
 
 
 @needs_engine
+def test_card_rewards_asked_on_the_command_thread_reach_the_client():
+    """Orrery offers five card rewards when obtained. A relic obtained while the engine handles a command
+    (a shop entered with Lord's Parasol, a relic reward collected) asks for them on the thread that reads
+    commands; until 2026-12-18 the engine then waited five minutes for a command it could not read."""
+    from sts2_env.game.client import GameClient
+
+    client = GameClient(timeout=20.0)
+    try:
+        client.start()
+        state = client.request({"cmd": "start_run", "character": "Ironclad", "seed": "11", "ascension": 10})
+        deck = len(state["player"]["deck"])
+        state = client.request({"cmd": "obtain_relic", "relic": "ORRERY"})
+        choices = 0
+        while state.get("decision") == "card_reward":
+            choices += 1
+            pick = {"action": "select_card_reward", "args": {"card_index": 0}} if choices % 2 else {"action": "skip_card_reward"}
+            state = client.request({"cmd": "action", **pick})
+        assert choices == 5 and state["decision"] == "event_choice"  # back at the opening event
+        assert len(state["player"]["deck"]) == deck + 3  # three picked, two skipped
+        assert any(r["id"] == "RELIC.ORRERY" for r in state["player"]["relics"])
+    finally:
+        client.close()
+
+
+@needs_engine
 def test_same_seed_same_run():
     from sts2_env.game.env import STS2GameEnv
 
