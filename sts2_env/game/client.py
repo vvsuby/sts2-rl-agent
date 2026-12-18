@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 import os
 import queue
+import shutil
+import time
 import subprocess
 import threading
 import weakref
@@ -116,6 +118,7 @@ class GameClient:
             try:
                 line = self._lines.get(timeout=timeout)
             except queue.Empty:
+                self._dump_stacks()
                 self.close(kill=True)  # it does not answer: it would not answer "quit" either (5 s more)
                 raise GameEngineError(f"no engine response within {timeout:.0f}s") from None
             if line is None:
@@ -126,6 +129,21 @@ class GameClient:
                     return json.loads(line)
                 except json.JSONDecodeError:
                     continue  # engine log line that happens to start with "{"
+
+    def _dump_stacks(self) -> None:
+        """STS2_HANG_STACKS=<file>: before an engine that does not answer is killed, append where its
+        threads are (Microsoft's dotnet-stack, if installed: dotnet tool install -g dotnet-stack)."""
+        path = os.environ.get("STS2_HANG_STACKS")
+        tool = shutil.which("dotnet-stack") or os.path.expanduser("~/.dotnet/tools/dotnet-stack.exe")
+        if not path or self._proc is None or not os.path.exists(tool):
+            return
+        try:
+            out = subprocess.run([tool, "report", "-p", str(self._proc.pid)], capture_output=True, text=True,
+                                 timeout=30, encoding="utf-8", errors="replace").stdout
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(f"=== {time.strftime('%Y-%m-%d %H:%M:%S')} engine pid {self._proc.pid}{chr(10)}{out}{chr(10)}")
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     def close(self, kill: bool = False) -> None:
         proc, self._proc = self._proc, None

@@ -822,6 +822,7 @@ def ppo(a) -> None:
         # the acting thread gives the interpreter away ~20 times per forward (GPU copies, waits); at the
         # default 5 ms the learner thread could keep it that long each time
         sys.setswitchinterval(2e-4)
+        os.environ.setdefault("STS2_HANG_STACKS", os.path.join(a.out, "engine_hangs.txt"))  # see GameClient._dump_stacks
         col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
                               a.infer_wait_ms, a.infer_frac)
         col.strict = a.alternate
