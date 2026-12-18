@@ -169,15 +169,16 @@ class GraphedPolicy:
 
     T_BUCKETS = (32, 48, 64, 96, 128, 192, 256, 384, 512)
     C_BUCKETS = (16, 32, 64, 128, 256)
+    FEW = 4
 
     def __init__(self, model: nn.Module, max_batch: int):
         self.model, self.B = model, max_batch
-        self.graphs: dict[tuple[int, int], dict] = {}
+        self.graphs: dict[tuple[int, int, int], dict] = {}  # (rows, tokens, candidates) -> graph and its buffers
         self.pool = None
         self.broken = False
 
-    def _capture(self, tb: int, cb: int, dev) -> dict:
-        static = collate([], dev, (self.B, tb, cb))
+    def _capture(self, tb: int, cb: int, dev, nb: int) -> dict:
+        static = collate([], dev, (nb, tb, cb))
         side = torch.cuda.Stream()
         side.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(side):
@@ -189,7 +190,7 @@ class GraphedPolicy:
         with torch.cuda.graph(g, pool=self.pool, capture_error_mode="thread_local"):
             logits, value = self.model(static)
         self.pool = g.pool()
-        self.graphs[(tb, cb)] = entry = {"graph": g, "in": static, "logits": logits, "value": value}
+        self.graphs[(nb, tb, cb)] = entry = {"graph": g, "in": static, "logits": logits, "value": value}
         return entry
 
     @torch.inference_mode()
@@ -201,17 +202,44 @@ class GraphedPolicy:
         cb = next((c for c in self.C_BUCKETS if c >= C), None)
         if self.broken or dev.type != "cuda" or tb is None or cb is None or len(samples) > self.B:
             return self.model(collate(samples, dev))
-        if self.model.training:
-            raise RuntimeError("GraphedPolicy needs model.eval(): the graphs were recorded in eval mode")
-        g = self.graphs.get((tb, cb))
+        g = self._graph(tb, cb, dev)
         if g is None:
-            try:
-                g = self._capture(tb, cb, dev)
-            except RuntimeError:  # ponytail: no graphs on this setup -> plain forward from now on
-                self.broken = True
-                return self.model(collate(samples, dev))
+            return self.model(collate(samples, dev))
         for k, v in collate(samples, "cpu", (self.B, tb, cb)).items():
             g["in"][k].copy_(v)
         g["graph"].replay()
         n = len(samples)
         return g["logits"][:n, :C].clone(), g["value"][:n].clone()
+
+    def _graph(self, tb: int, cb: int, dev, nb: int | None = None) -> dict | None:
+        if self.model.training:
+            raise RuntimeError("GraphedPolicy needs model.eval(): the graphs were recorded in eval mode")
+        nb = nb or self.B
+        g = self.graphs.get((nb, tb, cb))
+        if g is None and not self.broken:
+            try:
+                g = self._capture(tb, cb, dev, nb)
+            except RuntimeError:  # ponytail: no graphs on this setup -> plain forward from now on
+                self.broken = True
+        return g
+
+    def bucket(self, T: int, C: int) -> tuple[int, int]:
+        """The padded (tokens, candidates) shape rows() wants for observations of up to T tokens, C candidates."""
+        return next(t for t in self.T_BUCKETS if t >= T), next(c for c in self.C_BUCKETS if c >= C)
+
+    @torch.inference_mode()
+    def rows(self, batch: dict[str, np.ndarray], n: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """n rows as numpy arrays under collate()'s keys, already padded to a bucket(): (logits, value) on
+        the CPU. The graph's other rows keep what an earlier call left there; their outputs are not returned.
+        Up to FEW rows run in a graph of FEW rows: the one long observation in a batch (a map, a shop) cost
+        a forward of max_batch rows at its length, 6 ms where the others take 2."""
+        dev = next(self.model.parameters()).device
+        tb, cb = batch["tok_type"].shape[1], batch["cand_kind"].shape[1]
+        g = self._graph(tb, cb, dev, self.FEW if n <= self.FEW else None) if dev.type == "cuda" and n <= self.B else None
+        if g is None:
+            logits, value = self.model({k: torch.as_tensor(v, device=dev) for k, v in batch.items()})
+            return logits.float().cpu(), value.float().cpu()
+        for k, v in batch.items():
+            g["in"][k][:n].copy_(torch.from_numpy(v))
+        g["graph"].replay()
+        return g["logits"][:n].float().cpu(), g["value"][:n].float().cpu()

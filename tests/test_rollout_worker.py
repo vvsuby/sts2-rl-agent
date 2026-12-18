@@ -89,3 +89,62 @@ def test_fresh_runs_take_their_ascension_from_the_learners_file(monkeypatch, tmp
     assert done and ep["ascension"] == 3 and all(o["ascension"] == 3 for o in Recorded.resets)
     parent.send(None)
     th.join(5)
+
+
+def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(monkeypatch):
+    """train_entity.SharedCollector: workers write observations of different sizes into shared rows, sample
+    from what the acting model wrote back and hand over their own trajectories at each cut."""
+    import json
+    import sys
+    from pathlib import Path
+
+    import torch
+
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import SIZES, EntityPolicy, collate
+    from sts2_env.game.env import legal_actions
+    sys.path.insert(0, "scripts")
+    from train_entity import SharedCollector
+
+    states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))
+    enc = [encode_entities(s, legal_actions(s)) for s in states.values() if len(legal_actions(s)) > 1]
+    assert len({len(e["tok_type"]) for e in enc}) > 2  # rows of different lengths share a forward
+
+    class Canned(FakeEnv):
+        seen = 0
+
+        def __init__(self, **_):
+            super().__init__()
+            type(self).seen += 1
+            self.i = 3 * type(self).seen  # each worker starts somewhere else
+
+        def entities(self):
+            return dict(enc[(self.i + self.t) % len(enc)])
+
+        def step(self, a):
+            self.t += 1
+            end = self.t == 5
+            return None, float(a), end, False, {"floor": 3, "player_won": False, "engine_error": False, "act": 1}
+
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Canned)
+    torch.manual_seed(0)
+    model = EntityPolicy(**SIZES["student"]).eval()
+    col = SharedCollector(3, {}, 0, 0.0, model, n_steps=40,
+                          spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start())
+    try:
+        trajs, last, count = col.cut()
+        again, _, _ = col.cut()
+    finally:
+        col.close()
+    steps = [t for tr in trajs.values() for t in tr]
+    # a worker that reads its answer after the cut was called keeps that step for the next piece
+    assert len(steps) >= 40 - 3 and count["rows"] >= 40 and set(last) == {0, 1, 2}
+    for t in steps[::3]:  # what a worker recorded is what the model says about that observation
+        logits, value = model(collate([t["obs"]]))
+        assert abs(float(torch.log_softmax(logits[0], -1)[t["k"]]) - t["logp"]) < 1e-4
+        assert abs(float(value[0]) - t["value"]) < 1e-4
+        assert t["reward"] == float(t["obs"]["cand_action"][t["k"]])  # the step it chose is the step it took
+    assert sum(t["done"] for t in steps) == sum("ep" in t for t in steps) > 0
+    assert len(col.episodes) == sum("ep" in t for tr in (trajs, again) for ts in tr.values() for t in ts)
+    for i, tr in again.items():  # a cut hands over the value of the observation the next piece starts with
+        assert tr and tr[0]["value"] == last[i]

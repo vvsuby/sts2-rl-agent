@@ -470,7 +470,10 @@ class STS2GameEnv(gymnasium.Env):
             self._prefetch(opts.get("next_run_seed"), opts.get("next_load_save"), opts.get("next_ascension"))
         return self._encode(), self._build_info()
 
-    REUSE_MAX_RUNS = 50  # the engine grows ~1 MB per run (12-11, 40 engines: +8 GB over 200 runs each)
+    # The engine process grows with play and gives nothing back: ~1 MB per run on 12-11, ~10 MB per run on
+    # 12-18 (32 engines: 4.9 -> 13.5 GB in four minutes, free RAM at 0.3 GB before the 50th run). A fresh
+    # process takes 1.2 s, a reused one 0.04 s per run.
+    REUSE_MAX_RUNS = 12
 
     def _reuse(self, cmd: dict) -> dict | None:
         """Start the next run in the engine process the last one used (None: start a fresh process)."""

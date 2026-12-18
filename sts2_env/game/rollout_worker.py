@@ -5,13 +5,120 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 
 import numpy as np
 
 BOSS_SAVES_KEPT = 3000  # newest saves kept in the folder (~70 KB each)
+T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest shapes GraphedPolicy has graphs for
+CHUNK = 128  # steps per message when a worker hands its trajectory over
+_TOK = ("tok_type", "tok_id", "tok_slot", "tok_id2", "tok_num", "tok_num3", "tok_stat", "tok_stat_val")
+_CAND = ("cand_kind", "cand_src", "cand_tgt", "cand_num", "cand_flag")
 
 
-def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
+class Slots:
+    """One row per engine in a block of shared memory (train_entity.SharedCollector): the worker writes its
+    observation into its row, the acting model writes logits and value back. name=None creates the block.
+    state: 1 = the row waits for the model. epoch: raised by the learner to ask for the trajectories, -1 = stop.
+    t_take, t_done: time.perf_counter() when a forward took the row and when its answer was written."""
+
+    def __init__(self, n: int, name: str | None = None):
+        from multiprocessing import shared_memory
+
+        from sts2_env.game.entities import CAND_DIM, NUM3, NUM_DIM, STAT_SLOTS
+        T, C, i8, f4 = T_MAX, C_MAX, np.int64, np.float32
+        layout = {  # the 8-byte fields first, so every array is aligned
+            "epoch": ((1,), i8), "t_take": ((n,), np.float64), "t_done": ((n,), np.float64), "tok_type": ((n, T), i8), "tok_id": ((n, T), i8), "tok_slot": ((n, T), i8),
+            "tok_id2": ((n, T), i8), "tok_stat": ((n, T, 2 * STAT_SLOTS), i8),
+            "cand_kind": ((n, C), i8), "cand_src": ((n, C), i8), "cand_tgt": ((n, C), i8), "cand_flag": ((n, C), i8),
+            "tok_num": ((n, T, NUM_DIM), f4), "tok_num3": ((n, T, NUM3), f4), "tok_stat_val": ((n, T, 2 * STAT_SLOTS), f4),
+            "cand_num": ((n, C, CAND_DIM), f4), "logits": ((n, C), f4), "value": ((n,), f4),
+            "n_tok": ((n,), np.int32), "n_cand": ((n,), np.int32), "state": ((n,), np.uint8),
+        }
+        size = sum(int(np.prod(shape)) * np.dtype(d).itemsize for shape, d in layout.values())
+        self.shm = shared_memory.SharedMemory(create=True, size=size) if name is None else shared_memory.SharedMemory(name=name)
+        self.name, self.a, off = self.shm.name, {}, 0
+        for k, (shape, d) in layout.items():
+            self.a[k] = np.ndarray(shape, d, self.shm.buf, off)
+            off += self.a[k].nbytes
+
+
+def put(S: dict, row: int, e: dict) -> None:
+    """An observation into its shared row. What lies past its tokens and candidates is left as it was:
+    the reader masks by n_tok / n_cand. state last: the row is complete when the reader sees it."""
+    n, c = len(e["tok_type"]), len(e["cand_kind"])
+    for k in _TOK:
+        S[k][row, :n] = e[k]
+    for k in _CAND:
+        S[k][row, :c] = e[k]
+    S["n_tok"][row], S["n_cand"][row] = n, c
+    S["state"][row] = 1
+
+
+def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
+    """Sample a candidate from softmax(logits), a share eps of it uniform (entity_model.mixed_log_softmax):
+    (index, its log-probability)."""
+    lp = logits.astype(np.float64)
+    lp -= lp.max()
+    lp -= np.log(np.exp(lp).sum())
+    if eps > 0:
+        lp = np.logaddexp(lp + np.log1p(-eps), np.log(eps / len(lp)))
+    p = np.exp(lp)
+    k = int(rng.choice(len(lp), p=p / p.sum()))
+    return k, float(lp[k])
+
+
+def play_shared(conn, e: dict, step, shared, rng) -> None:
+    """The worker's loop with shared rows: ask the acting model through the row, sample here, keep the
+    trajectory here. When the learner raises the epoch, everything played so far goes to it through the
+    pipe, in pieces from a thread of its own (the engine plays on meanwhile), then ([], (value of the
+    observation the next piece starts with: the bootstrap value of what was sent, seconds spent where))."""
+    import multiprocessing as mp
+    import queue
+    import threading
+    row, n, name, ask, go, eps = shared
+    slots = Slots(n, name)
+    S, parent, out = slots.a, mp.parent_process(), queue.Queue()
+
+    def sender():
+        while True:
+            traj, last = out.get()
+            for i in range(0, len(traj), CHUNK):
+                conn.send((traj[i:i + CHUNK], None))
+            conn.send(([], last))
+
+    threading.Thread(target=sender, daemon=True).start()
+    traj, epoch = [], int(S["epoch"][0])
+    # seconds: waiting for the model (of that: asked -> a forward took the row, answered -> awake), in a step, in a step that ended a run
+    spent = {"model": 0.0, "queue": 0.0, "wake": 0.0, "step": 0.0, "end": 0.0}
+    while True:
+        t = time.perf_counter()
+        put(S, row, e)
+        asked = time.perf_counter()
+        ask.release()
+        while not go.acquire(timeout=5.0):  # the learner left without a word: do not stay behind with the engine
+            if S["epoch"][0] < 0 or (parent is not None and not parent.is_alive()):
+                return
+        if S["epoch"][0] < 0:
+            return
+        spent["queue"] += S["t_take"][row] - asked            # the acting thread wrote when a forward took the row
+        spent["wake"] += time.perf_counter() - S["t_done"][row]  # ... and when it answered (one clock for all processes)
+        k, logp = choose(S["logits"][row, :len(e["cand_kind"])], rng, eps if e.get("explore") else 0.0)
+        value = float(S["value"][row])
+        if S["epoch"][0] != epoch:
+            out.put((traj, (value, spent)))
+            traj, epoch, spent = [], int(S["epoch"][0]), dict.fromkeys(spent, 0.0)
+        spent["model"] += time.perf_counter() - t
+        t = time.perf_counter()
+        nxt, r, done, ep = step(int(e["cand_action"][k]))
+        spent["end" if done else "step"] += time.perf_counter() - t
+        traj.append({"obs": e, "k": k, "logp": logp, "value": value, "reward": r, "done": done})
+        if ep:
+            traj[-1]["ep"] = ep
+        e = nxt
+
+
+def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> None:
     logging.disable(logging.WARNING)
     from sts2_env.game.env import STS2GameEnv
     env_kwargs = dict(env_kwargs)
@@ -107,10 +214,11 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
         while True:
             e = env.entities()
             n = len(e["cand_action"])
-            if n > 1:
+            if n > 1 and (shared is None or (len(e["tok_type"]) <= T_MAX and n <= C_MAX)):
                 e["act"] = getattr(env, "_act", 1) - 1  # 0-based like info["act"]: train_entity --aux-boss labels
                 return e, reward, False, None
-            only = int(e["cand_action"][0]) if n else int(np.flatnonzero(env.action_masks())[0])
+            # n > 1 here: an observation too large for a shared row (none in 30k decisions, 12-18): a random legal action
+            only = int(e["cand_action"][rng.integers(n)]) if n else int(np.flatnonzero(env.action_masks())[0])
             _, r, term, trunc, info = env.step(only)
             reward += r
             if term or trunc:
@@ -133,12 +241,19 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int) -> None:
         return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")},
                                  "start_floor": start_floor[0], "ascension": played_at}
 
+    def step(action):
+        _, r, term, trunc, info = env.step(action)
+        return end(r, info) if term or trunc else observe(r)
+
     fresh()
+    if shared is not None:
+        play_shared(conn, observe(0.0)[0], step, shared, rng)
+        env.close()
+        return
     conn.send(observe(0.0))
     while True:
         a = conn.recv()
         if a is None:
             env.close()
             return
-        _, r, term, trunc, info = env.step(int(a))
-        conn.send(end(r, info) if term or trunc else observe(r))
+        conn.send(step(int(a)))

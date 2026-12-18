@@ -22,7 +22,6 @@ continue from it with --resume.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import contextlib
 import copy
 import json
@@ -340,6 +339,175 @@ class Collector:
             p.join(timeout=30)
 
 
+SMALL = (64, 32)  # tokens, candidates: 97% of the observations fit (12-18, 5,400 decisions)
+
+
+class SharedCollector:
+    """Collection for --overlap (from 12-18). Until then this process unpickled every observation, padded
+    it and kept the trajectories, all on one core next to the learner thread: 32 engines used 1.7 cores
+    between them and the GPU sat at 50%. Now each worker writes its observation into its row of
+    rollout_worker.Slots, samples from the logits it gets back and keeps its own trajectory; the thread
+    here only copies the waiting rows to the GPU and runs the acting model on them. It waits a moment for
+    most rows first: a forward costs the same for 5 rows as for all of them. cut() asks every worker for
+    what it played since the last cut. *spawn* starts a worker (tests use threads)."""
+
+    def __init__(self, n: int, env_kwargs: dict, seed: int, explore_eps: float, policy, n_steps: int,
+                 wait_ms: float = 3.0, frac: float = 0.8, spawn=None):
+        import multiprocessing as mp
+        import sys
+        import threading
+        from sts2_env.game.rollout_worker import C_MAX, T_MAX, Slots, worker
+        assert T_MAX <= GraphedPolicy.T_BUCKETS[-1] and C_MAX <= GraphedPolicy.C_BUCKETS[-1]
+        ctx = mp.get_context("spawn")
+        self.slots, self.policy, self.n_steps = Slots(n), policy, n_steps
+        self.S = self.slots.a
+        self.ask, self.go = ctx.Semaphore(0), [ctx.Semaphore(0) for _ in range(n)]
+        self.conns, self.procs, self.episodes = [], [], []
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"  # as in Collector
+        main = sys.modules["__main__"]
+        path = main.__dict__.pop("__file__", None) if spawn is None else None
+        try:
+            for i in range(n):
+                a, b = ctx.Pipe()
+                args = (b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps))
+                if spawn is None:
+                    p = ctx.Process(target=worker, args=args, daemon=True)
+                    p.start()
+                    self.procs.append(p)
+                else:
+                    spawn(worker, args)
+                self.conns.append(a)
+        finally:
+            if path is not None:
+                main.__file__ = path
+        self.lock = threading.Lock()   # held for a forward; the learner takes it to swap the acting weights
+        self.want = threading.Event()  # the learner waits for a cut
+        self.cutting = False           # ... and has not yet heard from every worker
+        self.hold = False              # no forwards for now (train_entity --alternate)
+        self.served = self.cut_at = 0
+        self.count = Counter()  # since the last cut: forwards, rows, seconds per part of the acting loop
+        self.error: BaseException | None = None
+        self.stall_s = 180.0  # cut() gives up when no worker has sent anything for this long
+        self.thread = threading.Thread(target=self._serve, args=(wait_ms / 1000, frac), daemon=True)
+        self.thread.start()
+
+    def _serve(self, wait_s: float, frac: float) -> None:
+        from sts2_env.game.rollout_worker import _CAND, _TOK
+        try:
+            S, n = self.S, len(self.conns)
+            dev = next(self.policy.parameters()).device
+            fast = GraphedPolicy(self.policy, n)
+            stream = torch.cuda.Stream() if dev.type == "cuda" else None  # its own, like the learner's
+            with torch.cuda.stream(stream) if stream is not None else contextlib.nullcontext():
+                while S["epoch"][0] >= 0:
+                    if self.hold:  # --alternate: the learner has the GPU
+                        time.sleep(0.001)
+                        continue
+                    if self.served - self.cut_at >= self.n_steps:
+                        if self.want.is_set():
+                            self.cut_at = self.served
+                            self.want.clear()
+                            S["epoch"][0] += 1
+                        # the learner is behind: the engines wait. Not during a cut: a worker that was in a long
+                        # step when the cut was called still needs an answer to learn of it (a deadlock on 12-18)
+                        elif not self.cutting and self.served - self.cut_at >= 1.5 * self.n_steps:
+                            time.sleep(0.005)
+                            self.count["paused_s"] += 0.005
+                            continue
+                    t_idle = time.perf_counter()
+                    if not self.ask.acquire(timeout=0.2):
+                        continue
+                    t0 = time.perf_counter()
+                    while True:
+                        ready = np.flatnonzero(S["state"] == 1)
+                        left = wait_s - (time.perf_counter() - t0)
+                        if len(ready) >= frac * n or left <= 0:
+                            break
+                        self.ask.acquire(timeout=left)
+                    if len(ready) == 0:
+                        continue
+                    self.count.update({"t_idle": t0 - t_idle, "t_gather": time.perf_counter() - t0})
+                    # a forward is padded to its longest row: the few long ones (a map, a shop: 1% over 96
+                    # tokens) go in a forward of their own instead of stretching everyone's
+                    small = (S["n_tok"][ready] <= SMALL[0]) & (S["n_cand"][ready] <= SMALL[1])
+                    for rows in (ready[small], ready[~small]) if 0 < small.sum() < len(ready) else (ready,):
+                        S["t_take"][rows] = t1 = time.perf_counter()
+                        tb, cb = fast.bucket(int(S["n_tok"][rows].max()), int(S["n_cand"][rows].max()))
+                        cm = np.arange(cb) < S["n_cand"][rows, None]
+                        batch = {k: S[k][rows, :tb] for k in _TOK}
+                        batch.update({k: S[k][rows, :cb] for k in _CAND})
+                        batch["tok_mask"], batch["cand_mask"] = np.arange(tb) < S["n_tok"][rows, None], cm
+                        for k in ("cand_src", "cand_tgt"):  # past a row's candidates lies what an earlier observation left
+                            batch[k] = np.where(cm, batch[k], -1)
+                        t2 = time.perf_counter()
+                        with self.lock:
+                            logits, value = fast.rows(batch, len(rows))
+                        t3 = time.perf_counter()
+                        S["logits"][rows, :cb], S["value"][rows] = logits.numpy(), value.numpy()
+                        S["state"][rows] = 0
+                        S["t_done"][rows] = time.perf_counter()
+                        for i in rows:
+                            self.go[i].release()
+                        self.served += len(rows)
+                        self.count.update({"fwd": 1, "rows": len(rows), "t_batch": t2 - t1, "t_fwd": t3 - t2,
+                                           "t_out": time.perf_counter() - t3})
+        except BaseException as e:  # noqa: BLE001 (cut() raises it in the learner's thread)
+            self.error = e
+
+    def cut(self) -> tuple[dict[int, list[dict]], dict[int, float], dict]:
+        """Everything played since the last cut, once that is n_steps or more: (trajectory per worker,
+        the value of the observation each worker goes on from, the acting thread's counts)."""
+        from multiprocessing.connection import wait
+        self.cutting = True
+        self.want.set()
+        trajs: dict[int, list[dict]] = {i: [] for i in range(len(self.conns))}
+        last: dict[int, float] = {}
+        left = dict(enumerate(self.conns))  # workers that have not sent everything yet
+        where = Counter()
+        heard = time.time()
+        while left:
+            if self.error is not None:
+                raise RuntimeError("the acting thread stopped") from self.error
+            if time.time() - heard > self.stall_s:  # nothing from any worker: say where everyone is, then end the run
+                import sys
+                import traceback
+                frame = sys._current_frames().get(self.thread.ident)
+                raise RuntimeError(
+                    f"no worker has sent anything for {self.stall_s:.0f} s; still waiting for workers {sorted(left)}; "
+                    f"rows waiting for the model {np.flatnonzero(self.S['state'] == 1).tolist()}; served {self.served}, "
+                    f"last cut at {self.cut_at}, epoch {int(self.S['epoch'][0])}, a cut is wanted: {self.want.is_set()}; "
+                    f"acting thread alive: {self.thread.is_alive()}, at:" + chr(10)
+                    + ("".join(traceback.format_stack(frame)) if frame is not None else "(no frame)"))
+            for c in wait(list(left.values()), timeout=1.0):
+                heard = time.time()
+                i = self.conns.index(c)
+                piece, end = c.recv()
+                trajs[i] += piece
+                if end is not None:
+                    last[i], spent = end
+                    for k, v in spent.items():
+                        where[k] += v
+                    del left[i]
+        self.cutting = False
+        self.episodes += [t["ep"] for tr in trajs.values() for t in tr if "ep" in t]
+        count, self.count = self.count, Counter()
+        total = sum(where.values()) or 1.0
+        count.update({"w_" + k: v / total for k, v in where.items()})  # where the workers' time went
+        return trajs, last, count
+
+    def close(self) -> None:
+        self.S["epoch"][0] = -1
+        for g in self.go:
+            g.release()
+        self.thread.join(timeout=10)
+        end = time.time() + 30  # for all of them together: a worker stuck in its engine is ended below
+        for p in self.procs:
+            p.join(timeout=max(0.0, end - time.time()))
+        for p in self.procs:
+            if p.is_alive():
+                p.terminate()
+
+
 def _gae(trajs, last_values, gamma, lam):
     """Flatten trajectories with advantages and returns."""
     out = []
@@ -599,23 +767,29 @@ def ppo(a) -> None:
             opt.state.pop(p, None)  # Adam's moments saw the huge errors too
     cur = (Curriculum(run.state, os.path.join(a.out, "ascension.json"), a.asc_win, a.asc_games)
            if getattr(a, "asc_curriculum", False) else None)  # before the workers start: they read its file
-    col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
-    print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
-    # --overlap: an actor copy of the model collects the next rollout while the learner updates on the
-    # last one (one update of policy lag; PPO's ratio uses the actor's own log-probabilities).
+    # --overlap: an actor copy of the model plays all the time while the learner updates (SharedCollector);
+    # it takes the new weights after each update, and PPO's ratio uses the log-probabilities it played with.
     actor = copy.deepcopy(model).eval() if a.overlap else model
+    if a.overlap:
+        import sys
+        # the acting thread gives the interpreter away ~20 times per forward (GPU copies, waits); at the
+        # default 5 ms the learner thread could keep it that long each time
+        sys.setswitchinterval(2e-4)
+        col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
+                              a.infer_wait_ms, a.infer_frac)
+    else:
+        col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
+    print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
     seen = 0  # episodes the curriculum has counted
 
     def rollout():
         t = time.time()
-        stream = torch.cuda.Stream() if a.overlap and dev == "cuda" else None
-        with torch.cuda.stream(stream) if stream is not None else contextlib.nullcontext():
-            actor.eval()
-            trajs = col.collect(actor, a.rollout)
-            with torch.no_grad():
-                idx = list(col.obs)
-                _, v = actor(collate([col.obs[i] for i in idx], dev))
-                last = dict(zip(idx, v.tolist()))
+        actor.eval()
+        trajs = col.collect(actor, a.rollout)
+        with torch.no_grad():
+            idx = list(col.obs)
+            _, v = actor(collate([col.obs[i] for i in idx], dev))
+            last = dict(zip(idx, v.tolist()))
         return trajs, last, time.time() - t
 
     amp = torch.autocast("cuda", torch.bfloat16) if a.amp and dev == "cuda" else contextlib.nullcontext()
@@ -627,22 +801,13 @@ def ppo(a) -> None:
             torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
         return out
 
-    # one collector thread for the whole run: CPU ops in each new thread got a fresh OpenMP team of 15
-    # threads that never exits (long2: 5,600 threads after 370 updates, collection 2x slower)
-    ex = concurrent.futures.ThreadPoolExecutor(1) if a.overlap else None
     try:
-        pending = ex.submit(rollout) if a.overlap else None
+        cut_t = time.time()
         while not run.done():
             t = time.time()
-            if a.overlap:
-                # The engines never wait for the learner: once a rollout is in, the actor takes the weights
-                # of the last finished update and starts the next one at once; labels, advantages, the
-                # update and the checkpoint all happen meanwhile. (Until 12-18 the next rollout started
-                # after the advantages and waited through the checkpoint: engines idle ~25% of a cycle.)
-                trajs, last, collect_s = pending.result()
-                wait_s = time.time() - t
-                actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
-                pending = ex.submit(rollout)
+            if a.overlap:  # the engines play on: labels, advantages, the update and the checkpoint happen meanwhile
+                trajs, last, count = col.cut()
+                wait_s, collect_s, cut_t = time.time() - t, time.time() - cut_t, time.time()
             else:
                 trajs, last, collect_s = rollout()
             t = time.time()
@@ -650,10 +815,19 @@ def ppo(a) -> None:
                 _boss_labels(trajs)
             data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
+            if a.overlap and a.alternate:
+                col.hold = True
             stats = update(data)
             update_s = time.time() - t
             if a.overlap:
+                with col.lock:
+                    actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
+                col.hold = False
                 stats["wait_collect_s"] = wait_s  # the learner waiting for the rollout
+                f = max(count["fwd"], 1)
+                stats["rows_per_fwd"], stats["paused_s"] = count["rows"] / f, count["paused_s"]
+                stats.update({k.replace("t_", "ms_"): 1000 * v / f for k, v in count.items() if k.startswith("t_")})
+                stats.update({k: v for k, v in count.items() if k.startswith("w_")})
             stats["collect_s"], stats["update_s"] = collect_s, update_s
             stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
             warm = run.upd < a.value_warmup
@@ -678,8 +852,6 @@ def ppo(a) -> None:
         if run.done():
             print("DONE: --steps reached", flush=True)
     finally:
-        if ex is not None:
-            ex.shutdown()  # lets the rollout in flight finish
         col.close()
         run.close()
 
@@ -945,6 +1117,12 @@ def main() -> None:
                            help="mix this share of uniform choice into the policy at rest sites (no collapse to one option)")
             p.add_argument("--freeze-cand-values", action="store_true",
                            help="keep the per-candidate engine values unused (A/B control)")
+            p.add_argument("--infer-wait-ms", type=float, default=3.0,
+                           help="--overlap: how long the acting model waits for more engines before a forward")
+            p.add_argument("--infer-frac", type=float, default=0.8,
+                           help="--overlap: ... or until this share of the engines is waiting")
+            p.add_argument("--alternate", action="store_true",
+                           help="--overlap: the engines wait during the update (acting and learning do not share the GPU)")
             p.add_argument("--overlap", action="store_true",
                            help="collect the next rollout with a copy of the model during each update")
             p.add_argument("--boss-restart", type=float, default=0.0,
