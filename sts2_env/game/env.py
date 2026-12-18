@@ -598,6 +598,11 @@ class STS2GameEnv(gymnasium.Env):
             where = {k: st.get(k) for k in ("decision", "event_name") if st.get(k)}
             where.update(room=(st.get("context") or {}).get("room_type"), act=self._act, floor=self.total_floor,
                          enemies=[e.get("id") or e.get("name") for e in st.get("enemies") or []][:4])
+            args = cmd.get("args") or {}
+            if cmd.get("action") == "select_map_node":  # the node it was entering
+                where["node"] = next((c.get("type") for c in st.get("choices") or []
+                                      if (c.get("col"), c.get("row")) == (args.get("col"), args.get("row"))), None)
+            where["seed"] = getattr(self, "_run_seed", None)
             self._engine_error = f"{exc} | after {json.dumps(cmd, ensure_ascii=False)} at {json.dumps(where, ensure_ascii=False)}"
             logger.warning("STS2GameEnv: engine failure, truncating episode: %s", self._engine_error)
             self._client.close()
