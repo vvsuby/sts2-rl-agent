@@ -1019,8 +1019,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
         if stop:
             break
         order = np.random.permutation(len(data))
-        for s in range(0, len(order), a.minibatch):
-            mb_ids = order[s:s + a.minibatch]
+        # Equal pieces: a rollout a few samples over a multiple of --minibatch (every second one in long14) ended
+        # in a minibatch of 1-16 samples, and Adam gave that one a step as long as the others'.
+        for mb_ids in np.array_split(order, max(1, round(len(order) / a.minibatch))):
             opt.zero_grad()
             mb_kl = torch.zeros((), device=dev)
             for ids in chunks(mb_ids, data):  # gradient accumulation: same step as one whole minibatch

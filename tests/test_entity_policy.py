@@ -472,6 +472,8 @@ def test_an_offset_moved_after_the_play_shows_as_the_played_choices_first_ratio(
     p = float(lp.exp())
     assert abs(r["gap_remove"] - (1.0 - math.log(1 - p + p * math.e))) < 1e-3
     assert r["kl_combat"] == 0 and abs(r["kl_ooc"] - r["approx_kl"]) < 1e-6 and r["kl_ooc"] > 0.05  # a shop: out of combat
+    # 9 samples in minibatches of 4: two equal pieces, not 4 + 4 + a step on the one sample left over
+    assert _ppo_update(model, opt, data * 2 + data[:1], a, "cpu", None)["steps_taken"] == 2
 
 
 def test_curriculum_follows_the_win_rate(tmp_path):
