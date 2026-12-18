@@ -95,6 +95,34 @@ def test_fresh_runs_take_their_ascension_from_the_learners_file(monkeypatch, tmp
     th.join(5)
 
 
+def test_no_saved_boss_state_takes_most_of_its_groups_restarts(monkeypatch, tmp_path):
+    """worker, --restart-learn: a save weighs [p(1-p)]^k, but the ten heaviest of a group share one weight."""
+    import json
+    from collections import Counter
+    names = [f"{i}_A10_a4_f48.save" for i in range(12)]
+    for n in names:
+        (tmp_path / n).write_text("")
+    (tmp_path / "learn.json").write_text(json.dumps({n: 0.001 if i else 0.4 for i, n in enumerate(names)}))
+    class Restarted(FakeEnv):
+        resets: list = []
+        boss_save_dir = str(tmp_path)
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Restarted)
+    parent, child = Pipe()
+    kw = {"boss_restart": 1.0, "restart_by_act": True, "restart_learn": 3.0}
+    th = threading.Thread(target=worker, args=(child, kw, 1, 10_000_000), daemon=True)
+    th.start()
+    for _ in range(150):
+        assert parent.poll(10), "worker died"
+        parent.recv()
+        parent.send(5)
+    assert parent.poll(10), "worker died"
+    parent.recv()
+    parent.send(None)
+    th.join(5)
+    picks = Counter(os.path.basename(o["load_save"]) for o in Restarted.resets)
+    assert len(picks) >= 10 and max(picks.values()) < 0.3 * sum(picks.values())
+
+
 @pytest.mark.parametrize("strict", [False, True])
 def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(monkeypatch, strict):
     """train_entity.SharedCollector: workers write observations of different sizes into shared rows, sample

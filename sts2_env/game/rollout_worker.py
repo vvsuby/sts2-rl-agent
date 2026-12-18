@@ -179,6 +179,9 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
                               for f in saves])
                 known = w[~np.isnan(w)]
                 w = np.nan_to_num(w, nan=known.mean() if len(known) else 1.0) + 1e-12  # unscored: average weight
+                # The ten heaviest share one weight. Of 21 saves at the second final boss, one easy one (p 0.43,
+                # the others ~0) held 93% of the weight: played 83 times in five minutes, won 72 times (12-19).
+                w = np.minimum(w, np.sort(w)[-min(10, len(w))])
                 return os.path.join(folder, saves[int(rng.choice(len(saves), p=w / w.sum()))])
         return os.path.join(folder, saves[int(rng.integers(len(saves)))])
 
