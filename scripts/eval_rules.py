@@ -1,7 +1,7 @@
 """What the options the policy never picks are worth right now: greedy dev runs where a fixed rule
 overrides the policy at one kind of decision, everything else played by the policy.
 
-    python scripts/eval_rules.py CKPT N_SEEDS WORKERS OUT.json RULES [ASCENSION]      (from the repository root)
+    python scripts/eval_rules.py CKPT N_SEEDS WORKERS OUT.json RULES [ASCENSION [COMBAT_CKPT]]      (from the repository root)
 
 RULES, comma separated (or "none"):
     elite1   act 1: take an Elite node when another node is offered and HP >= 60%
@@ -10,6 +10,7 @@ RULES, comma separated (or "none"):
     remove   shop: remove a card whenever it is affordable (curse, then Strike, then Defend)
     noelite1 act 1: never an Elite node when another node is offered (the policy's next choice instead)
     rest1    act 1 rest site: Rest instead of anything else when HP < 70%
+COMBAT_CKPT: this checkpoint plays the decisions inside a fight, CKPT the rest (which half of a policy a change sits in).
 Same seeds and greedy play as train_entity.py eval, so results pair seed by seed.
 """
 import json
@@ -70,7 +71,7 @@ def override(s, cmds, k, act, rules, used, order=()):
 
 
 def worker(job):
-    ckpt, seeds, asc, repo, rules = job
+    ckpt, seeds, asc, repo, rules, combat_ckpt = job
     sys.path.insert(0, repo)
     sys.path.insert(0, os.path.join(repo, "scripts"))
     logging.disable(logging.WARNING)
@@ -80,6 +81,7 @@ def worker(job):
     from sts2_env.game.entity_model import collate
     from sts2_env.game.env import STS2GameEnv
     model = load(ckpt).eval()
+    fighter = load(combat_ckpt).eval() if combat_ckpt else model
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True)
     out = []
     for j, seed in enumerate(seeds):
@@ -92,7 +94,7 @@ def worker(job):
                 action = int(np.flatnonzero(env.action_masks())[0])
             else:
                 with torch.no_grad():
-                    logits, _ = model(collate([e], "cpu"))
+                    logits, _ = (fighter if env._in_combat else model)(collate([e], "cpu"))
                 k = int(logits[0].argmax())
                 k = override(s, [legal[int(a)] for a in e["cand_action"]], k, env._act, rules, used, logits[0].argsort(descending=True).tolist())
                 action = int(e["cand_action"][k])
@@ -111,15 +113,16 @@ if __name__ == "__main__":
     import multiprocessing as mp
     ckpt, n, w, dst, rules = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], set(sys.argv[5].split(",")) - {"none"}
     asc = int(sys.argv[6]) if len(sys.argv) > 6 else 10
+    combat_ckpt = sys.argv[7] if len(sys.argv) > 7 else None
     seeds = [str(1_000_000 + i) for i in range(n)]
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     with mp.get_context("spawn").Pool(w) as pool:
-        res = sorted((r for rs in pool.map(worker, [(ckpt, seeds[i::w], asc, os.getcwd(), rules) for i in range(w)]) for r in rs),
+        res = sorted((r for rs in pool.map(worker, [(ckpt, seeds[i::w], asc, os.getcwd(), rules, combat_ckpt) for i in range(w)]) for r in rs),
                      key=lambda r: int(r["seed"]))
     used = Counter()
     for r in res:
         used.update(r["used"])
     m = lambda k: float(np.mean([r[k] for r in res]))
-    json.dump({"ckpt": ckpt, "rules": sorted(rules), "ascension": asc, "results": res}, open(dst, "w"), indent=1)
+    json.dump({"ckpt": ckpt, "combat_ckpt": combat_ckpt, "rules": sorted(rules), "ascension": asc, "results": res}, open(dst, "w"), indent=1)
     print(f"rules {sorted(rules) or ['none']}: {len(res)} runs, win {m('won'):.1%}, mean floor {m('floor'):.2f}, engine errors {sum(bool(r['engine_error']) for r in res)}, "
           f"overrides per run {({k: round(v / len(res), 2) for k, v in used.items()})}, final deck {m('deck'):.1f} upgraded {m('upgraded'):.1f} relics {m('relics'):.1f}")
