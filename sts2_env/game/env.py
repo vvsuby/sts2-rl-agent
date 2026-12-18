@@ -414,7 +414,12 @@ class STS2GameEnv(gymnasium.Env):
         self._stats: Counter = Counter()
         load = opts.get("load_save")
         if self.reuse_engine:
-            state = self._reuse({"cmd": "load_save", "path": os.path.abspath(load)} if load else start)
+            # the process that replaces a used-up one was started during its last run (below)
+            state = self._take_spare("load:" + load if load else f"{self._run_seed}@{self.ascension_level}")
+            if state is not None:
+                self._runs_in_process = 1
+            else:
+                state = self._reuse({"cmd": "load_save", "path": os.path.abspath(load)} if load else start)
         else:
             state = (self._take_spare("load:" + load) or self._load_save(load)) if load else (
                 self._take_spare(f"{self._run_seed}@{self.ascension_level}"))
@@ -467,7 +472,13 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_curses = self._curses()
         self._prev_phase_was_rest = self._phase == RunManager.PHASE_REST_SITE
         self._prev_floor = self.total_floor
-        if self.prefetch_reset and not self.reuse_engine and self._spare is None:  # a boss restart leaves the next run's spare waiting
+        # A reused process is replaced after REUSE_MAX_RUNS runs: its successor starts in the background
+        # during the last of them, if the caller says what comes next. Starting it at the reset instead
+        # was the longest step of most rollouts (3-5 s with 40 engines), and at a cut every worker waits
+        # for the slowest.
+        last_run = self.reuse_engine and self._runs_in_process >= self.REUSE_MAX_RUNS and (
+            opts.get("next_run_seed") or opts.get("next_load_save"))
+        if self.prefetch_reset and (not self.reuse_engine or last_run) and self._spare is None:  # a boss restart leaves the next run's spare waiting
             self._prefetch(opts.get("next_run_seed"), opts.get("next_load_save"), opts.get("next_ascension"))
         return self._encode(), self._build_info()
 
