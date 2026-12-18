@@ -1059,7 +1059,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 if anchor is not None and not value_only:
                     with torch.no_grad():
                         ref = torch.log_softmax(anchor(b)[0], -1)
-                    kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1).mean()
+                    kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1)
+                    kl = ((kl * combat).sum() / combat.sum().clamp(min=1) if getattr(a, "anchor_combat", False) else kl.mean())
                     loss = loss + a.anchor_coef * kl
                     out["kl_anchor"] += w * kl.detach()
                 (w * loss).backward()
@@ -1196,6 +1197,8 @@ def main() -> None:
             p.add_argument("--aux-boss", type=float, default=0.0,
                            help="weight of the auxiliary 'beats this act's boss' prediction (shared trunk)")
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
+            p.add_argument("--anchor-combat", action="store_true",
+                           help="--anchor-coef on the decisions inside a fight only: the rest is free to leave the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")
             p.add_argument("--value-warmup", type=int, default=0, help="the run folder's first N updates train the value head only")
             p.add_argument("--rewards", default=None, help="JSON overrides of run_env reward constants, e.g. '{\"REWARD_WIN\": 4}'")

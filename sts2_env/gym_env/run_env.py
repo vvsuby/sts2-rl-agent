@@ -355,7 +355,14 @@ REWARD_TIMEOUT = -0.5
 SHAPING_FLOOR_BONUS = 0.03      # per floor advanced (Act 1 ~16 floors -> max ~0.48)
 SHAPING_COMBAT_WIN_BONUS = 0.05 # per combat victory (~10 combats/Act 1 -> ~0.5)
 SHAPING_ACT_CLEAR_BONUS = 0.3   # bonus when an act boss is cleared mid-run
-SHAPING_HP_DELTA_WEIGHT = 0.0   # weight on HP-ratio delta (kept off; high variance)
+# What the HP held is worth (0 = off): weight x max HP / the max HP the run began with x V(HP / max HP),
+# V(x) = x + SHAPING_HP_CONCAVITY * x * (1 - x); a step is paid the change. A lost run ends at 0, so every
+# lost run is paid the same sum (minus what it began with) and only the step that lost or healed the HP
+# hears of it at once: the best policy stays the same, a fight gets a signal of its own. With concavity
+# 0.5 a point of HP counts 1.5 times as much near death as the mean and 0.5 times near full HP.
+# (STS2RunEnv, the older environment, pays weight x the change of HP / max HP and ignores the concavity.)
+SHAPING_HP_DELTA_WEIGHT = 0.0
+SHAPING_HP_CONCAVITY = 0.0
 # Beating the first of the last act's two bosses (Ascension 10); used by game/env.py only.
 SHAPING_FINAL_ACT_BOSS_BONUS = 0.0
 # What the deck and the relic bar are worth, used by game/env.py only (0 = off): each upgraded card and each

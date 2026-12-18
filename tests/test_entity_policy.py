@@ -210,6 +210,37 @@ def test_upgrades_and_relics_pay_their_change_only(tmp_path):
     assert STS2GameEnv(cli_dir=tmp_path).R.SHAPING_UPGRADE_BONUS == 0.0  # off unless asked for
 
 
+def test_hp_pays_its_change_and_a_lost_run_ends_at_zero(tmp_path):
+    """SHAPING_HP_DELTA_WEIGHT / SHAPING_HP_CONCAVITY: a step earns the change in what the HP held is worth;
+    a point counts more near death; a lost run gives all of it back, a won run keeps it."""
+    from sts2_env.game.env import STS2GameEnv
+    dll = tmp_path / "src/Sts2Headless/bin/Debug/net9.0/Sts2Headless.dll"
+    dll.parent.mkdir(parents=True)
+    dll.touch()
+    env = STS2GameEnv(cli_dir=tmp_path, rewards={"SHAPING_HP_DELTA_WEIGHT": 0.3, "SHAPING_HP_CONCAVITY": 0.5, "SHAPING_ENEMY_DAMAGE_WEIGHT": 0.0})
+    env._act, env._in_combat, env._prev_total_floor, env._prev_act_index, env._milestones = 1, False, 0, 0, 0.0
+    env._final_boss_floors, env._max_hp0, env._prev_hp, env._floor_offset, env._act_floor = set(), 80, 0.0, 0, 0
+
+    def at(hp, max_hp=80):
+        env._state = {"player": {"hp": hp, "max_hp": max_hp}}
+        return env._hp_worth()
+    assert at(80) == pytest.approx(0.3) and at(0) == 0.0
+    assert at(40) == pytest.approx(0.3 * (0.5 + 0.5 * 0.25))
+    assert at(20) - at(10) > at(80) - at(70) > 0          # the same 10 HP: worth more near death
+    assert at(80, 90) > at(80, 80)                        # more max HP at the same HP is not a loss
+    env._prev_hp = at(80)
+    at(56)
+    lost_30 = env._shaping_bonus(False, False)            # a step that lost 30% of the HP
+    assert lost_30 == pytest.approx(0.3 * ((0.7 + 0.5 * 0.21) - 1.0))
+    env._state = {"decision": "rest_site"}
+    assert env._shaping_bonus(False, False) == 0.0        # no player summary: no change
+    at(56)
+    assert env._shaping_bonus(True, False, lost=False) == 0.0   # won: what is left stays
+    env._state = {"decision": "game_over"}
+    assert lost_30 + env._shaping_bonus(True, False, lost=True) == pytest.approx(-0.3)  # lost: the run paid 0.3 in all
+    assert STS2GameEnv(cli_dir=tmp_path).R.SHAPING_HP_DELTA_WEIGHT == 0.0  # off unless asked for
+
+
 def test_route_summary_counts_rooms_to_the_boss():
     from sts2_env.game.env import route_summary
     m = {"rows": [[{"col": 0, "row": 1, "type": "Monster", "children": [{"col": 0, "row": 2}, {"col": 1, "row": 2}]}],

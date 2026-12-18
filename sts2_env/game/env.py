@@ -463,7 +463,8 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_act_index = self._act - 1
         self._milestones = 0.0            # milestone reward earned this run, before SHAPING_MILESTONE_SCALE
         self._final_boss_floors = set()   # floors of the last act's boss fights seen
-        self._prev_hp_ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
+        self._max_hp0, self._prev_hp = max(p.get("max_hp") or 0, 1), 0.0
+        self._prev_hp = self._hp_worth()  # what a run (or a boss save) starts with costs nothing
         self._prev_build = self._build_worth()  # what a run (or a boss save) starts with earns nothing
         self._prev_enemy_hp = self._enemy_hp()
         self._prev_enemies, self._prev_in_combat = state.get("enemies") or [], self._in_combat
@@ -647,7 +648,7 @@ class STS2GameEnv(gymnasium.Env):
         else:
             reward = 0.0
         if self.reward_shaping:
-            reward += self._shaping_bonus(terminated, combat_won)
+            reward += self._shaping_bonus(terminated, combat_won, lost)
             if won:  # refund the scaled-down milestones in one lump at a clear
                 reward += (1.0 - self.R.SHAPING_MILESTONE_SCALE) * self._milestones
         if self.heuristic_shaping:
@@ -876,7 +877,7 @@ class STS2GameEnv(gymnasium.Env):
     def _curses(self) -> int:
         return sum(1 for c in (self._state.get("player") or {}).get("deck") or [] if c.get("type") == "Curse")
 
-    def _shaping_bonus(self, terminated: bool, combat_won: bool) -> float:
+    def _shaping_bonus(self, terminated: bool, combat_won: bool, lost: bool = False) -> float:
         """STS2RunEnv._compute_shaping_bonus, computed from the JSON."""
         bonus, milestone = 0.0, 0.0
         floor, act_index = self.total_floor, self._act - 1
@@ -893,11 +894,10 @@ class STS2GameEnv(gymnasium.Env):
         bonus += self.R.SHAPING_MILESTONE_SCALE * milestone
         if combat_won:
             bonus += self.R.SHAPING_COMBAT_WIN_BONUS
-        if self.R.SHAPING_HP_DELTA_WEIGHT != 0.0:
-            p = self._state.get("player") or {}
-            ratio = (p.get("hp") or 0) / max(p.get("max_hp") or 0, 1)
-            bonus += self.R.SHAPING_HP_DELTA_WEIGHT * (ratio - self._prev_hp_ratio)
-            self._prev_hp_ratio = ratio
+        if self.R.SHAPING_HP_DELTA_WEIGHT != 0.0 and (lost or not terminated):  # a won run keeps what it has
+            worth = 0.0 if lost else self._hp_worth()  # lost: dead, or a fight past its turn limit
+            bonus += worth - self._prev_hp
+            self._prev_hp = worth
         if self.R.SHAPING_ENEMY_DAMAGE_WEIGHT != 0.0:
             bonus += self.R.SHAPING_ENEMY_DAMAGE_WEIGHT * self._enemy_hp_drop()
         if self.R.SHAPING_UPGRADE_BONUS or self.R.SHAPING_RELIC_BONUS:
@@ -906,6 +906,15 @@ class STS2GameEnv(gymnasium.Env):
             self._prev_build = worth
         self._prev_total_floor, self._prev_act_index = floor, act_index
         return bonus
+
+    def _hp_worth(self) -> float:
+        """SHAPING_HP_DELTA_WEIGHT x max HP / the max HP at the start x V(HP / max HP) (run_env.py)."""
+        p = (self._state or {}).get("player") or {}
+        if "hp" not in p:  # a state without the player's summary: no change
+            return self._prev_hp
+        m = p.get("max_hp") or 0
+        x = min(1.0, (p.get("hp") or 0) / max(m, 1))
+        return self.R.SHAPING_HP_DELTA_WEIGHT * m / self._max_hp0 * (x + self.R.SHAPING_HP_CONCAVITY * x * (1.0 - x))
 
     def _build_worth(self) -> float:
         """SHAPING_UPGRADE_BONUS per upgraded card of the deck + SHAPING_RELIC_BONUS per relic (run_env.py)."""
