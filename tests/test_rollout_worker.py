@@ -130,7 +130,7 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
     torch.manual_seed(0)
     model = EntityPolicy(**SIZES["student"]).eval()
     col = SharedCollector(3, {}, 0, 0.0, model, n_steps=40,
-                          spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start())
+                          spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start(), threads=2)
     try:
         trajs, last, count = col.cut()
         again, _, _ = col.cut()
@@ -189,7 +189,7 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
     monkeypatch.setattr(env_mod, "STS2GameEnv", Slow)
     torch.manual_seed(0)
     col = SharedCollector(3, {}, 0, 0.0, EntityPolicy(**SIZES["student"]).eval(), n_steps=30,
-                          spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start())
+                          spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start(), threads=2)
     col.grace = 0.1
     seen: dict[int, list[float]] = {0: [], 1: [], 2: []}
     late, waited = 0, []

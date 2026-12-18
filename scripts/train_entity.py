@@ -342,6 +342,21 @@ class Collector:
 SMALL = (64, 32)  # tokens, candidates: 97% of the observations fit (12-18, 5,400 decisions)
 
 
+class _All:
+    """Several locks taken together."""
+
+    def __init__(self, locks):
+        self.locks = locks
+
+    def __enter__(self):
+        for lock in self.locks:
+            lock.acquire()
+
+    def __exit__(self, *exc):
+        for lock in reversed(self.locks):
+            lock.release()
+
+
 class SharedCollector:
     """Collection for --overlap (from 12-18). Until then this process unpickled every observation, padded
     it and kept the trajectories, all on one core next to the learner thread: 32 engines used 1.7 cores
@@ -352,7 +367,7 @@ class SharedCollector:
     what it played since the last cut. *spawn* starts a worker (tests use threads)."""
 
     def __init__(self, n: int, env_kwargs: dict, seed: int, explore_eps: float, policy, n_steps: int,
-                 wait_ms: float = 3.0, frac: float = 0.8, spawn=None):
+                 wait_ms: float = 3.0, frac: float = 0.8, spawn=None, threads: int = 1):
         import multiprocessing as mp
         import sys
         import threading
@@ -380,7 +395,7 @@ class SharedCollector:
         finally:
             if path is not None:
                 main.__file__ = path
-        self.lock = threading.Lock()   # held for a forward; the learner takes it to swap the acting weights
+        # self.lock (below): held for a forward; the learner takes it to swap the acting weights
         self.want = threading.Event()  # the learner waits for a cut
         self.cutting = False           # ... and has not yet heard from every worker:
         self.unsent = np.zeros(n, bool)  # these
@@ -393,10 +408,16 @@ class SharedCollector:
         self.count = Counter()  # since the last cut: forwards, rows, seconds per part of the acting loop
         self.error: BaseException | None = None
         self.stall_s = 180.0  # cut() gives up when no worker has sent anything for this long
-        self.thread = threading.Thread(target=self._serve, args=(wait_ms / 1000, frac), daemon=True)
-        self.thread.start()
+        self.claim = threading.Lock()
+        self.locks = [threading.Lock() for _ in range(threads)]  # one per acting thread, held for its forward
+        self.lock = _All(self.locks)
+        self.threads = [threading.Thread(target=self._serve, args=(k, wait_ms / 1000, frac), daemon=True) for k in range(threads)]
+        for t in self.threads:
+            t.start()
 
-    def _serve(self, wait_s: float, frac: float) -> None:
+    def _serve(self, k: int, wait_s: float, frac: float) -> None:
+        """Acting thread k. Each has its own CUDA graphs and stream; self.claim makes taking the waiting
+        rows, the counts and the epoch one thread's business at a time."""
         from sts2_env.game.rollout_worker import _CAND, _TOK
         try:
             S, n = self.S, len(self.conns)
@@ -408,16 +429,18 @@ class SharedCollector:
                     if self.hold:  # --alternate: the learner has the GPU
                         time.sleep(0.001)
                         continue
-                    if self.served - self.cut_at >= self.n_steps:
-                        if self.want.is_set():
+                    with self.claim:
+                        if self.served - self.cut_at >= self.n_steps and self.want.is_set():
                             self.cut_at = self.served
                             self.want.clear()
                             S["epoch"][0] += 1
                         # the learner is behind: the engines wait (below: all but those a cut still waits for)
-                        elif not self.cutting and self.served - self.cut_at >= 1.5 * self.n_steps:
-                            time.sleep(0.005)
+                        paused = not self.cutting and self.served - self.cut_at >= 1.5 * self.n_steps
+                    if paused:
+                        time.sleep(0.005)
+                        with self.claim:
                             self.count["paused_s"] += 0.005
-                            continue
+                        continue
                     t_idle = time.perf_counter()
                     # a release says "a row waits"; after 0.2 s without one, look all the same: rows left
                     # waiting below (past the cap) have used theirs up
@@ -429,20 +452,23 @@ class SharedCollector:
                         if len(ready) >= frac * n or left <= 0:
                             break
                         self.ask.acquire(timeout=left)
-                    if self.cutting and (self.strict or self.served - self.cut_at >= 1.5 * self.n_steps):
-                        # A worker that was in a long step when the cut was called still needs an answer to
-                        # learn of it (without one: a deadlock, 12-18). The others wait: while one worker
-                        # sat in a 30 s step the rest played 73,000 steps into the next rollout. With
-                        # --alternate (strict) they wait from the start: what they played before the update
-                        # would be a rollout of the old policy (update 178: KL 0.03 before the first step).
-                        ready = ready[self.unsent[ready]]
-                        if len(ready) == 0:
-                            time.sleep(0.002)
-                            self.count["paused_s"] += 0.002
-                            continue
+                    with self.claim:
+                        ready = waiting = np.flatnonzero(S["state"] == 1)  # under the lock: what no other thread has taken
+                        if self.cutting and (self.strict or self.served - self.cut_at >= 1.5 * self.n_steps):
+                            # A worker that was in a long step when the cut was called still needs an answer to
+                            # learn of it (without one: a deadlock, 12-18). The others wait: while one worker
+                            # sat in a 30 s step the rest played 73,000 steps into the next rollout. With
+                            # --alternate (strict) they wait from the start: what they played before the update
+                            # would be a rollout of the old policy (update 178: KL 0.03 before the first step).
+                            ready = ready[self.unsent[ready]]
+                        S["state"][ready] = 2  # taken
                     if len(ready) == 0:
+                        if len(waiting):  # rows wait that may not be answered now: no spinning on their releases
+                            time.sleep(0.002)
+                            with self.claim:
+                                self.count["paused_s"] += 0.002
                         continue
-                    self.count.update({"t_idle": t0 - t_idle, "t_gather": time.perf_counter() - t0})
+                    took = Counter({"t_idle": t0 - t_idle, "t_gather": time.perf_counter() - t0})
                     # a forward is padded to its longest row: the few long ones (a map, a shop: 1% over 96
                     # tokens) go in a forward of their own instead of stretching everyone's
                     small = (S["n_tok"][ready] <= SMALL[0]) & (S["n_cand"][ready] <= SMALL[1])
@@ -450,13 +476,13 @@ class SharedCollector:
                         S["t_take"][rows] = t1 = time.perf_counter()
                         tb, cb = fast.bucket(int(S["n_tok"][rows].max()), int(S["n_cand"][rows].max()))
                         cm = np.arange(cb) < S["n_cand"][rows, None]
-                        batch = {k: S[k][rows, :tb] for k in _TOK}
-                        batch.update({k: S[k][rows, :cb] for k in _CAND})
+                        batch = {key: S[key][rows, :tb] for key in _TOK}
+                        batch.update({key: S[key][rows, :cb] for key in _CAND})
                         batch["tok_mask"], batch["cand_mask"] = np.arange(tb) < S["n_tok"][rows, None], cm
-                        for k in ("cand_src", "cand_tgt"):  # past a row's candidates lies what an earlier observation left
-                            batch[k] = np.where(cm, batch[k], -1)
+                        for key in ("cand_src", "cand_tgt"):  # past a row's candidates lies what an earlier observation left
+                            batch[key] = np.where(cm, batch[key], -1)
                         t2 = time.perf_counter()
-                        with self.lock:
+                        with self.locks[k]:
                             logits, value = fast.rows(batch, len(rows))
                         t3 = time.perf_counter()
                         S["logits"][rows, :cb], S["value"][rows] = logits.numpy(), value.numpy()
@@ -464,9 +490,11 @@ class SharedCollector:
                         S["t_done"][rows] = time.perf_counter()
                         for i in rows:
                             self.go[i].release()
-                        self.served += len(rows)
-                        self.count.update({"fwd": 1, "rows": len(rows), "t_batch": t2 - t1, "t_fwd": t3 - t2,
-                                           "t_out": time.perf_counter() - t3})
+                        took.update({"fwd": 1, "rows": len(rows), "t_batch": t2 - t1, "t_fwd": t3 - t2,
+                                     "t_out": time.perf_counter() - t3})
+                    with self.claim:
+                        self.served += len(ready)
+                        self.count.update(took)
         except BaseException as e:  # noqa: BLE001 (cut() raises it in the learner's thread)
             self.error = e
 
@@ -501,12 +529,12 @@ class SharedCollector:
             if time.time() - heard > self.stall_s:  # nothing from any worker: say where everyone is, then end the run
                 import sys
                 import traceback
-                frame = sys._current_frames().get(self.thread.ident)
+                frame = sys._current_frames().get(self.threads[0].ident)
                 raise RuntimeError(
                     f"no worker has sent anything for {self.stall_s:.0f} s; still waiting for workers {sorted(left)}; "
                     f"rows waiting for the model {np.flatnonzero(self.S['state'] == 1).tolist()}; served {self.served}, "
                     f"last cut at {self.cut_at}, epoch {int(self.S['epoch'][0])}, a cut is wanted: {self.want.is_set()}; "
-                    f"acting thread alive: {self.thread.is_alive()}, at:" + chr(10)
+                    f"acting threads alive: {[t.is_alive() for t in self.threads]}, the first at:" + chr(10)
                     + ("".join(traceback.format_stack(frame)) if frame is not None else "(no frame)"))
             for c in wait(list(left.values()), timeout=1.0 if first is None else 0.05):
                 heard = time.time()
@@ -530,7 +558,8 @@ class SharedCollector:
             raise RuntimeError(f"workers {[i for i in range(n) if self.owed[i] >= 10]} have not handed over for 10 cuts")
         self.cutting = False
         self.episodes += [t["ep"] for tr in trajs.values() for t in tr if "ep" in t]
-        count, self.count = self.count, Counter()
+        with self.claim:
+            count, self.count = self.count, Counter()
         where.pop("longest", None)
         total = (where["model"] + where["step"] + where["end"]) or 1.0  # queue and wake are parts of model
         count.update({"w_" + k: v / total for k, v in where.items()})  # where the workers' time went
@@ -543,7 +572,8 @@ class SharedCollector:
         self.S["epoch"][0] = -1
         for g in self.go:
             g.release()
-        self.thread.join(timeout=10)
+        for t in self.threads:
+            t.join(timeout=10)
         end = time.time() + 30  # for all of them together: a worker stuck in its engine is ended below
         for p in self.procs:
             p.join(timeout=max(0.0, end - time.time()))
@@ -824,7 +854,7 @@ def ppo(a) -> None:
         sys.setswitchinterval(2e-4)
         os.environ.setdefault("STS2_HANG_STACKS", os.path.join(a.out, "engine_hangs.txt"))  # see GameClient._dump_stacks
         col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
-                              a.infer_wait_ms, a.infer_frac)
+                              a.infer_wait_ms, a.infer_frac, threads=a.infer_threads)
         col.strict = a.alternate
     else:
         col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
@@ -1179,6 +1209,8 @@ def main() -> None:
                            help="--overlap: how long the acting model waits for more engines before a forward")
             p.add_argument("--infer-frac", type=float, default=0.8,
                            help="--overlap: ... or until this share of the engines is waiting")
+            p.add_argument("--infer-threads", type=int, default=1,
+                           help="--overlap: acting threads (each takes the rows that wait when it is free)")
             p.add_argument("--alternate", action="store_true",
                            help="--overlap: the engines wait during the update (acting and learning do not share the GPU)")
             p.add_argument("--overlap", action="store_true",
