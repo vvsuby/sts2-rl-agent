@@ -922,8 +922,11 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
     ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
     aux_coef = getattr(a, "aux_boss", 0.0)
     boss_all = torch.tensor([t.get("boss", -1.0) for t in data], device=dev) if aux_coef else None
-    alive = Counter()  # per KEEP_ALIVE option: summed probability, candidates seen
-    out = Counter()
+    # Sums stay on the GPU and are read once per minibatch (the KL stop) and once at the end: reading a number
+    # waits for the GPU, and ten reads per piece kept the next piece's padding from overlapping with the
+    # backward pass of this one (12-18: those waits were 47% of the learner's time, the padding 18%).
+    alive = torch.zeros(2, 1 + len(KEEP_ALIVE), device=dev)  # per KEEP_ALIVE option: summed probability, candidates seen
+    out: dict = defaultdict(lambda: torch.zeros((), device=dev))
     n = 0
     stop = False
     for _ in range(a.epochs):
@@ -933,7 +936,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
         for s in range(0, len(order), a.minibatch):
             mb_ids = order[s:s + a.minibatch]
             opt.zero_grad()
-            mb_kl = 0.0
+            mb_kl = torch.zeros((), device=dev)
             for ids in chunks(mb_ids, data):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
                 b = collate([data[j]["obs"] for j in ids], dev)
@@ -959,43 +962,41 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
                 loss = pg + a.vf_coef * vf - (coef * ent_s).mean()
                 flag = b["cand_flag"]  # entities.KEEP_ALIVE options: their probability goes in the log (and to hold_open)
-                if bool((flag > 0).any()):
-                    with torch.no_grad():
-                        own = torch.softmax(logits.float(), -1)  # the policy's own, without --explore-eps
-                        for i, name in enumerate(KEEP_ALIVE, start=1):
-                            alive[name] += own[flag == i].sum().item()
-                            alive[name + "_n"] += int((flag == i).sum())
+                with torch.no_grad():
+                    own = torch.softmax(logits.float(), -1)  # the policy's own, without --explore-eps
+                    hot = F.one_hot(flag, alive.shape[1]).float()
+                    alive[0] += (own.unsqueeze(-1) * hot).sum((0, 1))
+                    alive[1] += hot.sum((0, 1))
                 if value_only:  # --value-warmup: fit the critic to new rewards before it steers the policy
                     loss = a.vf_coef * vf
                 if aux_coef:
                     y = boss_all[sel]
-                    known = y >= 0
-                    if known.any():
-                        bl = boss_logit.float()[known]
-                        aux = F.binary_cross_entropy_with_logits(bl, y[known])
-                        loss = loss + aux_coef * aux
-                        out["aux_boss"] += w * aux.item()
-                        out["aux_boss_acc"] += w * ((bl > 0).float() == y[known]).float().mean().item()
+                    known = (y >= 0).float()  # a piece without a known label adds 0
+                    bl = boss_logit.float()
+                    aux = (F.binary_cross_entropy_with_logits(bl, y.clamp(min=0), reduction="none") * known).sum() / known.sum().clamp(min=1)
+                    loss = loss + aux_coef * aux
+                    out["aux_boss"] += w * aux.detach()
+                    out["aux_boss_acc"] += w * ((((bl > 0).float() == y).float() * known).sum() / known.sum().clamp(min=1)).detach()
                 if anchor is not None and not value_only:
                     with torch.no_grad():
                         ref = torch.log_softmax(anchor(b)[0], -1)
                     kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1).mean()
                     loss = loss + a.anchor_coef * kl
-                    out["kl_anchor"] += w * kl.item()
+                    out["kl_anchor"] += w * kl.detach()
                 (w * loss).backward()
-                out["pg"] += w * pg.item()
-                out["vf"] += w * vf.item()
-                out["ent"] += w * ent.item()
                 with torch.no_grad():
-                    nc = int(combat.sum()); no = len(ids) - nc
-                    out["ent_combat"] += w * (ent_s[combat].mean().item() if nc else 0.0)
-                    out["ent_ooc"] += w * (ent_s[~combat].mean().item() if no else 0.0)
-                with torch.no_grad():  # how far this update moved the policy (k3 estimator) and how often clipping bit
-                    kl_piece = ((ratio - 1) - log_ratio).mean().item()
+                    out["pg"] += w * pg
+                    out["vf"] += w * vf
+                    out["ent"] += w * ent
+                    c = combat.float()
+                    out["ent_combat"] += w * (ent_s * c).sum() / c.sum().clamp(min=1)
+                    out["ent_ooc"] += w * (ent_s * (1 - c)).sum() / (1 - c).sum().clamp(min=1)
+                    # how far this update moved the policy (k3 estimator) and how often clipping bit
+                    kl_piece = ((ratio - 1) - log_ratio).mean()
                     mb_kl += w * kl_piece
                     out["approx_kl"] += w * kl_piece
-                    out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean().item()
-            if getattr(a, "kl_stop", 0) and mb_kl > a.kl_stop:  # the policy already moved this far: no more steps
+                    out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean()
+            if getattr(a, "kl_stop", 0) and float(mb_kl) > a.kl_stop:  # the policy already moved this far: no more steps
                 stop = True
                 n += 1  # its stats are in out: count it for the averages, not in steps_taken
                 break
@@ -1006,11 +1007,12 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
             opt.step()
             n += 1
-    res = {k: v / n for k, v in out.items()}
+    res = {k: float(v) / n for k, v in out.items()}
     res["steps_taken"] = n - int(stop)
-    for name in KEEP_ALIVE:  # mean probability the policy gave each option where it was offered
-        if alive[name + "_n"]:
-            res["p_" + name] = alive[name] / alive[name + "_n"]
+    alive = alive.tolist()
+    for i, name in enumerate(KEEP_ALIVE, start=1):  # mean probability the policy gave each option where it was offered
+        if alive[1][i]:
+            res["p_" + name] = alive[0][i] / alive[1][i]
     return res
 
 
