@@ -417,3 +417,73 @@ def test_boss_saves_carry_their_ascension():
     from sts2_env.game.env import save_ascension
     assert save_ascension("runs/x/boss_saves/31000001_A3_a2_f33.save", 10) == 3
     assert save_ascension("runs/x/boss_saves/31000001_a2_f33.save", 10) == 10  # taken before runs had their own
+
+
+def _fight(**extra):
+    """A fight with a deck of two Strikes and a Defend, one Strike in hand."""
+    card = lambda cid, **kw: {"id": cid, "type": "Attack", "cost": 1, "upgraded": False, "stats": {"damage": 6}, **kw}
+    s = json.loads(json.dumps(STATES["combat_multi"]))
+    s["hand"] = [card("CARD.STRIKE_IRONCLAD", index=0, can_play=True, target_type="AnyEnemy")]
+    s["player"]["deck"] = [card("CARD.STRIKE_IRONCLAD"), card("CARD.STRIKE_IRONCLAD"), card("CARD.DEFEND_IRONCLAD", type="Skill")]
+    return {**s, **extra}
+
+
+def test_piles_tell_where_each_copy_is():
+    """Observation v4: in a fight a deck token counts its copies in the draw / discard / exhaust pile and in
+    hand; a card only the piles hold gets a token too. Without pile lists (older engine) nothing is written."""
+    from sts2_env.game.entities import PILE0, hid
+    burn = {"id": "CARD.BURN", "type": "Status", "cost": -1, "upgraded": False}
+    s = _fight(draw_pile=[{"id": "CARD.STRIKE_IRONCLAD", "upgraded": False}, burn],
+               discard_pile=[{"id": "CARD.DEFEND_IRONCLAD", "upgraded": False}], exhaust_pile=[burn])
+    x = encode_entities(s, legal_actions(s))
+    row = lambda cid: x["tok_num3"][[i for i, (t, k) in enumerate(zip(x["tok_type"], x["tok_id"])) if t == T["deck"] and k == hid(cid)][0]]
+    assert row("CARD.STRIKE_IRONCLAD")[PILE0:PILE0 + 5].tolist() == pytest.approx([0.2, 0, 0, 0.2, 1])   # one to draw, one in hand
+    assert row("CARD.DEFEND_IRONCLAD")[PILE0:PILE0 + 5].tolist() == pytest.approx([0, 0.2, 0, 0, 1])
+    assert row("CARD.BURN")[PILE0:PILE0 + 5].tolist() == pytest.approx([0.2, 0, 0.2, 0, 1])               # not in the deck at all
+    shuffled = {**s, "draw_pile": s["draw_pile"][::-1]}
+    y = encode_entities(shuffled, legal_actions(shuffled))
+    assert sorted(map(bytes, x["tok_num3"])) == sorted(map(bytes, y["tok_num3"]))  # the order of a pile carries nothing
+    old = _fight()
+    z = encode_entities(old, legal_actions(old))
+    assert not z["tok_num3"][:, PILE0:].any() and len(z["tok_type"]) == len(x["tok_type"]) - 1
+
+
+def test_second_id_separates_cards_that_share_a_row():
+    from sts2_env.game.entities import hid, hid2
+    assert hid("CARD.DEFEND_IRONCLAD") == hid("CARD.SHOCKWAVE") and hid2("CARD.DEFEND_IRONCLAD") != hid2("CARD.SHOCKWAVE")
+
+
+def test_stats_carry_what_the_engine_says_about_a_card():
+    from sts2_env.game.entities import STAT_SLOTS, _symlog, stat_rows
+    s = _fight()
+    s["hand"][0].update(stats={"damage": 8, "vulnerablepower": 2, "cards": 0}, keywords=["Exhaust"], rarity="Uncommon")
+    x = encode_entities(s, legal_actions(s))
+    i = [j for j, t in enumerate(x["tok_type"]) if t == T["hand"]][0]
+    got = {(int(a), int(b)): float(v) for a, b, v in zip(x["tok_stat"][i][0::2], x["tok_stat"][i][1::2], x["tok_stat_val"][i][0::2]) if a}
+    want = {stat_rows("kw:Exhaust"): 1.0, stat_rows("rarity:Uncommon"): 1.0, stat_rows("stat:damage"): _symlog(8),
+            stat_rows("stat:vulnerablepower"): _symlog(2)}  # a variable at 0 is left out
+    assert got == pytest.approx(want) and x["stat_cut"] == 0
+    s["hand"][0]["stats"] = {f"v{k}": 1 for k in range(STAT_SLOTS + 3)}
+    assert encode_entities(s, legal_actions(s))["stat_cut"] == 5  # 2 + 11 pairs, 8 fit: the rest is counted, never silent
+
+
+def test_old_checkpoint_scores_unchanged_with_v4_inputs():
+    """A checkpoint from before observation v4 (16 v3 columns, no second ids, no stat table) scores a state
+    with piles, stats and second ids exactly as it scores the same state without them."""
+    from sts2_env.game.entities import PILE0
+    m = EntityPolicy()
+    old = {k: (v[:, :16] if k == "num3.weight" else v) for k, v in m.state_dict().items()
+           if not k.startswith(("id_emb2.", "stat_emb."))}
+    torch.nn.init.normal_(m.num3.weight)  # an old checkpoint's v3 layer was trained
+    old["num3.weight"] = m.num3.weight[:, :16].detach().clone()
+    m2 = EntityPolicy()
+    missing, unexpected = m2.load_state_dict(old, strict=False)
+    assert not unexpected and all(k.startswith(("id_emb2.", "stat_emb.")) for k in missing)
+    s = _fight(draw_pile=[{"id": "CARD.STRIKE_IRONCLAD", "upgraded": False}], discard_pile=[], exhaust_pile=[])
+    s["hand"][0].update(keywords=["Exhaust"], rarity="Common")
+    x = encode_entities(s, legal_actions(s))
+    bare = {k: v for k, v in x.items() if k not in ("tok_id2", "tok_stat", "tok_stat_val")}
+    bare["tok_num3"] = x["tok_num3"][:, :16].copy()  # as a sample stored before v4
+    assert x["tok_stat"].any() and x["tok_num3"][:, PILE0:].any()
+    with torch.no_grad():
+        assert torch.equal(m2(collate([x]))[0], m2(collate([bare]))[0])

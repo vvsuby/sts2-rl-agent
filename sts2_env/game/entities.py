@@ -15,6 +15,7 @@ features sit in a slice per token type, so one linear layer reads them all.
 from __future__ import annotations
 
 import zlib
+from collections import Counter
 
 import numpy as np
 
@@ -38,8 +39,22 @@ CAND_DIM = 10  # 8 base + 2 survival columns (_survival)
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
-NUM3 = 16  # 12 used by v3; global slot 12 = style weight (train_entity --style); 14-15 spare
+NUM3 = 24  # 0-11 v3; global slot 12 = style weight (train_entity --style); 13 MOVE_DOUBT; 16-20 piles (v4); rest spare
 MOVE_DOUBT = 13  # move tokens: 1 - chance of a forecast move (0 = sure); a slot no token used before
+# Observation v4 (12-18), all read by layers that start at zero, so older checkpoints act as before:
+# - piles: in a fight every deck token says how many of its copies sit in the draw / discard / exhaust
+#   pile and in hand (/5), then 1 = "the piles are shown"; cards only the piles hold (status cards, cards
+#   made in the fight) get a deck token with count 0. The engine sends the draw pile sorted, not in order.
+# - a second id row per token (hid2): crc32 into 4,095 rows gave 78 of 624 cards a row shared with another
+#   card (DEFEND_IRONCLAD = SHOCKWAVE); with an independent second hash two keys never share both rows.
+# - stats: up to STAT_SLOTS (name, value) pairs per card / relic / potion from what the engine already
+#   sends and the encoder ignored: every numeric card variable (cards drawn, Vulnerable applied, energy,
+#   HP loss ...), keywords, rarity, enchantment, relic and potion variables. Two hashed rows per name.
+PILES = ("draw_pile", "discard_pile", "exhaust_pile")
+PILE0 = 16
+ID2_VOCAB = 1 << 14
+STAT_VOCAB = 4096
+STAT_SLOTS = 8
 PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
 ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
@@ -85,11 +100,47 @@ def _onehot(value, names) -> list[float]:
     return [float(value == n) for n in names]
 
 
+def hid2(key: str) -> int:
+    """A second, independent hashed id in 1..ID2_VOCAB-1: two keys that share hid() differ here."""
+    return 1 + zlib.crc32(("2|" + key).encode("utf-8")) % (ID2_VOCAB - 1)
+
+
+def stat_rows(name: str) -> tuple[int, int]:
+    """The two rows of the stat table a (name, value) pair is read from."""
+    return (1 + zlib.crc32(("s|" + name).encode("utf-8")) % (STAT_VOCAB - 1),
+            1 + zlib.crc32(("t|" + name).encode("utf-8")) % (STAT_VOCAB - 1))
+
+
+def _symlog(v) -> float:
+    return float(np.sign(v) * np.log1p(abs(v)) / 3.0)
+
+
+def _numbers(d: dict | None, prefix: str) -> list[tuple[str, float]]:
+    return [(prefix + str(k).lower(), _symlog(v)) for k, v in (d or {}).items()
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and v]
+
+
+def _card_stats(c: dict) -> list[tuple[str, float]]:
+    """What the engine says about a card beyond _card_feats: keywords, rarity, enchantment and
+    affliction (these first: they are few), then every numeric variable (damage, cards, vulnerablepower ...)."""
+    out = [("kw:" + str(k), 1.0) for k in c.get("keywords") or []]
+    if c.get("rarity"):
+        out.append(("rarity:" + str(c["rarity"]), 1.0))
+    for field in ("enchantment", "affliction"):
+        if c.get(field):
+            out.append((f"{field}:{c[field]}", _symlog(c.get(field + "_amount") or 1)))
+    if c.get("star_cost"):
+        out.append(("star_cost", _symlog(c["star_cost"])))
+    return out + _numbers(c.get("stats"), "stat:")
+
+
 class _Tokens:
     def __init__(self):
         self.type, self.id, self.slot, self.num, self.num3 = [], [], [], [], []
+        self.id2, self.stat, self.stat_val, self.cut = [], [], [], 0
 
-    def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0, v3: list[float] = ()) -> int:
+    def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0, v3: list[float] = (),
+            stats: list[tuple[str, float]] = ()) -> int:
         row = np.zeros(NUM_DIM, np.float32)
         o, w = _OFF[kind], WIDTH[kind]
         assert len(feats) <= w, (kind, len(feats))
@@ -97,11 +148,18 @@ class _Tokens:
         assert len(v3) <= NUM3, (kind, len(v3))
         row3 = np.zeros(NUM3, np.float32)
         row3[:len(v3)] = v3
+        rows, vals = np.zeros(2 * STAT_SLOTS, np.int16), np.zeros(2 * STAT_SLOTS, np.float32)
+        for j, (name, value) in enumerate(stats[:STAT_SLOTS]):
+            rows[2 * j:2 * j + 2], vals[2 * j:2 * j + 2] = stat_rows(name), value
+        self.cut += max(0, len(stats) - STAT_SLOTS)  # pairs that did not fit (audit_actions.py counts them)
         self.type.append(T[kind])
         self.id.append(hid(key) if key else 0)
+        self.id2.append(hid2(key) if key else 0)
         self.slot.append(slot)
         self.num.append(row)
         self.num3.append(row3)
+        self.stat.append(rows)
+        self.stat_val.append(vals)
         return len(self.type) - 1
 
 
@@ -269,13 +327,23 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
 
     hand = {}
     for i, c in enumerate(state.get("hand") or []):
-        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c))
+        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c), stats=_card_stats(c))
+    same = lambda c: (c.get("id"), bool(c.get("upgraded")), c.get("enchantment"))  # copies of one card
     merged: dict[tuple, list] = {}
     for c in p.get("deck") or []:
-        key = (c.get("id"), bool(c.get("upgraded")), c.get("enchantment"))
-        merged.setdefault(key, [c, 0])[1] += 1
-    for (cid, _, ench), (c, n) in merged.items():
-        tk.add("deck", cid + (f"|{ench}" if ench else ""), _card_feats(c, count=n), v3=_upgrade_feats(c))
+        merged.setdefault(same(c), [c, 0])[1] += 1
+    # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
+    piles = [Counter(same(c) for c in state.get(k) or []) for k in PILES] if d == "combat_play" and PILES[0] in state else None
+    if piles is not None:
+        in_hand = Counter(same(c) for c in state.get("hand") or [])
+        for k in PILES:
+            for c in state.get(k) or []:
+                merged.setdefault(same(c), [c, 0])
+    for key, (c, n) in merged.items():
+        v3 = _upgrade_feats(c)
+        if piles is not None:
+            v3 = (v3 + [0.0] * PILE0)[:PILE0] + [_n(pile[key], 5) for pile in piles] + [_n(in_hand[key], 5), 1.0]
+        tk.add("deck", key[0] + (f"|{key[2]}" if key[2] else ""), _card_feats(c, count=n), v3=v3, stats=_card_stats(c))
 
     enemy = {}
     for j, e in enumerate(state.get("enemies") or []):
@@ -317,11 +385,13 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     for pw in state.get("player_powers") or []:
         tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)])
     for r in p.get("relics") or []:
-        tk.add("relic", r.get("id") or f"relic:{r.get('name')}", [_vars0(r), float(bool(r.get("vars")))])
+        tk.add("relic", r.get("id") or f"relic:{r.get('name')}", [_vars0(r), float(bool(r.get("vars")))],
+               stats=_numbers(r.get("vars"), "var:"))
     potion = {}
     for k, pot in enumerate(potions):
         potion[pot.get("index", k)] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}",
-                                             _onehot(pot.get("target_type"), ["AnyEnemy", "AllEnemies", "AnyPlayer", "None"]))
+                                             _onehot(pot.get("target_type"), ["AnyEnemy", "AllEnemies", "AnyPlayer", "None"]),
+                                             stats=_numbers(pot.get("vars"), "var:"))
 
     offer: dict[tuple, int] = {}
     if d == "map_select":
@@ -332,7 +402,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
             offer[("card", c.get("index", k))] = tk.add("offer", c.get("id"), _card_feats(c, selected=c.get("index", k) in selected),
-                                                        v3=_upgrade_feats(c))
+                                                        v3=_upgrade_feats(c), stats=_card_stats(c))
     elif d == "bundle_select":
         for k, b in enumerate(state.get("bundles") or []):
             ids = "+".join(sorted(str(c.get("id")) for c in b.get("cards") or []))
@@ -340,13 +410,13 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     elif d == "shop":
         for c in state.get("cards") or []:
             offer[("buy_card", c.get("index"))] = tk.add("offer", c.get("id"), _card_feats(
-                c, price=c.get("cost") or 0), v3=_upgrade_feats(c))
+                c, price=c.get("cost") or 0), v3=_upgrade_feats(c), stats=_card_stats(c))
         for r in state.get("relics") or []:
             offer[("buy_relic", r.get("index"))] = tk.add("relic", r.get("id") or f"relic:{r.get('name')}",
-                                                          [_n(r.get("cost"), 300), 1.0])
+                                                          [_n(r.get("cost"), 300), 1.0], stats=_numbers(r.get("vars"), "var:"))
         for pot in state.get("potions") or []:
             offer[("buy_potion", pot.get("index"))] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}",
-                                                             [0, 0, 0, _n(pot.get("cost"), 300)])
+                                                             [0, 0, 0, _n(pot.get("cost"), 300)], stats=_numbers(pot.get("vars"), "var:"))
     elif d in ("event_choice", "rest_site"):
         for o in state.get("options") or []:
             key = o.get("text_key") or o.get("option_id") or o.get("title")
@@ -426,6 +496,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     return {
         "tok_type": np.asarray(tk.type, np.int64), "tok_id": np.asarray(tk.id, np.int64),
         "tok_slot": np.asarray(tk.slot, np.int64), "tok_num": np.stack(tk.num), "tok_num3": np.stack(tk.num3),
+        "tok_id2": np.asarray(tk.id2, np.int32), "tok_stat": np.stack(tk.stat), "tok_stat_val": np.stack(tk.stat_val),
+        "stat_cut": tk.cut,
         "explore": float(d in EXPLORE_DECISIONS),
         "cand_kind": np.asarray(kind, np.int64), "cand_src": np.asarray(src, np.int64),
         "cand_tgt": np.asarray(tgt, np.int64), "cand_action": np.asarray(action, np.int64),

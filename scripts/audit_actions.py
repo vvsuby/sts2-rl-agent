@@ -11,7 +11,8 @@ Anything else in "cut", any engine_error / truncated / fallback_reasons, is wort
 
 misc "forecast:*" (12-18) checks the enemies' move forecast against the moves that came: fixed_miss
 should be rare (stuns, forced moves), roll_miss and bad_shape zero; roll_chance_of_seen_x1000 /
-(1000 * roll_hit) is the mean chance the forecast gave to the move that came."""
+(1000 * roll_hit) is the mean chance the forecast gave to the move that came.
+misc "piles:*" and "stat_pairs_cut" (observation v4): count_mismatch and stat_pairs_cut should be 0."""
 import json, sys, logging
 from collections import Counter, defaultdict
 sys.path.insert(0, "scripts")
@@ -125,8 +126,20 @@ def worker(job):
             s, legal = env._state or {}, env._legal()
             e = env.entities()
             misc["decisions"] += 1
+            misc["stat_pairs_cut"] += e.get("stat_cut", 0)  # observation v4: (name, value) pairs past a token's slots
             if s.get("decision") == "combat_play":
                 seen = forecast_check(seen, s, env.total_floor, misc, examples, seed)
+                if "draw_pile" in s:  # the piles' cards against the engine's own counts and the deck
+                    misc["piles:states"] += 1
+                    bad = (len(s["draw_pile"]) != s.get("draw_pile_count") or len(s.get("discard_pile") or []) != s.get("discard_pile_count"))
+                    misc["piles:count_mismatch"] += bad
+                    deck = {(c.get("id"), bool(c.get("upgraded"))) for c in (s.get("player") or {}).get("deck") or []}
+                    misc["piles:cards_not_in_deck"] += sum((c.get("id"), bool(c.get("upgraded"))) not in deck
+                                                           for k in ("draw_pile", "discard_pile", "exhaust_pile") for c in s.get(k) or [])
+                    misc["piles:cards"] += sum(len(s.get(k) or []) for k in ("draw_pile", "discard_pile", "exhaust_pile"))
+                    if bad and len(examples["piles_mismatch"]) < 3:
+                        examples["piles_mismatch"].append({"seed": seed, "floor": env.total_floor, "draw": [len(s["draw_pile"]), s.get("draw_pile_count")],
+                                                           "discard": [len(s.get("discard_pile") or []), s.get("discard_pile_count")]})
             if len(e["cand_action"]) != len(legal):
                 misc["cand_vs_legal_mismatch"] += 1
                 if len(examples["cand_mismatch"]) < 3:

@@ -12,7 +12,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from sts2_env.game.entities import CAND_DIM, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, TYPES, VOCAB
+from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, STAT_SLOTS, STAT_VOCAB, TYPES,
+                                    VOCAB)
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -42,6 +43,13 @@ class EntityPolicy(nn.Module):
         self.num3 = nn.Linear(NUM3, d)
         nn.init.zeros_(self.num3.weight)
         nn.init.zeros_(self.num3.bias)
+        # Observation v4 (entities.py), zero at the start like the layers above: a second id row per token,
+        # so two ids that share a row of id_emb still differ, and a table of named numbers (card variables,
+        # keywords, rarity, relic and potion variables), each read from two rows and scaled by its value.
+        self.id_emb2 = nn.Embedding(ID2_VOCAB, d, padding_idx=0)
+        self.stat_emb = nn.EmbeddingBag(STAT_VOCAB, d, mode="sum", padding_idx=0)
+        nn.init.zeros_(self.id_emb2.weight)
+        nn.init.zeros_(self.stat_emb.weight)
         self.score = nn.Sequential(nn.Linear(4 * d, d), nn.GELU(), nn.Linear(d, 1))
         self.value = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
         # Out-of-combat decisions (map, rest, card pick, shop) get their own critic: their returns
@@ -58,16 +66,20 @@ class EntityPolicy(nn.Module):
         state = dict(state)
         for k in [k for k in state if k.startswith("value.")]:
             state.setdefault("value_ooc." + k[len("value."):], state[k])
-        w = state.get("cand_num.weight")
-        if w is not None and w.shape[1] < CAND_DIM:  # candidate columns added later: zero weights, same outputs
-            state["cand_num.weight"] = torch.cat([w, w.new_zeros(w.shape[0], CAND_DIM - w.shape[1])], 1)
+        for key, width in (("cand_num.weight", CAND_DIM), ("num3.weight", NUM3)):
+            w = state.get(key)
+            if w is not None and w.shape[1] < width:  # columns added later: zero weights, same outputs
+                state[key] = torch.cat([w, w.new_zeros(w.shape[0], width - w.shape[1])], 1)
         return super().load_state_dict(state, strict, **kw)
 
     def forward(self, b: dict[str, torch.Tensor], aux: bool = False):
         """(logits [B, C], -1e9 on padding so masked terms stay finite in gradients, value [B]);
         with aux, also the boss logit [B]."""
-        x = (self.id_emb(b["tok_id"]) + self.type_emb(b["tok_type"])
-             + self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1)) + self.num(b["tok_num"]) + self.num3(b["tok_num3"]))
+        B, T = b["tok_id"].shape
+        stats = self.stat_emb(b["tok_stat"].reshape(B * T, -1), per_sample_weights=b["tok_stat_val"].reshape(B * T, -1))
+        x = (self.id_emb(b["tok_id"]) + self.id_emb2(b["tok_id2"]) + self.type_emb(b["tok_type"])
+             + self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1)) + self.num(b["tok_num"]) + self.num3(b["tok_num3"])
+             + stats.reshape(B, T, -1))
         h = self.norm(self.enc(x, src_key_padding_mask=~b["tok_mask"]))
         g = h[:, 0]
         hz = torch.cat([h, torch.zeros_like(h[:, :1])], 1)  # index T = "no token"
@@ -108,6 +120,8 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
         "tok_type": np.zeros((B, T), np.int64), "tok_id": np.zeros((B, T), np.int64),
         "tok_slot": np.zeros((B, T), np.int64), "tok_num": np.zeros((B, T, NUM_DIM), np.float32),
         "tok_num3": np.zeros((B, T, NUM3), np.float32), "explore": np.zeros(B, np.float32),
+        "tok_id2": np.zeros((B, T), np.int64), "tok_stat": np.zeros((B, T, 2 * STAT_SLOTS), np.int64),
+        "tok_stat_val": np.zeros((B, T, 2 * STAT_SLOTS), np.float32),
         "tok_mask": np.zeros((B, T), bool),
         "cand_kind": np.zeros((B, C), np.int64), "cand_src": np.full((B, C), -1, np.int64),
         "cand_tgt": np.full((B, C), -1, np.int64), "cand_mask": np.zeros((B, C), bool),
@@ -125,7 +139,9 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
         if "cand_num" in s:  # samples saved before the field existed stay zero
             out["cand_num"][i, :c, :s["cand_num"].shape[1]] = s["cand_num"]  # older samples: fewer columns
         if "tok_num3" in s:
-            out["tok_num3"][i, :n] = s["tok_num3"]
+            out["tok_num3"][i, :n, :s["tok_num3"].shape[1]] = s["tok_num3"]  # older samples: fewer columns
+        if "tok_stat" in s:  # samples from before observation v4 keep zeros: the same as no stats, no second id
+            out["tok_id2"][i, :n], out["tok_stat"][i, :n], out["tok_stat_val"][i, :n] = s["tok_id2"], s["tok_stat"], s["tok_stat_val"]
         if "cand_flag" in s:
             out["cand_flag"][i, :c] = s["cand_flag"]
         out["explore"][i] = s.get("explore", 0.0)

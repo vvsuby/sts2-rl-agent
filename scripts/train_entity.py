@@ -55,7 +55,8 @@ def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
     os.replace(path + ".tmp", path)
 
 
-ZERO_INIT = ("cand_num.", "num3.", "boss_head.", "alive_bias")  # added later, zero at the start: older checkpoints act unchanged
+# added later, zero at the start: older checkpoints act unchanged
+ZERO_INIT = ("cand_num.", "num3.", "boss_head.", "alive_bias", "id_emb2.", "stat_emb.")
 
 
 def load(path: str, device="cpu") -> EntityPolicy:
