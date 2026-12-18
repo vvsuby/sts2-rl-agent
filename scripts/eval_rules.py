@@ -8,6 +8,8 @@ RULES, comma separated (or "none"):
     elite12  acts 1-2: the same with HP >= 70%
     smith    rest site: Smith instead of Rest when both are offered and HP >= 70%
     remove   shop: remove a card whenever it is affordable (curse, then Strike, then Defend)
+    noelite1 act 1: never an Elite node when another node is offered (the policy's next choice instead)
+    rest1    act 1 rest site: Rest instead of anything else when HP < 70%
 Same seeds and greedy play as train_entity.py eval, so results pair seed by seed.
 """
 import json
@@ -21,7 +23,8 @@ import numpy as np
 REMOVE_FIRST = ("Curse", "CARD.STRIKE_IRONCLAD", "CARD.DEFEND_IRONCLAD")
 
 
-def override(s, cmds, k, act, rules, used):
+def override(s, cmds, k, act, rules, used, order=()):
+    """The candidate to play instead of the policy's choice *k*; *order* = the candidates, best first."""
     d = s.get("decision")
     pl = s.get("player") or {}
     hp = (pl.get("hp") or 0) / max(pl.get("max_hp") or 1, 1)
@@ -32,12 +35,18 @@ def override(s, cmds, k, act, rules, used):
         if ok and el and len(el) < len(cmds):
             used["elite"] += k not in el
             return el[0] if k not in el else k
-    if d == "rest_site" and "smith" in rules and hp >= 0.7:
+        if "noelite1" in rules and act == 1 and k in el and len(el) < len(cmds):
+            used["noelite"] += 1
+            return next(i for i in order if i not in el)
+    if d == "rest_site":
         ids = {o.get("index"): o.get("option_id") for o in s.get("options") or []}
         opt = [ids.get((c.get("args") or {}).get("option_index")) for c in cmds]
-        if "SMITH" in opt and "HEAL" in opt:
+        if "smith" in rules and hp >= 0.7 and "SMITH" in opt and "HEAL" in opt:
             used["smith"] += opt[k] != "SMITH"
             return opt.index("SMITH")
+        if "rest1" in rules and act == 1 and hp < 0.7 and "HEAL" in opt:
+            used["rest"] += opt[k] != "HEAL"
+            return opt.index("HEAL")
     if "remove" in rules:
         if d == "shop":
             rm = [i for i, c in enumerate(cmds) if c.get("action") == "remove_card"]
@@ -85,7 +94,7 @@ def worker(job):
                 with torch.no_grad():
                     logits, _ = model(collate([e], "cpu"))
                 k = int(logits[0].argmax())
-                k = override(s, [legal[int(a)] for a in e["cand_action"]], k, env._act, rules, used)
+                k = override(s, [legal[int(a)] for a in e["cand_action"]], k, env._act, rules, used, logits[0].argsort(descending=True).tolist())
                 action = int(e["cand_action"][k])
             _, _, term, trunc, info = env.step(action)
             if term or trunc:
