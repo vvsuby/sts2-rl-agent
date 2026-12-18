@@ -142,10 +142,32 @@ them are in `results/diag/20261218/README.md`:
 - `--floor 0.05`: an Elite node, Smith and card removal had sunk to a probability near
   zero (0.01%, 0 of 582, 0.07%) and could never be tried again. A logit offset per
   option is steered after each update so its mean probability stays near the floor
-  and returns to 0 as the policy's own logits rise (`hold_open`). No reward is attached:
-  forcing these choices lowers the return at Ascension 10 and raises the win rate at
-  Ascension 0, so what they earn in the runs they are tried in decides.
+  and returns to 0 as the policy's own logits rise (`hold_open`).
+- `--rewards configs/rewards_invest.json` (from long14): the floor alone did not hold.
+  In long13 the learner kept pushing Smith and elites down until their offsets reached
+  the cap, and Ascension 10 lost 1.7 floors in 5M steps. The advantage looks about six
+  floors ahead and the critic had never seen what an upgraded deck is worth, so a rest
+  (HP now) beat a Smith every time. The file adds 0.06 per upgraded card and 0.05 per
+  relic next to 0.02 per floor; a step is paid the change, what a run starts with earns
+  nothing (`STS2GameEnv._build_worth`). 35 updates later the policy chose Smith at 71%
+  of the rest sites where it had the HP and elites at 22%, and both offsets were back
+  at 0. AlphaDefect's logs describe the same wall and the same kind of bonus, set to 0
+  again later; the plan here is the same.
 - `--kl-target 0.006`: the learning rate follows the policy change per update.
+
+Collection (`--overlap`, `train_entity.SharedCollector`, from 2026-12-18): each engine
+worker writes its observation into its row of a shared memory block, samples from the
+logits the acting model writes back and keeps its own trajectory; the main process only
+copies the waiting rows to the GPU, in the smallest CUDA graph that holds them, and
+long observations (a map, a shop) go in a forward of their own. `cut()` hands the
+trajectories to the learner; it raises with a state dump when no worker has sent
+anything for 180 s. `--alternate` makes the engines wait during the update instead.
+With 40 engines on this PC (same start, cycles from the third update on): overlap
+2,120 steps/s (`--infer-wait-ms 1 --infer-frac 0.5`) to 1,900 (6 ms / 0.9), alternate
+1,700 to 1,830; 48 engines give no more than 40. Before the change, and before the
+engine waits were fixed (docs/GAME_BACKEND.md), the same run made 1,100. The log has
+`ms_fwd`, `rows_per_fwd`, `w_model` / `w_step` / `w_end` (where the workers' time went),
+`step_max_s`, `cut_s` and `engine_errors`.
 
 `scripts/train_segments.sh` trains a run in segments and evaluates between them
 (dev 300 at Ascension 10, dev 100 at Ascension 0, compared run by run with a baseline).

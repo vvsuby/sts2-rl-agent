@@ -113,6 +113,23 @@ always starts with Neow and cannot spawn a boss directly.
   `load_save` keep and restore the game's own save (boss restarts).
 - `enter_room`, `set_player`, the `fallen` list of dead enemies that come back, stack traces
   in error replies.
+- **Waiting** (2026-12-18). The simulator waits for the game's background work in loops of
+  `Thread.Sleep`, and on Windows a `Sleep(1)` lasts a 15.6 ms timer tick. Over five whole runs
+  played by the policy the engine answered 2,199 requests in 51.5 s; after the changes below the
+  same 2,199 requests take 8.5 s, and the 60-run audit (`scripts/audit_actions.py`) gives the same
+  numbers as before, decision for decision.
+  - The wait added on 12-16 for a kill that is still resolving (Feed) looked at "no enemy alive"
+    and ran all 200 rounds, 3.1 s, after every card played while fallen enemies waited to
+    revive: 74% of that time. It asks `CombatManager.IsEnding` now, the game's own test.
+  - `timeBeginPeriod(1)` at start: sleeps last what they say.
+  - A rest-site option or a shop purchase that a card selection pauses is tracked
+    (`_pendingOptionTask`) and waited for when the selection is answered, instead of 200 ms;
+    the polls of 10 ms while such a task runs are 1 ms.
+  - What a card becomes after an upgrade is computed once per card id, level and keywords,
+    not by cloning every card of deck and hand at every export.
+- The engine process still grows with play, about 10 MB per run (12-18; not the upgrade
+  preview: the cache left it unchanged), so `STS2GameEnv.REUSE_MAX_RUNS` starts a fresh process
+  every 12 runs (1.2 s; a reused process starts a run in 0.04 s).
 
 `scripts/audit_events.py` presses every unlocked option of every event, and
 `scripts/audit_encounters.py` fights every encounter at 999 HP; both report errors with the

@@ -26,7 +26,8 @@ The agent plays complete Ironclad runs at Ascension 10 (combat, map, card reward
 |---|---|---|
 | Behaviour cloning, teacher (6.2M params) | validation accuracy 0.582; A10 Ironclad, 20 runs: **0 wins, mean floor 7.85** | 2026-12-08 |
 | PPO teacher at Ascension 10 only (long1 to long12, ~0.58B decisions) | A10 Ironclad, dev 300: **36.5 of 49 floors, 1 win**; the same network wins 35% at Ascension 0 | 2026-12-18 |
-| PPO teacher across ascensions (long13) | training (32 engines, ~1,250 decisions/s on a Ryzen 9 7950X + RTX 4080 SUPER) | in progress |
+| PPO teacher across ascensions with a 5% floor on Smith / elites / removal (long13, 5M decisions) | A10 Ironclad, dev 300: 34.8 floors, 1 win (-1.7 floors against long12: the learner pushed the floored options back down) | 2026-12-18 |
+| The same with observation v4 and a small reward per upgraded card and relic (long14) | training (40 engines, ~2,000 decisions/s on a Ryzen 9 7950X + RTX 4080 SUPER) | in progress |
 | Distilled student (1.4M params) | not started | — |
 
 These are early numbers. Published agents reach 62–92% at Ascension 10 (AlphaDefect, [arXiv:2611.31076](https://arxiv.org/abs/2611.31076); SpireNet, [arXiv:2612.14299](https://arxiv.org/abs/2612.14299)); this project is far below them (no wins in 300 runs as of 2026-12-18). Checkpoints trained before 2026-12-18 also saw the enemies' true future rolls: see *Enemy moves* below.
