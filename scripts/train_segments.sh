@@ -82,7 +82,7 @@ for T in $targets; do
   sleep 45                                      # the trainer and keep_running.ps1 leave
   ck=$(ls -t $out/ppo_*.pt | head -1); name=${tag}_$(basename $ck .pt)
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k trained; evaluating $ck"
-  grep "^update=" $out/stdout.log | tail -1 | grep -o "update=[0-9]*\|steps=[0-9]*\|sps=[0-9.]*\|asc_[a-z_]*=[0-9.A-Za-z]*\|p_[a-z]*=[0-9.e-]*\|bias_[a-z]*=[0-9.e-]*\|approx_kl=[0-9.e-]*\| lr=[0-9.e-]*\| win=[0-9.]*\| floor=[0-9.]*" | tr '\n' ' '; echo
+  grep "^update=" $out/stdout.log | tail -1 | grep -o "update=[0-9]*\|steps=[0-9]*\|sps=[0-9.]*\|asc_[a-z_]*=[0-9.A-Za-z]*\|\bp_[a-z]*=[0-9.e-]*\|bias_[a-z]*=[0-9.e-]*\|boss2_win=[0-9.e-]*\|approx_kl=[0-9.e-]*\| lr=[0-9.e-]*\| win=[0-9.]*\| floor=[0-9.]*" | tr '\n' ' '; echo
   ev $ck results/eval/${name}_dev$EVAL_RUNS.json 10 $BASELINE
   ev $ck results/eval/${name}_a0_dev$EVAL_RUNS.json 0 $BASELINE_A0
   [ -f "$FIGHT_BASE" ] && ev $FIGHT_BASE results/eval/${name}_fights_dev$EVAL_RUNS.json 10 $BASELINE $ck

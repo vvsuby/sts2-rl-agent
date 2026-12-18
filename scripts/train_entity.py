@@ -455,7 +455,9 @@ class SharedCollector:
                         self.ask.acquire(timeout=left)
                     with self.claim:
                         ready = waiting = np.flatnonzero(S["state"] == 1)  # under the lock: what no other thread has taken
-                        if self.cutting and (self.strict or self.served - self.cut_at >= 1.5 * self.n_steps):
+                        if self.hold:  # set while this thread waited for rows
+                            ready = ready[:0]
+                        elif self.cutting and (self.strict or self.served - self.cut_at >= 1.5 * self.n_steps):
                             # A worker that was in a long step when the cut was called still needs an answer to
                             # learn of it (without one: a deadlock, 12-18). The others wait: while one worker
                             # sat in a 30 s step the rest played 73,000 steps into the next rollout. With
@@ -557,6 +559,11 @@ class SharedCollector:
         self.owed = [need[i] - got[i] for i in range(n)]
         if max(self.owed) >= 10:  # not slow: gone (its engine or its process); the run starts over with all of them
             raise RuntimeError(f"workers {[i for i in range(n) if self.owed[i] >= 10]} have not handed over for 10 cuts")
+        # --alternate: the engines wait from here on (the learner lets them go with the new weights). Until
+        # 12-19 they waited from the update's start only: what they played while the labels and advantages
+        # were made came with the next rollout, one update behind the weights that learned from it (a played
+        # Elite started more than 0.1 off in log-probability in 7% of updates: gap_elite).
+        self.hold = self.strict
         self.cutting = False
         self.episodes += [t["ep"] for tr in trajs.values() for t in tr if "ep" in t]
         with self.claim:
@@ -787,6 +794,8 @@ class Run:
         self.upd += 1
         eps = [e for e in col.episodes if not e.get("start_floor")][-200:]  # whole runs only
         rs = [e for e in col.episodes if e.get("start_floor")][-200:]  # boss restarts
+        b2 = [e["player_won"] for e in rs if e.get("start_group", 0) > self.a.acts]  # ... at Ascension 10's second final boss
+        rs = [e for e in rs if e.get("start_group", 0) <= self.a.acts]  # restart_pass: at an act's (first) boss, as before
         row = {"update": self.upd, "steps": self.steps,
                "sps": (self.steps - self.steps0) / (time.time() - self.t0),
                "episodes": self.episodes + len(col.episodes),
@@ -794,6 +803,7 @@ class Run:
                "floor": float(np.mean([e["floor"] for e in eps])) if eps else None,
                **({"restart_pass": float(np.mean([e["floor"] > e["start_floor"] + 1 for e in rs])),
                    "restarts": len(rs)} if rs else {}),
+               **({"boss2_win": float(np.mean(b2)), "boss2_n": len(b2)} if b2 else {}),
                **stats, **resources()}
         self.log.write(json.dumps(row) + "\n")
         self.log.flush()
@@ -904,8 +914,6 @@ def ppo(a) -> None:
                 _boss_labels(trajs)
             data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
-            if a.overlap and a.alternate:
-                col.hold = True
             stats = update(data)
             update_s = time.time() - t
             warm = run.upd < a.value_warmup

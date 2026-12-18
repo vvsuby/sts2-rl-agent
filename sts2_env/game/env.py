@@ -441,12 +441,13 @@ class STS2GameEnv(gymnasium.Env):
         self._engine_error: str | None = None
         self._fallback: str | None = None
         self._act, self._act_floor, self._floor_offset = 1, 0, 0
-        self._saved_acts: set[int] = set()
-        self.start_floor = 0
+        self._saved_acts: set[int] = set()  # groups of boss saves (see _save_at_boss) taken or loaded in this run
+        self._boss_floor: dict[int, int] = {}  # act -> floor of its first boss fight
+        self.start_floor = self.start_group = 0
         if loaded:  # a boss restart: the floors of the acts before this one count too
             ctx = state.get("context") or {}
             self._act = ctx.get("act") or 1
-            self.start_floor = int(re.search(r"_f(\d+)\.save$", load).group(1))
+            self.start_group, self.start_floor = map(int, re.search(r"_a(\d+)_f(\d+)\.save$", load).groups())
             self._floor_offset = self.start_floor - (ctx.get("floor") or 0)
             self._saved_acts.add(self._act)
         self._phase = RunManager.PHASE_MAP_CHOICE
@@ -516,13 +517,25 @@ class STS2GameEnv(gymnasium.Env):
             return None
 
     def _save_at_boss(self, s: dict) -> None:
-        """At an act boss's map choice, keep the game's own save: <dir>/<seed>_a<act>_f<total floor>.save."""
-        if (not self.boss_save_dir or s.get("decision") != "map_select" or self._act in self._saved_acts
-                or not any(c.get("type") == "Boss" for c in s.get("choices") or [])):
+        """At an act boss's map choice, keep the game's own save: <dir>/<seed>_A<ascension>_a<act>_f<total floor>.save.
+        Ascension 10's second final boss has no map choice (the engine walks on from the first boss), and
+        runs that reach it lose 19 times in 20 (long14, 12-19): its save is taken at the fight's first
+        decision. The engine writes the state in front of the room, which loads as a map choice with that
+        boss alone. Named a<act + 1>: a group of its own for the workers' --restart-by-act."""
+        if not self.boss_save_dir:
             return
-        self._saved_acts.add(self._act)
+        if s.get("decision") == "map_select" and any(c.get("type") == "Boss" for c in s.get("choices") or []):
+            group, floor = self._act, self.total_floor
+        elif (s.get("decision") == "combat_play" and (s.get("context") or {}).get("room_type") == "Boss"
+              and self.total_floor > self._boss_floor.setdefault(self._act, self.total_floor)):
+            group, floor = self._act + 1, self.total_floor - 1
+        else:
+            return
+        if group in self._saved_acts:
+            return
+        self._saved_acts.add(group)
         os.makedirs(self.boss_save_dir, exist_ok=True)
-        path = os.path.join(self.boss_save_dir, f"{self._run_seed}_A{self.ascension_level}_a{self._act}_f{self.total_floor}.save")
+        path = os.path.join(self.boss_save_dir, f"{self._run_seed}_A{self.ascension_level}_a{group}_f{floor}.save")
         tmp = f"{path}.{os.getpid()}.tmp"
         r = self._client.request({"cmd": "write_continue_save", "path": os.path.abspath(tmp)})
         if r.get("success"):

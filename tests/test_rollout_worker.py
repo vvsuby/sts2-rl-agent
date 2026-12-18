@@ -1,7 +1,11 @@
+import os
 import threading
+import time
 from multiprocessing import Pipe
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 import sts2_env.game.env as env_mod
 from sts2_env.game.rollout_worker import worker
@@ -12,7 +16,7 @@ class FakeEnv:
     (the Crystal Sphere case: every option a no-op, run ended as an engine error)."""
 
     boss_save_dir = None  # no boss restarts
-    start_floor = 0
+    start_floor = start_group = 0
     CANDS = ([5, 6], [])  # candidates at step 0, 1, ...
     resets: list = []
 
@@ -91,7 +95,8 @@ def test_fresh_runs_take_their_ascension_from_the_learners_file(monkeypatch, tmp
     th.join(5)
 
 
-def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(monkeypatch):
+@pytest.mark.parametrize("strict", [False, True])
+def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(monkeypatch, strict):
     """train_entity.SharedCollector: workers write observations of different sizes into shared rows, sample
     from what the acting model wrote back and hand over their own trajectories at each cut."""
     import json
@@ -131,8 +136,15 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
     model = EntityPolicy(**SIZES["student"]).eval()
     col = SharedCollector(3, {}, 0, 0.0, model, n_steps=40,
                           spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start(), threads=2)
+    col.strict = strict
     try:
         trajs, last, count = col.cut()
+        if strict:  # train_entity --alternate: after a cut the engines wait until the learner lets them go
+            time.sleep(0.05)
+            served = col.served
+            time.sleep(0.05)
+            assert col.hold and col.served == served
+            col.hold = False
         again, _, _ = col.cut()
     finally:
         col.close()
@@ -207,3 +219,24 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
     for i, rewards in seen.items():  # each worker's steps arrive once, in the order it played them
         assert rewards == [float(k) for k in range(1, len(rewards) + 1)], (i, rewards[:20])
     assert len(seen[0]) > 0 and min(len(seen[1]), len(seen[2])) > 3 * len(seen[0])
+
+
+def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):
+    """env._save_at_boss: an act boss's map choice is saved as a<act>; Ascension 10's second final boss has
+    no map choice and is saved at its fight's first decision as a<act + 1>, named for the floor in front of it."""
+    env = object.__new__(env_mod.STS2GameEnv)
+    env.boss_save_dir, env._run_seed, env.ascension_level, env._stats = str(tmp_path), "7", 10, {}
+    env._act, env._floor_offset, env._saved_acts, env._boss_floor = 3, 33, set(), {}
+    env._client = SimpleNamespace(request=lambda cmd: open(cmd["path"], "w").close() or {"success": True})
+    env.entities = dict
+    boss_map = {"decision": "map_select", "choices": [{"type": "Boss"}]}
+    fight = {"decision": "combat_play", "context": {"room_type": "Boss"}}
+    for floor, s in [(14, boss_map), (15, fight), (15, fight), (16, fight), (16, fight)]:
+        env._act_floor = floor
+        env._save_at_boss(s)
+    assert sorted(f for f in os.listdir(tmp_path) if f.endswith(".save")) == ["7_A10_a3_f47.save", "7_A10_a4_f48.save"]
+    env._saved_acts, env._boss_floor = {3}, {}  # a run loaded from the second boss's save takes none of its own
+    for floor, s in [(15, boss_map), (16, fight)]:
+        env._act_floor = floor
+        env._save_at_boss(s)
+    assert len(os.listdir(tmp_path)) == 4  # the two saves, each with its .obs

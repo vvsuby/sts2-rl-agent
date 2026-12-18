@@ -232,20 +232,20 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     start_floor = [0]
 
     def end(reward, info):
-        start_floor[0] = env.start_floor  # of the run that just ended
+        start_floor[0], group = env.start_floor, env.start_group  # of the run that just ended
         played_at = getattr(env, "ascension_level", None)
         if deck_log:
             p = (env._state or {}).get("player") or {}
             deck_file.write(json.dumps({
                 "floor": info.get("floor"), "won": bool(info.get("player_won")), "start_floor": env.start_floor,
-                "ascension": played_at,
+                "start_group": group, "ascension": played_at,
                 "deck": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
                 "relics": [r.get("id") for r in p.get("relics") or []]}) + chr(10))
             deck_file.flush()
         fresh()
         e, _, _, _ = observe(0.0)
         return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")},
-                                 "start_floor": start_floor[0], "ascension": played_at}
+                                 "start_floor": start_floor[0], "start_group": group, "ascension": played_at}
 
     def step(action):
         _, r, term, trunc, info = env.step(action)
