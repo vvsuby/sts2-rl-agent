@@ -48,12 +48,15 @@ for T in $targets; do
   ck=$(ls -t $out/ppo_*.pt | head -1); name=${tag}_$(basename $ck .pt)
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k trained; evaluating $ck"
   grep "^update=" $out/stdout.log | tail -1 | grep -o "update=[0-9]*\|steps=[0-9]*\|sps=[0-9.]*\|asc_[a-z_]*=[0-9.A-Za-z]*\|p_[a-z]*=[0-9.e-]*\|bias_[a-z]*=[0-9.e-]*\|approx_kl=[0-9.e-]*\| lr=[0-9.e-]*\| win=[0-9.]*\| floor=[0-9.]*" | tr '\n' ' '; echo
-  $PY scripts/eval_rules.py $ck 300 16 results/eval/${name}_dev300.json none 10 2>&1 | tail -1
+  # 10 workers: each imports torch, ~1.6 GB of commit on Windows, and 16 of them come close to the commit
+  # limit of this PC. timeout: an evaluation that hangs must not hold the next segment up.
+  timeout 2400 $PY scripts/eval_rules.py $ck 300 10 results/eval/${name}_dev300.json none 10 2>&1 | tail -1
   $PY scripts/paired.py $BASELINE results/eval/${name}_dev300.json
   build results/eval/${name}_dev300.json
-  $PY scripts/eval_rules.py $ck 300 16 results/eval/${name}_a0_dev300.json none 0 2>&1 | tail -1
+  timeout 2400 $PY scripts/eval_rules.py $ck 300 10 results/eval/${name}_a0_dev300.json none 0 2>&1 | tail -1
   $PY scripts/paired.py $BASELINE_A0 results/eval/${name}_a0_dev300.json
   build results/eval/${name}_a0_dev300.json
+  taskkill //F //IM dotnet.exe > /dev/null 2>&1   # engines of an evaluation that was cut short
   echo "$name" > $out/seg_$T.done
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k done"
 done
