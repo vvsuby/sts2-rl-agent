@@ -445,6 +445,35 @@ def test_hold_open_brings_a_dropped_option_back_to_the_floor_and_gives_way():
     assert hold_open(4.0, 0.5, floor=0.05) < 4.0 and hold_open(0.0, 0.5, floor=0.05) == 0.0  # gives way, never below 0
 
 
+def test_an_offset_moved_after_the_play_shows_as_the_played_choices_first_ratio():
+    """--floor: the learner must read the offset the actor played with (train_entity.ppo moves it before the
+    actor takes the weights). gap_<option> = the played option's log-ratio before the first step: 0 then,
+    the shift when the offset moved in between (12-19: above the clip only negative advantages have a
+    gradient, and the policy's own logit ran from the rising offset). The KL is also given per group."""
+    import math
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, "scripts")
+    from train_entity import _ppo_update
+    torch.manual_seed(0)
+    s = json.loads(json.dumps(STATES["shop"]))
+    s["player"] = {**(s.get("player") or {}), "gold": 999}
+    e = encode_entities(s, legal_actions(s))
+    k = e["cand_flag"].tolist().index(3)
+    model = EntityPolicy(**SIZES["student"])
+    with torch.no_grad():
+        lp = torch.log_softmax(model(collate([e]))[0][0], -1)[k]
+    data = [{"obs": e, "k": k, "logp": float(lp), "adv": adv, "ret": 0.0} for adv in (1.0, -1.0, 1.0, -1.0)]
+    a = SimpleNamespace(epochs=1, minibatch=4, clip=0.2, vf_coef=0.5, ent_coef=0.0)
+    opt = torch.optim.AdamW(model.parameters(), lr=0.0)  # no step moves the weights: only the offset differs
+    assert abs(_ppo_update(model, opt, data, a, "cpu", None)["gap_remove"]) < 1e-4
+    model.alive_bias[3] += 1.0
+    r = _ppo_update(model, opt, data, a, "cpu", None)
+    p = float(lp.exp())
+    assert abs(r["gap_remove"] - (1.0 - math.log(1 - p + p * math.e))) < 1e-3
+    assert r["kl_combat"] == 0 and abs(r["kl_ooc"] - r["approx_kl"]) < 1e-6 and r["kl_ooc"] > 0.05  # a shop: out of combat
+
+
 def test_curriculum_follows_the_win_rate(tmp_path):
     import sys
     sys.path.insert(0, "scripts")

@@ -908,6 +908,17 @@ def ppo(a) -> None:
                 col.hold = True
             stats = update(data)
             update_s = time.time() - t
+            warm = run.upd < a.value_warmup
+            # Before the actor takes the weights: it plays the next rollout with the offsets the next update reads.
+            # One step behind (until 12-19) a rising offset started each played flagged choice at a ratio above the
+            # clip, where only a negative advantage has a gradient: the policy's own logit fell as fast as the
+            # offset rose (Elite: offset 0 -> 20 in 30 updates at p = 0.02, then p = 0.7 while it fell back; card
+            # removal: to the cap within 120 updates, p = 0.0003 since). gap_<option> in the log is that start.
+            if getattr(a, "floor", 0) > 0 and not warm:
+                for i, name in enumerate(KEEP_ALIVE, start=1):
+                    if "p_" + name in stats:
+                        model.alive_bias[i] = hold_open(float(model.alive_bias[i]), stats["p_" + name], a.floor, a.floor_gain)
+                    stats["bias_" + name] = float(model.alive_bias[i])
             if a.overlap:
                 with col.lock:
                     actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
@@ -919,12 +930,6 @@ def ppo(a) -> None:
                 stats.update({k: v for k, v in count.items() if k.startswith("w_") or k in ("step_max_s", "cut_s", "engine_errors", "late")})
             stats["collect_s"], stats["update_s"] = collect_s, update_s
             stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
-            warm = run.upd < a.value_warmup
-            if getattr(a, "floor", 0) > 0 and not warm:
-                for i, name in enumerate(KEEP_ALIVE, start=1):
-                    if "p_" + name in stats:
-                        model.alive_bias[i] = hold_open(float(model.alive_bias[i]), stats["p_" + name], a.floor, a.floor_gain)
-                    stats["bias_" + name] = float(model.alive_bias[i])
             if a.kl_target > 0 and not warm:  # keep the per-update policy change near a target (idea from SpireZero, own code)
                 # one update counts for at most 3x the target: a single outlier (0.27 from data that came a
                 # cut late, 12-18) otherwise held the learning rate at its minimum for the next 30 updates
@@ -1005,6 +1010,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
     # waits for the GPU, and ten reads per piece kept the next piece's padding from overlapping with the
     # backward pass of this one (12-18: those waits were 47% of the learner's time, the padding 18%).
     alive = torch.zeros(2, 1 + len(KEEP_ALIVE), device=dev)  # per KEEP_ALIVE option: summed probability, candidates seen
+    gap = torch.zeros_like(alive)  # ... where it was played, before the first step: summed log-ratio, samples
+    kl2 = torch.zeros(2, 2, device=dev)  # in / out of combat: summed approx KL, samples
     out: dict = defaultdict(lambda: torch.zeros((), device=dev))
     n = 0
     stop = False
@@ -1072,7 +1079,13 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                     out["ent_combat"] += w * (ent_s * c).sum() / c.sum().clamp(min=1)
                     out["ent_ooc"] += w * (ent_s * (1 - c)).sum() / (1 - c).sum().clamp(min=1)
                     # how far this update moved the policy (k3 estimator) and how often clipping bit
-                    kl_piece = ((ratio - 1) - log_ratio).mean()
+                    kl_s = (ratio - 1) - log_ratio
+                    kl_piece = kl_s.mean()
+                    g = torch.stack([c, 1 - c])  # the anchor holds the fights: the mean over all hides the rest
+                    kl2 += torch.stack([(g * kl_s).sum(1), g.sum(1)])
+                    if n == 0:  # no step yet: a played choice starts at the probability the actor gave it
+                        played = F.one_hot(flag.gather(1, k_all[sel][:, None]).squeeze(1), alive.shape[1]).float()
+                        gap += torch.stack([(log_ratio[:, None] * played).sum(0), played.sum(0)])
                     mb_kl += w * kl_piece
                     out["approx_kl"] += w * kl_piece
                     out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean()
@@ -1089,10 +1102,13 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
             n += 1
     res = {k: float(v) / n for k, v in out.items()}
     res["steps_taken"] = n - int(stop)
-    alive = alive.tolist()
+    res["kl_combat"], res["kl_ooc"] = (kl2[0] / kl2[1].clamp(min=1)).tolist()
+    alive, gap = alive.tolist(), gap.tolist()
     for i, name in enumerate(KEEP_ALIVE, start=1):  # mean probability the policy gave each option where it was offered
         if alive[1][i]:
             res["p_" + name] = alive[0][i] / alive[1][i]
+        if gap[1][i]:  # 0 = the learner reads the offset the actor played with
+            res["gap_" + name] = gap[0][i] / gap[1][i]
     return res
 
 
