@@ -23,6 +23,12 @@ build() {  # mean deck size, upgraded cards and relics at the end of the runs of
 out=runs/$run
 mkdir -p $out
 exec >> $out/segments.log 2>&1
+# one chain per run: two of them evaluate and relaunch at the same time (scripts/stop_run.sh ends a chain)
+if [ -f $out/chain.pid ] && kill -0 "$(cat $out/chain.pid)" 2>/dev/null; then
+  echo "=== $(date '+%m-%d %H:%M:%S') chain $(cat $out/chain.pid) already runs $run: not starting another"; exit 1
+fi
+echo $$ > $out/chain.pid
+trap 'rm -f $out/chain.pid' EXIT
 echo "=== $(date '+%m-%d %H:%M:%S') chain start: targets $targets; args: $*"
 k=0
 for T in $targets; do

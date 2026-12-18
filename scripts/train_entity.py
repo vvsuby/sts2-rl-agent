@@ -26,6 +26,7 @@ import contextlib
 import copy
 import json
 import os
+import shutil
 import time
 import zlib
 from collections import Counter, defaultdict
@@ -808,6 +809,11 @@ class Run:
         stop = os.path.join(self.a.out, "STOP")
         if os.path.exists(stop):
             os.remove(stop)
+            # for keep_running.ps1: which launch was stopped (stdout.log may be replaced before it looks)
+            try:
+                shutil.copyfile(os.path.join(self.a.out, "pid.txt"), os.path.join(self.a.out, "STOPPED"))
+            except OSError:
+                pass
             print("STOP file found: checkpoint saved, continue with --resume", flush=True)
             return False
         if row["free_gb"] < self.a.min_free_gb:

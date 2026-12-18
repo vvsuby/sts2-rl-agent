@@ -21,6 +21,17 @@ while ($true) {
     $last = (Get-Content "$out/stdout.log" -Tail 2) -join " | "
     Add-Content "$out/keep.log" "$(Get-Date -Format s) pid $id ended: $last"
     if ($last -match "STOP file|DONE: --steps reached") { break }
+    # The same, when another launch has replaced stdout.log before this loop looked (12-18: a monitor that
+    # missed the STOP started the run again under a rebuild): the trainer leaves the stopped launch's pid
+    # in STOPPED, and a run that someone else has started meanwhile is theirs to watch.
+    if ((Test-Path "$out/STOPPED") -and ((Get-Content "$out/STOPPED" | Select-Object -First 1).Trim() -eq "$id")) { break }
+    if (Test-Path "$out/pid.txt") {
+        $now = [int](Get-Content "$out/pid.txt")
+        if ($now -ne $id -and (Get-Process -Id $now -ErrorAction SilentlyContinue)) {
+            Add-Content "$out/keep.log" "$(Get-Date -Format s) pid $now was started by another launch: leaving"
+            break
+        }
+    }
     if ((& $rows) -gt $before) { $idle = 0 } else { $idle++ }
     if ($idle -ge 3) { Add-Content "$out/keep.log" "3 relaunches without an update: giving up"; break }
     Start-Sleep 120  # let memory settle
