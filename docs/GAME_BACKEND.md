@@ -104,6 +104,13 @@ always starts with Neow and cannot spawn a boss directly.
   per-run state. `STS2GameEnv(reuse_engine=True)` (`train_entity.py --reuse-engine`) uses it and
   skips ~1 s of process start per run. 2026-12-10: dev 100 greedy gives the same floor on every
   seed as fresh processes; six whole runs step for step identical.
+- **Enemy move forecast**: each enemy carries `move_id` (the move it shows) and `next_moves`,
+  the monster's state machine walked without reading a random stream: fixed follow-ups with
+  `prob` 1 up to three turns ahead, and at a roll every move it can land on with its `prob`
+  (docs/ENTITY_PIPELINE.md). Until 2026-12-18 this was a roll-ahead on a copy of the game's RNG.
+- **Ascension 10's second final boss** is fought (2026-12-16; sts2-cli reported victory after the
+  first), and the act choice hashes the seed as the game does. `write_continue_save` /
+  `load_save` keep and restore the game's own save (boss restarts).
 - `enter_room`, `set_player`, the `fallen` list of dead enemies that come back, stack traces
   in error replies.
 

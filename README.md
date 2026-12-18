@@ -28,7 +28,7 @@ The agent plays complete Ironclad runs at Ascension 10 (combat, map, card reward
 | PPO teacher | training (6M decisions, 16 engines, ~380 decisions/s on a Ryzen 9 7950X + RTX 4080) | in progress |
 | Distilled student (1.4M params) | not started | — |
 
-These are early numbers. Published agents reach 62–80% at Ascension 10 (AlphaDefect, [arXiv:2611.31076](https://arxiv.org/abs/2611.31076)); this project has not been compared with them yet, and differs from them in one way that matters for any comparison: see *Enemy moves* below.
+These are early numbers. Published agents reach 62–92% at Ascension 10 (AlphaDefect, [arXiv:2611.31076](https://arxiv.org/abs/2611.31076); SpireNet, [arXiv:2612.14299](https://arxiv.org/abs/2612.14299)); this project is far below them (no wins in 300 runs as of 2026-12-18). Checkpoints trained before 2026-12-18 also saw the enemies' true future rolls: see *Enemy moves* below.
 
 ## Pipeline
 
@@ -39,7 +39,7 @@ These are early numbers. Published agents reach 62–80% at Ascension 10 (AlphaD
 ```
 
 - **Model** — every card, enemy, enemy move, relic, potion and map node is its own token; a pre-LN transformer reads them, and each legal action is scored from the tokens it points at. Details: [docs/ENTITY_PIPELINE.md](docs/ENTITY_PIPELINE.md).
-- **Enemy moves** — each enemy token is followed by its current move and the next three, rolled ahead on a copy of the game's monster RNG (98% correct for the next turn when the turn is about to end). This is information a human player does **not** see on screen.
+- **Enemy moves** — each enemy token is followed by its current move and a forecast from the monster's own pattern: fixed follow-ups up to three turns ahead, and where a roll decides, every move it can land on with its chance. The roll itself is never read, so the policy knows what a player who knows the monster knows (the rule of AlphaDefect and SpireNet). Until 2026-12-18 the engine rolled the moves ahead on a copy of the game's RNG, which a human player cannot see; results from before that date are not comparable.
 - **Pointless moves masked** — e.g. Blood Potion or resting at full HP.
 - **Teacher → student** — the large teacher learns on a big GPU; the small student is distilled from it so an RTX 3060/4060 can train and run it.
 

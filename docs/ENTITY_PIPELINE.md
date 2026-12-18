@@ -23,15 +23,20 @@ enemies with their intents and powers, relics, potions, map nodes and options.
 Each token has a hashed id (crc32 of the name, 4,096 buckets), a type, a slot
 and its own numeric features.
 
-Each enemy also gets one token per move: the one it shows now (step 0) and
-the next three. The patched engine rolls those ahead on a copy of the game's
-MonsterAi random stream, in the order the game rolls them at the start of each
-player turn (`next_moves` in the state JSON, with `random` and `cond` flags
-for moves that passed a random or conditional branch). A prediction breaks
-only when something changes before the roll: the player stuns or kills an
-enemy, an HP or power condition flips, or a spawn draws from the same stream.
-Same walk over the monster state machine as AlphaDefect-Public (MIT), which
-gives the policy only probabilities; here the policy sees the rolled result. Every legal action becomes a candidate that
+Each enemy also gets one token per move: the one it shows now (step 0) and a
+forecast of what follows (`next_moves` in the state JSON). The patched engine
+walks the monster's own state machine and reads no random stream: a fixed
+follow-up is listed with chance 1 and the walk goes on, up to three turns;
+where a roll decides, every move it can land on is listed with its chance
+(the game's own branch weights, repeat limits and cooldowns included) and the
+forecast ends there; a condition is judged on the state as it is now and
+flagged `cond`. That is what a player who knows the monster can tell, the rule
+AlphaDefect and SpireNet state for their policies; the walk is the one of
+AlphaDefect-Public (MIT), written anew. The token carries 1 - chance in its
+own column (`entities.MOVE_DOUBT`). Until 2026-12-18 the engine rolled the
+moves ahead on a copy of the game's RNG, so the policy saw the true future
+rolls: every checkpoint up to long12 was trained and measured that way, and
+its numbers do not compare with later ones. Every legal action becomes a candidate that
 points at a source and an optional target token.
 `sts2_env/game/entity_model.py` runs a pre-LN transformer over the tokens and
 scores each candidate from (source, target, action kind, global); the value

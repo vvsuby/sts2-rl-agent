@@ -145,6 +145,8 @@ class StyleTracker:
     def see(self, s: dict, cmd: dict | None, floor: int) -> None:
         d, p, ctx = s.get("decision"), s.get("player") or {}, s.get("context") or {}
         if d == "combat_play":
+            if self.cur is not None and floor != self.cur["floor"]:  # straight into the next fight, no screen between
+                self._close(s, won=True)                             # (Ascension 10's second final boss)
             if self.cur is None:
                 self.cur = {"room": ctx.get("room_type"), "floor": floor, "hp0": p.get("hp") or 0, "max_hp": p.get("max_hp") or 1,
                             "enemy_max": sum(e.get("max_hp") or 0 for e in s.get("enemies") or [] if (e.get("max_hp") or 0) < 100_000),
@@ -180,7 +182,6 @@ class StyleTracker:
         return {"combats": self.combats, "decks": self.decks, "rewards": self.rewards, "removes": self.removes, "shops": self.shops}
 
 
-@torch.no_grad()
 @torch.no_grad()
 def boss_odds(model, s: dict, legal: dict, ascension: int) -> list[tuple[str, float]]:
     """boss_head's "beats this act's boss" estimate if each offered card joined the deck (and if none did):

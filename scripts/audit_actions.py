@@ -7,7 +7,11 @@ engine, env.py or entities.py:
 "cut" per category = [decisions, decisions with fewer choices than the engine offers, choices lost].
 Expected differences (12-17): Fairy in a Bottle (automatic), Blood Potion and resting at full HP,
 attacks with no enemy, toggled cards of a multi-select, shop potions with full slots (dead buys).
-Anything else in "cut", any engine_error / truncated / fallback_reasons, is worth a look."""
+Anything else in "cut", any engine_error / truncated / fallback_reasons, is worth a look.
+
+misc "forecast:*" (12-18) checks the enemies' move forecast against the moves that came: fixed_miss
+should be rare (stuns, forced moves), roll_miss and bad_shape zero; roll_chance_of_seen_x1000 /
+(1000 * roll_hit) is the mean chance the forecast gave to the move that came."""
 import json, sys, logging
 from collections import Counter, defaultdict
 sys.path.insert(0, "scripts")
@@ -58,6 +62,45 @@ def offered(s, legal):
     return out
 
 
+def forecast_check(prev, s, floor, misc, examples, seed):
+    """Enemy move forecast (next_moves) against what the enemies then show: the forecast of the last
+    decision of a round is compared with the next round's move, per enemy slot. "fixed" must hit
+    (misses: stuns, forced moves), a "roll" must land on one of its listed moves, and its chances sum to 1.
+    Returns the record to pass in as *prev* at the next combat decision."""
+    now = {(e.get("index", j), e.get("name")): e for j, e in enumerate(s.get("enemies") or [])}
+    for e in now.values():  # shape: steps in order, only the last step may hold several moves
+        plan = e.get("next_moves") or []
+        steps = [m.get("step") for m in plan]
+        last = [m for m in plan if m.get("step") == (steps[-1] if steps else None)]
+        many = len(last) > 1
+        if steps != sorted(steps) or len(set(steps[:len(steps) - len(last)])) != len(steps) - len(last) \
+                or (many and abs(sum(m.get("prob", 1.0) for m in last) - 1) > 0.02) \
+                or any(m.get("prob", 1.0) != 1.0 for m in plan[:len(plan) - len(last)] + ([] if many else last)):
+            misc["forecast:bad_shape"] += 1
+            if len(examples["forecast_bad_shape"]) < 3:
+                examples["forecast_bad_shape"].append({"seed": seed, "floor": floor, "enemy": e.get("name"),
+                                                       "plan": [[m.get("step"), m.get("id"), m.get("prob")] for m in plan]})
+    if prev and prev["floor"] == floor and s.get("round") == prev["round"] + 1:
+        if set(now) != set(prev["enemies"]):
+            misc["forecast:skipped_enemies_changed"] += 1
+        else:
+            for key, e in now.items():
+                step1 = [m for m in prev["enemies"][key].get("next_moves") or [] if m.get("step") == 1]
+                if not step1:
+                    misc["forecast:none"] += 1
+                    continue
+                kind = "roll" if len(step1) > 1 else "cond" if step1[0].get("cond") else "fixed"
+                hit = e.get("move_id") in {m.get("id") for m in step1}
+                misc[f"forecast:{kind}_{'hit' if hit else 'miss'}"] += 1
+                if kind == "roll":  # mean chance given to the move that came: compare with 1 / options for calibration
+                    misc["forecast:roll_chance_of_seen_x1000"] += int(1000 * sum(m.get("prob", 0) for m in step1 if m.get("id") == e.get("move_id")))
+                    misc["forecast:roll_options"] += len(step1)
+                if not hit and len(examples[f"forecast_{kind}_miss"]) < 4:
+                    examples[f"forecast_{kind}_miss"].append({"seed": seed, "floor": floor, "enemy": e.get("name"), "round": s.get("round"),
+                                                              "forecast": [[m.get("id"), m.get("prob")] for m in step1], "came": e.get("move_id")})
+    return {"round": s.get("round"), "floor": floor, "enemies": now}
+
+
 def worker(job):
     ckpt, seeds = job
     logging.disable(logging.WARNING)
@@ -69,18 +112,21 @@ def worker(job):
     env = STS2GameEnv(character_id="Ironclad", ascension_level=10, max_acts=3, reuse_engine=True)
     reasons = Counter()
     orig = env._note_fallback
-    env._note_fallback = lambda r: (reasons.update([r[:140]]), orig(r))[1]
+    where = lambda: (env._state or {}).get("event_name") or (env._state or {}).get("decision")  # which event threw
+    env._note_fallback = lambda r: (reasons.update([f"{where()}: {r[:140]}"]), orig(r))[1]
     cut = defaultdict(lambda: [0, 0, 0])  # category -> [decisions, decisions with fewer exposed, options lost]
     misc = Counter()
     examples = defaultdict(list)
     stats = Counter()
     for seed in seeds:
         env.reset(options={"run_seed": seed})
-        last_key, repeat = None, 0
+        last_key, repeat, seen = None, 0, None
         while True:
             s, legal = env._state or {}, env._legal()
             e = env.entities()
             misc["decisions"] += 1
+            if s.get("decision") == "combat_play":
+                seen = forecast_check(seen, s, env.total_floor, misc, examples, seed)
             if len(e["cand_action"]) != len(legal):
                 misc["cand_vs_legal_mismatch"] += 1
                 if len(examples["cand_mismatch"]) < 3:

@@ -38,7 +38,8 @@ CAND_DIM = 10  # 8 base + 2 survival columns (_survival)
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
-NUM3 = 16  # 12 used by v3; global slot 12 = style weight (train_entity --style); 13-15 spare
+NUM3 = 16  # 12 used by v3; global slot 12 = style weight (train_entity --style); 14-15 spare
+MOVE_DOUBT = 13  # move tokens: 1 - chance of a forecast move (0 = sure); a slot no token used before
 PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
 ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
@@ -286,7 +287,9 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                                                          _n(total, 50), 1.0], slot)
         for pw in e.get("powers") or []:
             tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot)
-        # this turn's move (step 0) and the engine's roll-ahead of the next three (next_moves)
+        # this turn's move (step 0) and the engine's forecast (next_moves): the fixed follow-ups, then at
+        # the first roll every move it can land on with its chance. The roll itself is never shown
+        # (sts2-cli PlanMoves); MOVE_DOUBT holds 1 - chance, so a sure move reads as before.
         plan = [{"step": 0, "id": e.get("move_id"), "intents": intents}] if e.get("move_id") else []
         for mv in plan + (e.get("next_moves") or []):
             its = mv.get("intents") or []
@@ -294,7 +297,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             tk.add("move", f"move:{e.get('name')}:{mv.get('id')}", [
                 _n(mv.get("step"), 3), float(bool(mv.get("random"))), float(bool(mv.get("cond"))), _n(_total(its), 50),
                 _n(max((it["damage"] for it in hit), default=0), 30), _n(max((it.get("hits") or 1 for it in hit), default=0), 5),
-                float(bool(hit)), _n(len(its), 3)], slot)
+                float(bool(hit)), _n(len(its), 3)], slot, v3=[0.0] * MOVE_DOUBT + [1.0 - float(mv.get("prob", 1.0))])
     # Dead enemies the engine keeps on the field come back (Decimillipede REATTACH_MOVE, Test
     # Subject RESPAWN_MOVE, illusions REVIVE_MOVE; plain deaths leave the list). Last feature = 1,
     # not targetable, so they get no candidate.

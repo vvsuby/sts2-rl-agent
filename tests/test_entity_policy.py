@@ -41,6 +41,26 @@ def test_enemy_moves_become_tokens_on_the_enemy_slot():
     assert len(moves) == 3 and {int(x["tok_slot"][i]) for i in moves} == {1}
 
 
+def test_a_roll_shows_every_move_it_can_land_on_with_its_chance():
+    """The forecast never holds the roll: one token per possible move, 1 - chance in MOVE_DOUBT; a sure
+    move (and a plan without chances, from an older engine) reads 0 there, as before the column was used."""
+    from sts2_env.game.entities import MOVE_DOUBT
+    s = json.loads(json.dumps(next(v for v in STATES.values() if v.get("enemies"))))
+    e = s["enemies"][0]
+    e["move_id"] = "BITE_MOVE"
+    e["next_moves"] = [{"step": 1, "id": "CHARGE_MOVE", "random": False, "cond": False, "prob": 1.0, "intents": [{"type": "Buff"}]},
+                       {"step": 2, "id": "GROWL_MOVE", "random": True, "cond": False, "prob": 0.75, "intents": [{"type": "Buff"}]},
+                       {"step": 2, "id": "BITE_MOVE", "random": True, "cond": False, "prob": 0.25,
+                        "intents": [{"type": "Attack", "damage": 7}]}]
+    x = encode_entities(s, legal_actions(s))
+    moves = [i for i, t in enumerate(x["tok_type"]) if t == T["move"]]
+    assert x["tok_num3"][moves, MOVE_DOUBT].tolist() == [0.0, 0.0, 0.25, 0.75]
+    for mv in e["next_moves"]:
+        del mv["prob"]
+    y = encode_entities(s, legal_actions(s))
+    assert not y["tok_num3"][moves].any()
+
+
 def test_model_scores_only_real_candidates():
     xs = [encode_entities(s, legal_actions(s)) for s in STATES.values() if legal_actions(s)]
     b = collate(xs)
@@ -298,3 +318,22 @@ def test_old_checkpoint_loads_with_new_candidate_columns():
     m2 = EntityPolicy()
     m2.load_state_dict(old)
     assert m2.cand_num.weight.shape[1] == CAND_DIM and not m2.cand_num.weight[:, 8:].any()
+
+
+def test_style_tracker_splits_back_to_back_boss_fights():
+    """Ascension 10's two final bosses come with no screen between them: two combat records, not one."""
+    import sys
+    sys.path.insert(0, "scripts")
+    from battle_log import StyleTracker
+
+    def combat(floor, hp, enemy_hp, rnd=1):
+        return {"decision": "combat_play", "round": rnd, "context": {"room_type": "Boss", "boss": {"id": "B"}},
+                "player": {"hp": hp, "max_hp": 80, "deck": [], "relics": []},
+                "enemies": [{"hp": enemy_hp, "max_hp": 300}]}
+    t = StyleTracker()
+    t.see(combat(48, 80, 300), {"action": "end_turn"}, 48)
+    t.see(combat(48, 60, 100, rnd=2), {"action": "play_card"}, 48)
+    t.see(combat(49, 55, 400), {"action": "end_turn"}, 49)      # the first boss fell, the second is up
+    out = t.result({"player": {"hp": 0}}, won_run=False)
+    assert [(c["floor"], c["won"]) for c in out["combats"]] == [(48, True), (49, False)]
+    assert out["combats"][0]["hp_lost"] == 25 and len(out["decks"]) == 2
