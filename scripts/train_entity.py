@@ -385,6 +385,7 @@ class SharedCollector:
         self.cutting = False           # ... and has not yet heard from every worker:
         self.unsent = np.zeros(n, bool)  # these
         self.hold = False              # no forwards for now (train_entity --alternate)
+        self.strict = False            # --alternate: a cut answers only the workers it still waits for
         self.served = self.cut_at = 0
         self.count = Counter()  # since the last cut: forwards, rows, seconds per part of the acting loop
         self.error: BaseException | None = None
@@ -425,10 +426,12 @@ class SharedCollector:
                         if len(ready) >= frac * n or left <= 0:
                             break
                         self.ask.acquire(timeout=left)
-                    if self.cutting and self.served - self.cut_at >= 1.5 * self.n_steps:
+                    if self.cutting and (self.strict or self.served - self.cut_at >= 1.5 * self.n_steps):
                         # A worker that was in a long step when the cut was called still needs an answer to
                         # learn of it (without one: a deadlock, 12-18). The others wait: while one worker
-                        # sat in a 30 s step the rest played 73,000 steps into the next rollout.
+                        # sat in a 30 s step the rest played 73,000 steps into the next rollout. With
+                        # --alternate (strict) they wait from the start: what they played before the update
+                        # would be a rollout of the old policy (update 178: KL 0.03 before the first step).
                         ready = ready[self.unsent[ready]]
                         if len(ready) == 0:
                             time.sleep(0.002)
@@ -611,8 +614,11 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc):
 
 
 def _env_kwargs(a) -> dict:
+    # response_timeout: a request takes milliseconds, 2-3 s at the very most (the engine's own waits);
+    # about once in 1,900 runs the engine does not answer at all, and every other worker waits for
+    # that one at the next cut (12-18: four 36 s stalls in 62 updates with the default 30 s)
     kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts,
-              reward_shaping=a.shaping, prefetch_reset=True, reuse_engine=a.reuse_engine)
+              reward_shaping=a.shaping, prefetch_reset=True, reuse_engine=a.reuse_engine, response_timeout=10.0)
     if getattr(a, "rewards", None):
         kw["rewards"] = json.loads(open(a.rewards).read() if os.path.isfile(a.rewards) else a.rewards)  # JSON or a file
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
@@ -794,6 +800,7 @@ def ppo(a) -> None:
         sys.setswitchinterval(2e-4)
         col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
                               a.infer_wait_ms, a.infer_frac)
+        col.strict = a.alternate
     else:
         col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
@@ -825,6 +832,10 @@ def ppo(a) -> None:
             if a.overlap:  # the engines play on: labels, advantages, the update and the checkpoint happen meanwhile
                 trajs, last, count = col.cut()
                 wait_s, collect_s, cut_t = time.time() - t, time.time() - cut_t, time.time()
+                failed = [t["ep"] for tr in trajs.values() for t in tr if "ep" in t and t["ep"].get("engine_error")]
+                if failed:  # what the engine was asked when it failed (env.py), for the next fix
+                    with open(os.path.join(a.out, "engine_errors.jsonl"), "a", encoding="utf-8") as f:
+                        f.writelines(json.dumps({"update": run.upd + 1, **ep}, ensure_ascii=False) + chr(10) for ep in failed)
             else:
                 trajs, last, collect_s = rollout()
             t = time.time()

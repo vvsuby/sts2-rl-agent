@@ -594,8 +594,12 @@ class STS2GameEnv(gymnasium.Env):
             else:
                 self._send(cmd)
         except GameEngineError as exc:
-            self._engine_error = str(exc)
-            logger.warning("STS2GameEnv: engine failure, truncating episode: %s", exc)
+            st = self._state or {}
+            where = {k: st.get(k) for k in ("decision", "event_name") if st.get(k)}
+            where.update(room=(st.get("context") or {}).get("room_type"), act=self._act, floor=self.total_floor,
+                         enemies=[e.get("id") or e.get("name") for e in st.get("enemies") or []][:4])
+            self._engine_error = f"{exc} | after {json.dumps(cmd, ensure_ascii=False)} at {json.dumps(where, ensure_ascii=False)}"
+            logger.warning("STS2GameEnv: engine failure, truncating episode: %s", self._engine_error)
             self._client.close()
 
         s = self._state

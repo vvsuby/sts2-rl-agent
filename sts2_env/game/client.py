@@ -93,7 +93,7 @@ class GameClient:
         self._finalizer = weakref.finalize(self, self._proc.kill)
         self._lines = queue.Queue()
         threading.Thread(target=_pump, args=(self._proc.stdout, self._lines), daemon=True).start()
-        ready = self._read()
+        ready = self._read(max(self.timeout, 30.0))  # a start takes 1.2 s alone, several when 40 start together
         if ready.get("type") != "ready":
             self.close()
             raise GameEngineError(f"unexpected first message from engine: {ready}")
@@ -110,13 +110,14 @@ class GameClient:
             raise GameEngineError(f"engine pipe closed: {exc}") from exc
         return self._read()
 
-    def _read(self) -> dict:
+    def _read(self, timeout: float | None = None) -> dict:
+        timeout = timeout or self.timeout
         while True:
             try:
-                line = self._lines.get(timeout=self.timeout)
+                line = self._lines.get(timeout=timeout)
             except queue.Empty:
-                self.close()
-                raise GameEngineError(f"no engine response within {self.timeout:.0f}s") from None
+                self.close(kill=True)  # it does not answer: it would not answer "quit" either (5 s more)
+                raise GameEngineError(f"no engine response within {timeout:.0f}s") from None
             if line is None:
                 self.close()
                 raise GameEngineError("engine process exited")
@@ -126,7 +127,7 @@ class GameClient:
                 except json.JSONDecodeError:
                     continue  # engine log line that happens to start with "{"
 
-    def close(self) -> None:
+    def close(self, kill: bool = False) -> None:
         proc, self._proc = self._proc, None
         if self._finalizer is not None:
             self._finalizer.detach()
@@ -134,6 +135,8 @@ class GameClient:
         if proc is None:
             return
         try:
+            if kill:
+                raise OSError("not asked to quit")
             if proc.poll() is None:
                 proc.stdin.write(json.dumps({"cmd": "quit"}) + "\n")
                 proc.stdin.flush()
