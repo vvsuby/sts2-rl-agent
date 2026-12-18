@@ -1,7 +1,7 @@
 {
  "cut": {
   "event_choice:options": [
-   500,
+   499,
    0,
    0
   ],
@@ -55,35 +55,25 @@
    191,
    742
   ],
-  "potion_hidden:Blood Potion|AnyPlayer|full=True": [
-   200,
-   200,
-   200
-  ],
-  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=0": [
-   2,
-   2,
-   2
-  ],
-  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=1": [
-   2,
-   2,
-   2
-  ],
-  "card_hidden:Strike|AnyEnemy|enemies=0|idx=2": [
-   5,
-   5,
-   5
-  ],
   "bundle:bundles": [
    2,
    0,
    0
   ],
+  "potion_hidden:Blood Potion|AnyPlayer|full=True": [
+   200,
+   200,
+   200
+  ],
   "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=0": [
    4,
    4,
    4
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=2": [
+   5,
+   5,
+   5
   ],
   "card_hidden:Uppercut|AnyEnemy|enemies=0|idx=5": [
    1,
@@ -229,10 +219,20 @@
    2,
    2,
    2
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=0": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=1": [
+   2,
+   2,
+   2
   ]
  },
  "misc": {
-  "decisions": 22451,
+  "decisions": 22450,
   "stat_pairs_cut": 1689,
   "piles:states": 17185,
   "piles:count_mismatch": 0,
@@ -253,12 +253,12 @@
   "select_purpose_none:Shop": 8,
   "forecast:cond_miss": 25,
   "select_purpose_none:Monster": 169,
+  "forecast:fixed_miss": 7,
   "stuck5:card_select": 20,
-  "forecast:roll_miss": 4,
-  "forecast:fixed_miss": 7
+  "forecast:roll_miss": 4
  },
  "fallback_reasons": {
-  "The Trial: engine rejected choose_option: Action 'choose_option' failed: NullReferenceException: Object reference not set to an instance of an object.": 4
+  "The Trial: engine rejected choose_option: Action 'choose_option' failed: NullReferenceException: Object reference not set to an instance of an object.": 3
  },
  "env_stats": {
   "fallback": 1
@@ -523,90 +523,7 @@
     ]
    }
   ],
-  "stuck": [
-   {
-    "seed": "1000001",
-    "decision": "card_select",
-    "cmd": "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '0,1,2,3,4'}}"
-   },
-   {
-    "seed": "1000019",
-    "decision": "card_select",
-    "cmd": "{'toggle': 5}"
-   },
-   {
-    "seed": "1000019",
-    "decision": "card_select",
-    "cmd": "{'toggle': 1}"
-   }
-  ],
-  "forecast_roll_miss": [
-   {
-    "seed": "1000017",
-    "floor": 46,
-    "enemy": "Soul Nexus",
-    "round": 5,
-    "forecast": [
-     [
-      "DRAIN_LIFE_MOVE",
-      0.5
-     ],
-     [
-      "SOUL_BURN_MOVE",
-      0.5
-     ]
-    ],
-    "came": "MAELSTROM_MOVE"
-   },
-   {
-    "seed": "1000003",
-    "floor": 15,
-    "enemy": "Two-Tailed Rat",
-    "round": 3,
-    "forecast": [
-     [
-      "DISEASE_BITE_MOVE",
-      0.5
-     ],
-     [
-      "SCRATCH_MOVE",
-      0.5
-     ]
-    ],
-    "came": "CALL_FOR_BACKUP_MOVE"
-   },
-   {
-    "seed": "1000022",
-    "floor": 8,
-    "enemy": "Two-Tailed Rat",
-    "round": 3,
-    "forecast": [
-     [
-      "SCREECH_MOVE",
-      0.5
-     ],
-     [
-      "DISEASE_BITE_MOVE",
-      0.5
-     ]
-    ],
-    "came": "CALL_FOR_BACKUP_MOVE"
-   }
-  ],
   "forecast_fixed_miss": [
-   {
-    "seed": "1000050",
-    "floor": 17,
-    "enemy": "Waterfall Giant",
-    "round": 7,
-    "forecast": [
-     [
-      "STOMP_MOVE",
-      1
-     ]
-    ],
-    "came": "EXPLODE_MOVE"
-   },
    {
     "seed": "1000040",
     "floor": 38,
@@ -632,30 +549,22 @@
      ]
     ],
     "came": "CALL_FOR_BACKUP_MOVE"
+   },
+   {
+    "seed": "1000050",
+    "floor": 17,
+    "enemy": "Waterfall Giant",
+    "round": 7,
+    "forecast": [
+     [
+      "STOMP_MOVE",
+      1
+     ]
+    ],
+    "came": "EXPLODE_MOVE"
    }
   ],
   "combat:playable_cards": [
-   {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 4,
-    "exp": 1,
-    "legal": [
-     "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
-    ]
-   },
-   {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 3,
-    "exp": 0,
-    "legal": [
-     "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
-    ]
-   },
    {
     "seed": "1000040",
     "floor": 48,
@@ -667,76 +576,30 @@
      "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
      "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
     ]
-   }
-  ],
-  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=0": [
+   },
    {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 1,
-    "exp": 0,
+    "seed": "1000040",
+    "floor": 48,
+    "eng": 7,
+    "exp": 2,
     "legal": [
      "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
     ]
    },
    {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 1,
-    "exp": 0,
+    "seed": "1000040",
+    "floor": 48,
+    "eng": 6,
+    "exp": 1,
     "legal": [
      "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
-    ]
-   }
-  ],
-  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=1": [
-   {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 1,
-    "exp": 0,
-    "legal": [
-     "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
-    ]
-   },
-   {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 1,
-    "exp": 0,
-    "legal": [
-     "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}"
     ]
    }
   ],
-  "card_hidden:Strike|AnyEnemy|enemies=0|idx=2": [
-   {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 1,
-    "exp": 0,
-    "legal": [
-     "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
-    ]
-   },
-   {
-    "seed": "1000038",
-    "floor": 49,
-    "eng": 1,
-    "exp": 0,
-    "legal": [
-     "{'cmd': 'action', 'action': 'end_turn'}",
-     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
-    ]
-   },
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=0": [
    {
     "seed": "1000040",
     "floor": 48,
@@ -748,9 +611,30 @@
      "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
      "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
     ]
+   },
+   {
+    "seed": "1000040",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000040",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}"
+    ]
    }
   ],
-  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=0": [
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=2": [
    {
     "seed": "1000040",
     "floor": 48,
@@ -1117,6 +1001,76 @@
     ]
    }
   ],
+  "stuck": [
+   {
+    "seed": "1000001",
+    "decision": "card_select",
+    "cmd": "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '0,1,2,3,4'}}"
+   },
+   {
+    "seed": "1000019",
+    "decision": "card_select",
+    "cmd": "{'toggle': 5}"
+   },
+   {
+    "seed": "1000019",
+    "decision": "card_select",
+    "cmd": "{'toggle': 1}"
+   }
+  ],
+  "forecast_roll_miss": [
+   {
+    "seed": "1000017",
+    "floor": 46,
+    "enemy": "Soul Nexus",
+    "round": 5,
+    "forecast": [
+     [
+      "DRAIN_LIFE_MOVE",
+      0.5
+     ],
+     [
+      "SOUL_BURN_MOVE",
+      0.5
+     ]
+    ],
+    "came": "MAELSTROM_MOVE"
+   },
+   {
+    "seed": "1000003",
+    "floor": 15,
+    "enemy": "Two-Tailed Rat",
+    "round": 3,
+    "forecast": [
+     [
+      "DISEASE_BITE_MOVE",
+      0.5
+     ],
+     [
+      "SCRATCH_MOVE",
+      0.5
+     ]
+    ],
+    "came": "CALL_FOR_BACKUP_MOVE"
+   },
+   {
+    "seed": "1000022",
+    "floor": 8,
+    "enemy": "Two-Tailed Rat",
+    "round": 3,
+    "forecast": [
+     [
+      "SCREECH_MOVE",
+      0.5
+     ],
+     [
+      "DISEASE_BITE_MOVE",
+      0.5
+     ]
+    ],
+    "came": "CALL_FOR_BACKUP_MOVE"
+   }
+  ],
   "potion_hidden:Vulnerable Potion|AnyEnemy|full=True": [
    {
     "seed": "1000041",
@@ -1308,6 +1262,52 @@
    {
     "seed": "1000045",
     "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000038",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000038",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000038",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000038",
+    "floor": 49,
     "eng": 1,
     "exp": 0,
     "legal": [

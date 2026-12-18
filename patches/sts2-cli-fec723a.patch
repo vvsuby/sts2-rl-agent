@@ -517,7 +517,7 @@ index 68d74ca..5b35a5e 100644
              {
                  var args = new Dictionary<string, JsonElement>();
 diff --git a/src/Sts2Headless/RunSimulator.cs b/src/Sts2Headless/RunSimulator.cs
-index 1b2c41e..bea032c 100644
+index 1b2c41e..ead40a3 100644
 --- a/src/Sts2Headless/RunSimulator.cs
 +++ b/src/Sts2Headless/RunSimulator.cs
 @@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Entities.RestSite;
@@ -632,7 +632,7 @@ index 1b2c41e..bea032c 100644
              RunManager.Instance.GenerateRooms();
              Log("Rooms generated");
  
-@@ -270,8 +327,7 @@ public class RunSimulator
+@@ -270,19 +327,18 @@ public class RunSimulator
              Log("Run launched");
  
              // Register event handlers for combat turn transitions
@@ -641,8 +641,13 @@ index 1b2c41e..bea032c 100644
 +            HookCombatEvents();
  
              // Finalize starting relics
-             RunManager.Instance.FinalizeStartingRelics().GetAwaiter().GetResult();
-@@ -282,7 +338,7 @@ public class RunSimulator
+-            RunManager.Instance.FinalizeStartingRelics().GetAwaiter().GetResult();
++            Await(RunManager.Instance.FinalizeStartingRelics());
+             Log("Starting relics finalized");
+ 
+             // Enter first act (generates map)
+-            RunManager.Instance.EnterAct(0, doTransition: false).GetAwaiter().GetResult();
++            Await(RunManager.Instance.EnterAct(0, doTransition: false));
              Log("Entered Act 0");
  
              // Register card selector for cards that need player choice
@@ -651,6 +656,15 @@ index 1b2c41e..bea032c 100644
              LocPatches._bundleSimRef = this;
  
              // Now we should be at the map — detect decision point
+@@ -445,7 +501,7 @@ public class RunSimulator
+                     return Error($"Unknown room type: {roomType}");
+             }
+ 
+-            RunManager.Instance.EnterRoom(room).GetAwaiter().GetResult();
++            Await(RunManager.Instance.EnterRoom(room));
+             _syncCtx.Pump();
+             WaitForActionExecutor();
+             return DetectDecisionPoint();
 @@ -453,6 +509,133 @@ public class RunSimulator
          catch (Exception ex) { return ErrorWithTrace("EnterRoom failed", ex); }
      }
@@ -793,8 +807,12 @@ index 1b2c41e..bea032c 100644
              _loc.Lang = lang;
              EnsureModelDbInitialized();
  
-@@ -524,9 +708,8 @@ public class RunSimulator
-             RunManager.Instance.SetUpSavedSingleplayer(_runState, save).GetAwaiter().GetResult();
+@@ -521,12 +705,11 @@ public class RunSimulator
+             Log($"RunState created, players={_runState.Players?.Count}");
+ 
+             var netService = new NetSingleplayerGameService();
+-            RunManager.Instance.SetUpSavedSingleplayer(_runState, save).GetAwaiter().GetResult();
++            Await(RunManager.Instance.SetUpSavedSingleplayer(_runState, save));
              LocalContext.NetId = netService.NetId;
  
 -            CombatManager.Instance.TurnStarted += _ => _turnStarted.Set();
@@ -805,6 +823,23 @@ index 1b2c41e..bea032c 100644
              LocPatches._bundleSimRef = this;
  
              var savedRoom = _runState.CurrentRoom;
+@@ -546,14 +729,14 @@ public class RunSimulator
+                 // should not send the player back through the Ancient start node.
+                 if (_runState.CurrentActIndex == 0 && savedVisitedCoords.Count > 0)
+                     _runState.ExtraFields.StartedWithNeow = false;
+-                RunManager.Instance.EnterAct(_runState.CurrentActIndex, doTransition: false).GetAwaiter().GetResult();
++                Await(RunManager.Instance.EnterAct(_runState.CurrentActIndex, doTransition: false));
+                 _syncCtx.Pump();
+                 Log($"Entered Act {_runState.CurrentActIndex}");
+ 
+                 if (shouldResumeInitialNeow && _runState.Map?.StartingMapPoint != null)
+                 {
+                     Log("Restoring initial Neow event");
+-                    RunManager.Instance.EnterMapCoord(_runState.Map.StartingMapPoint.coord).GetAwaiter().GetResult();
++                    Await(RunManager.Instance.EnterMapCoord(_runState.Map.StartingMapPoint.coord));
+                     _syncCtx.Pump();
+                 }
+ 
 @@ -908,6 +1091,8 @@ public class RunSimulator
                      return DoRemoveCard(player);
                  case "select_bundle":
@@ -823,6 +858,15 @@ index 1b2c41e..bea032c 100644
          _lastKnownHp = player.Creature?.CurrentHp ?? 0;
  
          var col = Convert.ToInt32(args["col"]);
+@@ -955,7 +1142,7 @@ public class RunSimulator
+ 
+         // Call EnterMapCoord directly (same as what MoveToMapCoordAction does in TestMode)
+         // This avoids the action executor which can swallow errors silently.
+-        RunManager.Instance.EnterMapCoord(coord).GetAwaiter().GetResult();
++        Await(RunManager.Instance.EnterMapCoord(coord));
+         _syncCtx.Pump();
+         WaitForActionExecutor();
+ 
 @@ -1051,7 +1238,7 @@ public class RunSimulator
          // A pending card / card-reward / bundle selection is an unresolved prompt; ending
          // the turn here would silently mutate combat instead. Surface the prompt unchanged
@@ -841,7 +885,18 @@ index 1b2c41e..bea032c 100644
              _syncCtx.Pump();
              WaitForActionExecutor();
              return DetectDecisionPoint();
-@@ -1171,7 +1358,7 @@ public class RunSimulator
+@@ -1152,9 +1339,7 @@ public class RunSimulator
+         // Add card to deck
+         try
+         {
+-            MegaCrit.Sts2.Core.Commands.CardPileCmd
+-                .Add(card, MegaCrit.Sts2.Core.Entities.Cards.PileType.Deck)
+-                .GetAwaiter().GetResult();
++            Await(MegaCrit.Sts2.Core.Commands.CardPileCmd.Add(card, MegaCrit.Sts2.Core.Entities.Cards.PileType.Deck));
+             _syncCtx.Pump();
+             RunManager.Instance.RewardSynchronizer.SyncLocalObtainedCard(card);
+         }
+@@ -1171,7 +1356,7 @@ public class RunSimulator
          {
              Log("Skipping event card reward");
              _cardSelector.SkipReward();
@@ -850,7 +905,16 @@ index 1b2c41e..bea032c 100644
              _syncCtx.Pump();
              WaitForActionExecutor();
              return DetectDecisionPoint();
-@@ -1236,24 +1423,25 @@ public class RunSimulator
+@@ -1204,7 +1389,7 @@ public class RunSimulator
+ 
+         try
+         {
+-            entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()).GetAwaiter().GetResult();
++            Await(entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()));
+             _syncCtx.Pump();
+             Log($"Bought card: {entry.CreationResult?.Card?.GetType().Name ?? "?"} for {entry.Cost}g");
+         }
+@@ -1236,24 +1421,25 @@ public class RunSimulator
              // continues once the selector's TCS is fed by select_cards.
              var inv = merchantRoom.GetLocalInventory();
              var task = Task.Run(() => entry.OnTryPurchaseWrapper(inv));
@@ -883,16 +947,19 @@ index 1b2c41e..bea032c 100644
  
          return DetectDecisionPoint();
      }
-@@ -1277,7 +1465,7 @@ public class RunSimulator
+@@ -1275,9 +1461,9 @@ public class RunSimulator
+ 
+         try
          {
-             entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()).GetAwaiter().GetResult();
+-            entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()).GetAwaiter().GetResult();
++            Await(entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()));
              _syncCtx.Pump();
 -            Log($"Bought potion: {entry.Model.GetType().Name} for {entry.Cost}g");
 +            Log($"Bought potion: {entry.Model?.GetType().Name} for {entry.Cost}g");
          }
          catch (Exception ex)
          {
-@@ -1301,15 +1489,16 @@ public class RunSimulator
+@@ -1301,15 +1487,16 @@ public class RunSimulator
          {
              // Run on background thread so card selection can pause (same pattern as event options)
              var task = Task.Run(() => removal.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()));
@@ -911,7 +978,7 @@ index 1b2c41e..bea032c 100644
                  WaitForActionExecutor();
                  return DetectDecisionPoint();
              }
-@@ -1322,6 +1511,55 @@ public class RunSimulator
+@@ -1322,6 +1509,55 @@ public class RunSimulator
          return DetectDecisionPoint();
      }
  
@@ -958,7 +1025,7 @@ index 1b2c41e..bea032c 100644
 +        mg.SetTool(tool);
 +        var click = mg.CellClicked(mg.cells[x, y]);
 +        _syncCtx.Pump();
-+        click.GetAwaiter().GetResult();
++        Await(click);
 +        if (mg.IsFinished) HeadlessUi.CrystalSphere = null;
 +        WaitForActionExecutor();
 +        return DetectDecisionPoint();
@@ -967,7 +1034,7 @@ index 1b2c41e..bea032c 100644
      private Dictionary<string, object?> DoSelectBundle(Player player, Dictionary<string, object?>? args)
      {
          if (_pendingBundleTcs == null || _pendingBundles == null)
-@@ -1367,10 +1605,12 @@ public class RunSimulator
+@@ -1367,10 +1603,12 @@ public class RunSimulator
          // needs time to complete the upgrade after card selection resolves.
          if (_runState?.CurrentRoom is RestSiteRoom)
          {
@@ -981,7 +1048,7 @@ index 1b2c41e..bea032c 100644
              Log("Card selection in rest site (SMITH), forcing to map");
              ForceToMap();
              return MapSelectState();
-@@ -1379,7 +1619,7 @@ public class RunSimulator
+@@ -1379,7 +1617,7 @@ public class RunSimulator
          // Extra wait for shop card removal: the purchase task needs to finish
          if (_runState?.CurrentRoom is MerchantRoom)
          {
@@ -990,7 +1057,7 @@ index 1b2c41e..bea032c 100644
              _syncCtx.Pump();
              WaitForActionExecutor();
              Log("Card selection in shop (card removal), refreshing shop state");
-@@ -1395,6 +1635,7 @@ public class RunSimulator
+@@ -1395,6 +1633,7 @@ public class RunSimulator
              Log("Skipping card selection");
              _cardSelector.CancelPending();
              _syncCtx.Pump();
@@ -998,7 +1065,34 @@ index 1b2c41e..bea032c 100644
              WaitForActionExecutor();
          }
          return DetectDecisionPoint();
-@@ -1513,15 +1754,17 @@ public class RunSimulator
+@@ -1467,7 +1706,7 @@ public class RunSimulator
+             {
+                 // Potion wasn't consumed — manually discard it
+                 Log("Potion not consumed by action, manually discarding");
+-                MegaCrit.Sts2.Core.Commands.PotionCmd.Discard(potion).GetAwaiter().GetResult();
++                Await(MegaCrit.Sts2.Core.Commands.PotionCmd.Discard(potion));
+                 _syncCtx.Pump();
+             }
+         }
+@@ -1475,7 +1714,7 @@ public class RunSimulator
+         {
+             Log($"Use potion failed: {ex.Message}");
+             // Try manual discard as fallback
+-            try { MegaCrit.Sts2.Core.Commands.PotionCmd.Discard(potion).GetAwaiter().GetResult(); } catch { }
++            try { Await(MegaCrit.Sts2.Core.Commands.PotionCmd.Discard(potion)); } catch { }
+         }
+ 
+         return DetectDecisionPoint();
+@@ -1492,7 +1731,7 @@ public class RunSimulator
+         var potion = potionsList[idx];
+         if (potion == null) return Error($"No potion at index {idx}");
+ 
+-        MegaCrit.Sts2.Core.Commands.PotionCmd.Discard(potion).GetAwaiter().GetResult();
++        Await(MegaCrit.Sts2.Core.Commands.PotionCmd.Discard(potion));
+         _syncCtx.Pump();
+         return DetectDecisionPoint();
+     }
+@@ -1513,15 +1752,17 @@ public class RunSimulator
              {
                  // Run on background thread so Smith card selection can pause
                  var task = Task.Run(() => RunManager.Instance.RestSiteSynchronizer.ChooseLocalOption(optionIndex));
@@ -1020,7 +1114,7 @@ index 1b2c41e..bea032c 100644
                      WaitForActionExecutor();
                      return DetectDecisionPoint();
                  }
-@@ -1538,12 +1781,13 @@ public class RunSimulator
+@@ -1538,12 +1779,13 @@ public class RunSimulator
              if (!_cardSelector.HasPending)
              {
                  Log("Rest site: option chosen (non-Smith), waiting for action then forcing to map");
@@ -1037,7 +1131,25 @@ index 1b2c41e..bea032c 100644
                  ForceToMap();
                  return MapSelectState();
              }
-@@ -1604,34 +1848,22 @@ public class RunSimulator
+@@ -1583,7 +1825,7 @@ public class RunSimulator
+     private Dictionary<string, object?> DoLeaveRoom(Player player)
+     {
+         Log("Leaving room");
+-        try { RunManager.Instance.ProceedFromTerminalRewardsScreen().GetAwaiter().GetResult(); }
++        try { Await(RunManager.Instance.ProceedFromTerminalRewardsScreen()); }
+         catch { }
+         _syncCtx.Pump();
+         WaitForActionExecutor();
+@@ -1595,7 +1837,7 @@ public class RunSimulator
+             Log("Force leaving non-combat room to map");
+             try
+             {
+-                RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult();
++                Await(RunManager.Instance.EnterRoom(new MapRoom()));
+                 _syncCtx.Pump();
+                 WaitForActionExecutor();
+             }
+@@ -1604,34 +1846,22 @@ public class RunSimulator
          return DetectDecisionPoint();
      }
  
@@ -1080,14 +1192,14 @@ index 1b2c41e..bea032c 100644
 +        _pendingRewards = null;
 +        WaitForActionExecutor();
 +        _syncCtx.Pump();
-+        RunManager.Instance.EnterMapCoord(map.SecondBossMapPoint.coord).GetAwaiter().GetResult();
++        Await(RunManager.Instance.EnterMapCoord(map.SecondBossMapPoint.coord));
 +        _syncCtx.Pump();
 +        WaitForActionExecutor();
 +        return _runState.CurrentMapCoord == map.SecondBossMapPoint.coord;  // never loop if the move failed
      }
  
      private Dictionary<string, object?> DoProceed(Player player)
-@@ -1647,12 +1879,12 @@ public class RunSimulator
+@@ -1647,17 +1877,17 @@ public class RunSimulator
                  // Final act boss → victory (same rule as DetectPostCombatState, #81).
                  if (_runState != null && _runState.CurrentActIndex >= 2)
                  {
@@ -1095,13 +1207,20 @@ index 1b2c41e..bea032c 100644
                      Log($"Final boss defeated via Proceed (Act {_runState.CurrentActIndex + 1}), reporting victory");
                      return GameOverState(true);
                  }
-                 RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
+-                RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
++                Await(RunManager.Instance.EnterNextAct());
                  WaitForActionExecutor();
 -                HealBetweenActs();
                  return DetectDecisionPoint();
              }
          }
-@@ -1681,6 +1913,20 @@ public class RunSimulator
+ 
+-        RunManager.Instance.ProceedFromTerminalRewardsScreen().GetAwaiter().GetResult();
++        Await(RunManager.Instance.ProceedFromTerminalRewardsScreen());
+         WaitForActionExecutor();
+         return DetectDecisionPoint();
+     }
+@@ -1681,6 +1911,20 @@ public class RunSimulator
              return GameOverState(false);
          }
  
@@ -1122,7 +1241,7 @@ index 1b2c41e..bea032c 100644
          // Check if there's a pending bundle selection (Scroll Boxes: pick 1 of N packs)
          if (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted)
          {
-@@ -1822,6 +2068,18 @@ public class RunSimulator
+@@ -1822,6 +2066,18 @@ public class RunSimulator
                  goto checkCardSelect;  // Jump back to card_select handling
              }
  
@@ -1141,7 +1260,16 @@ index 1b2c41e..bea032c 100644
              if (CombatManager.Instance.IsInProgress && IsPlayPhase())
              {
                  return CombatPlayState(player);
-@@ -2077,6 +2335,7 @@ public class RunSimulator
+@@ -1884,7 +2140,7 @@ public class RunSimulator
+             Log("Map is null, generating...");
+             try
+             {
+-                RunManager.Instance.GenerateMap().GetAwaiter().GetResult();
++                Await(RunManager.Instance.GenerateMap());
+                 _syncCtx.Pump();
+                 map = _runState?.Map;
+             }
+@@ -2077,6 +2333,7 @@ public class RunSimulator
                  ["index"] = i,
                  ["id"] = c.Id.ToString(),
                  ["name"] = _loc.Card(c.Id.Entry),
@@ -1149,7 +1277,7 @@ index 1b2c41e..bea032c 100644
                  ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
                  ["type"] = c.Type.ToString(),
                  ["rarity"] = c.Rarity.ToString(),
-@@ -2111,50 +2370,16 @@ public class RunSimulator
+@@ -2111,50 +2368,16 @@ public class RunSimulator
  
          var playerCreatures = combatState?.PlayerCreatures?.ToList();
  
@@ -1204,7 +1332,7 @@ index 1b2c41e..bea032c 100644
                  catch { }
  
                  // Enemy powers
-@@ -2175,9 +2400,22 @@ public class RunSimulator
+@@ -2175,9 +2398,22 @@ public class RunSimulator
                      ["intents"] = intents.Count > 0 ? intents : null,
                      ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
                      ["powers"] = ePowers?.Count > 0 ? ePowers : null,
@@ -1227,7 +1355,7 @@ index 1b2c41e..bea032c 100644
          // Player powers/buffs
          var playerPowers = player.Creature?.Powers?.Select(pw => new Dictionary<string, object?>
          {
-@@ -2196,10 +2434,14 @@ public class RunSimulator
+@@ -2196,10 +2432,14 @@ public class RunSimulator
              ["max_energy"] = pcs?.MaxEnergy ?? 0,
              ["hand"] = hand,
              ["enemies"] = enemies,
@@ -1242,7 +1370,7 @@ index 1b2c41e..bea032c 100644
          };
  
          // Character-specific mechanics
-@@ -2252,6 +2494,22 @@ public class RunSimulator
+@@ -2252,6 +2492,22 @@ public class RunSimulator
          return result;
      }
  
@@ -1265,13 +1393,15 @@ index 1b2c41e..bea032c 100644
      private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
      {
          Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
-@@ -2267,11 +2525,13 @@ public class RunSimulator
+@@ -2266,36 +2522,54 @@ public class RunSimulator
+                 var rewardsSet = new RewardsSet(player).WithRewardsFromRoom(combatRoom);
                  // build 23372702: GenerateWithoutOffering() now returns Task (void);
                  // generated rewards live on rewardsSet.Rewards afterwards.
-                 rewardsSet.GenerateWithoutOffering().GetAwaiter().GetResult();
+-                rewardsSet.GenerateWithoutOffering().GetAwaiter().GetResult();
++                Await(rewardsSet.GenerateWithoutOffering());
 +                // CombatRoom.OfferRoomEndRewards runs this hook between generating and offering
 +                // (e.g. Lasting Candy counts combats here).
-+                MegaCrit.Sts2.Core.Hooks.Hook.BeforeCombatRewardOffered(rewardsSet, _runState!, combatRoom).GetAwaiter().GetResult();
++                Await(MegaCrit.Sts2.Core.Hooks.Hook.BeforeCombatRewardOffered(rewardsSet, _runState!, combatRoom));
                  var rewards = rewardsSet.Rewards;
                  _syncCtx.Pump();
  
@@ -1280,7 +1410,10 @@ index 1b2c41e..bea032c 100644
                  foreach (var reward in rewards)
                  {
                      if (reward is GoldReward || reward is MegaCrit.Sts2.Core.Rewards.RelicReward
-@@ -2281,21 +2541,37 @@ public class RunSimulator
+                         || reward is MegaCrit.Sts2.Core.Rewards.PotionReward)
+                     {
+-                        try { reward.SelectUnsynchronized().GetAwaiter().GetResult(); _syncCtx.Pump(); }
++                        try { Await(reward.SelectUnsynchronized()); _syncCtx.Pump(); }
                          catch (Exception ex) { Log($"Auto-collect reward: {ex.Message}"); }
                      }
                      else if (reward is CardReward cr)
@@ -1328,7 +1461,7 @@ index 1b2c41e..bea032c 100644
          }
  
          // No more pending rewards — proceed
-@@ -2311,6 +2587,7 @@ public class RunSimulator
+@@ -2311,16 +2585,16 @@ public class RunSimulator
          {
              if (_runState != null && _runState.CurrentActIndex >= 2)
              {
@@ -1336,15 +1469,61 @@ index 1b2c41e..bea032c 100644
                  Log($"Final boss defeated (Act {_runState.CurrentActIndex + 1}), reporting victory");
                  return GameOverState(true);
              }
-@@ -2320,7 +2597,6 @@ public class RunSimulator
-                 RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
+             Log("Boss defeated, entering next act");
+             try
+             {
+-                RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
++                Await(RunManager.Instance.EnterNextAct());
                  _syncCtx.Pump();
                  WaitForActionExecutor();
 -                HealBetweenActs();
              }
              catch (Exception ex) { Log($"EnterNextAct: {ex.Message}"); }
              return DetectDecisionPoint();
-@@ -2620,6 +2896,7 @@ public class RunSimulator
+@@ -2372,14 +2646,14 @@ public class RunSimulator
+     {
+         try
+         {
+-            RunManager.Instance.ProceedFromTerminalRewardsScreen().GetAwaiter().GetResult();
++            Await(RunManager.Instance.ProceedFromTerminalRewardsScreen());
+             _syncCtx.Pump();
+         }
+         catch { }
+ 
+         if (_runState?.CurrentRoom is not MapRoom)
+         {
+-            try { RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult(); _syncCtx.Pump(); }
++            try { Await(RunManager.Instance.EnterRoom(new MapRoom())); _syncCtx.Pump(); }
+             catch (Exception ex) { Log($"ForceToMap: {ex.Message}"); }
+         }
+     }
+@@ -2395,14 +2669,14 @@ public class RunSimulator
+             Log($"Event {localEvent?.GetType().Name ?? "null"} finished, proceeding");
+             try
+             {
+-                RunManager.Instance.ProceedFromTerminalRewardsScreen().GetAwaiter().GetResult();
++                Await(RunManager.Instance.ProceedFromTerminalRewardsScreen());
+                 _syncCtx.Pump();
+             }
+             catch { }
+             // Force to map if still in event room
+             if (_runState?.CurrentRoom is EventRoom)
+             {
+-                try { RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult(); _syncCtx.Pump(); }
++                try { Await(RunManager.Instance.EnterRoom(new MapRoom())); _syncCtx.Pump(); }
+                 catch { }
+             }
+             return _runState?.CurrentRoom is MapRoom ? MapSelectState() : DetectDecisionPoint();
+@@ -2412,7 +2686,7 @@ public class RunSimulator
+         if (currentOptions == null || currentOptions.Count == 0)
+         {
+             Log($"Event {localEvent.GetType().Name} has no options, auto-skipping");
+-            try { RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult(); _syncCtx.Pump(); }
++            try { Await(RunManager.Instance.EnterRoom(new MapRoom())); _syncCtx.Pump(); }
+             catch { }
+             return MapSelectState();
+         }
+@@ -2620,6 +2894,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -1352,7 +1531,7 @@ index 1b2c41e..bea032c 100644
                      ["name"] = _loc.Card(entry),
                      ["type"] = card?.Type.ToString() ?? "?",
                      ["rarity"] = card?.Rarity.ToString() ?? "?",
-@@ -2637,6 +2914,7 @@ public class RunSimulator
+@@ -2637,6 +2912,7 @@ public class RunSimulator
          var relics = inv.RelicEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -1360,7 +1539,7 @@ index 1b2c41e..bea032c 100644
              ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("relics", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2646,6 +2924,7 @@ public class RunSimulator
+@@ -2646,6 +2922,7 @@ public class RunSimulator
          var potions = inv.PotionEntries.Select((e, i) => new Dictionary<string, object?>
          {
              ["index"] = i,
@@ -1368,7 +1547,40 @@ index 1b2c41e..bea032c 100644
              ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
              ["description"] = _loc.Bilingual("potions", (e.Model?.Id.Entry ?? "?") + ".description"),
              ["cost"] = e.Cost,
-@@ -2777,7 +3056,7 @@ public class RunSimulator
+@@ -2715,7 +2992,7 @@ public class RunSimulator
+                     foreach (var res in awarded)
+                     {
+                         if (res.relic != null && res.player != null)
+-                            RelicCmd.Obtain(res.relic.ToMutable(), res.player).GetAwaiter().GetResult();
++                            Await(RelicCmd.Obtain(res.relic.ToMutable(), res.player));
+                     }
+                     _syncCtx.Pump();
+                     WaitForActionExecutor();
+@@ -2727,9 +3004,9 @@ public class RunSimulator
+ 
+         try
+         {
+-            treasureRoom.DoNormalRewards().GetAwaiter().GetResult();
++            Await(treasureRoom.DoNormalRewards());
+             _syncCtx.Pump();
+-            treasureRoom.DoExtraRewardsIfNeeded().GetAwaiter().GetResult();
++            Await(treasureRoom.DoExtraRewardsIfNeeded());
+             _syncCtx.Pump();
+         }
+         catch (InvalidOperationException ex) when (ex.Message.Contains("relic picking session"))
+@@ -2740,9 +3017,9 @@ public class RunSimulator
+             _syncCtx.Pump();
+             try
+             {
+-                treasureRoom.DoNormalRewards().GetAwaiter().GetResult();
++                Await(treasureRoom.DoNormalRewards());
+                 _syncCtx.Pump();
+-                treasureRoom.DoExtraRewardsIfNeeded().GetAwaiter().GetResult();
++                Await(treasureRoom.DoExtraRewardsIfNeeded());
+                 _syncCtx.Pump();
+             }
+             catch (Exception retryEx) { Log($"Treasure rewards retry failed: {retryEx.Message}"); }
+@@ -2777,7 +3054,7 @@ public class RunSimulator
      #region Helpers
  
      private bool HasPendingSelection => _cardSelector.HasPending || _cardSelector.HasPendingReward ||
@@ -1377,7 +1589,37 @@ index 1b2c41e..bea032c 100644
  
      private Dictionary<string, object?> CombatTurnTimeoutState(Player player)
      {
-@@ -2807,7 +3086,7 @@ public class RunSimulator
+@@ -2796,6 +3073,29 @@ public class RunSimulator
+         return response;
+     }
+ 
++    /// <summary>A game task run to its end from the command thread. GetAwaiter().GetResult() alone blocks
++    /// the thread, while a continuation of that very task may sit in this thread's queue: the context runs
++    /// continuations inline, but one posted from a pool thread while this thread was inside another callback
++    /// is only queued. The engine then never answered, about once in 1,900 runs (12-18). So: pump while
++    /// waiting, give the turn back when the task stops to ask the player something, give up after 5 s.</summary>
++    private void Await(Task task)
++    {
++        if (!task.IsCompleted)
++        {
++            var deadline = Environment.TickCount64 + 5000;
++            for (int i = 0; !task.IsCompleted; i++)
++            {
++                _syncCtx.Pump();
++                if (task.IsCompleted) break;
++                if (HasPendingSelection) return;
++                if (Environment.TickCount64 >= deadline)
++                    throw new TimeoutException("A game task did not finish within 5 s");
++                if (i < 50) Thread.Yield(); else Thread.Sleep(1);
++            }
++        }
++        task.GetAwaiter().GetResult();
++    }
++
+     private void WaitForEventOption()
+     {
+         var task = _pendingEventOptionTask;
+@@ -2807,7 +3107,7 @@ public class RunSimulator
              _syncCtx.Pump();
              if (task.IsCompleted) break;
              if (_cardSelector.HasPending || _cardSelector.HasPendingReward ||
@@ -1386,7 +1628,7 @@ index 1b2c41e..bea032c 100644
                  return;
              if (Environment.TickCount64 >= deadline)
                  throw new TimeoutException("Event option did not finish or reach a selection within 3 seconds");
-@@ -2820,6 +3099,26 @@ public class RunSimulator
+@@ -2820,6 +3120,26 @@ public class RunSimulator
          _syncCtx.Pump();
      }
  
@@ -1413,7 +1655,7 @@ index 1b2c41e..bea032c 100644
      private void WaitForActionExecutor()
      {
          try
-@@ -2869,9 +3168,23 @@ public class RunSimulator
+@@ -2869,9 +3189,23 @@ public class RunSimulator
      }
  
      /// <summary>Compute what a card would look like after upgrading (stats + cost + description).</summary>
@@ -1437,7 +1679,7 @@ index 1b2c41e..bea032c 100644
          try
          {
              var clone = ModelDb.GetById<CardModel>(card.Id).ToMutable();
-@@ -2906,6 +3219,36 @@ public class RunSimulator
+@@ -2906,6 +3240,36 @@ public class RunSimulator
          catch { return null; }
      }
  
@@ -1474,7 +1716,7 @@ index 1b2c41e..bea032c 100644
      private Dictionary<string, object?> PlayerSummary(Player player)
      {
          return new Dictionary<string, object?>
-@@ -2921,6 +3264,7 @@ public class RunSimulator
+@@ -2921,6 +3285,7 @@ public class RunSimulator
                  try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
                  return new Dictionary<string, object?>
                  {
@@ -1482,7 +1724,7 @@ index 1b2c41e..bea032c 100644
                      ["name"] = _loc.Relic(r.Id.Entry),
                      ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
                      ["vars"] = vars.Count > 0 ? vars : null,
-@@ -2934,6 +3278,7 @@ public class RunSimulator
+@@ -2934,6 +3299,7 @@ public class RunSimulator
                  return new Dictionary<string, object?>
                  {
                      ["index"] = i,
@@ -1490,7 +1732,7 @@ index 1b2c41e..bea032c 100644
                      ["name"] = _loc.Potion(p.Id.Entry),
                      ["description"] = _loc.Bilingual("potions", p.Id.Entry + ".description"),
                      ["vars"] = pvars.Count > 0 ? pvars : null,
-@@ -2952,6 +3297,7 @@ public class RunSimulator
+@@ -2952,6 +3318,7 @@ public class RunSimulator
                      ["name"] = _loc.Card(c.Id.Entry),
                      ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
                      ["type"] = c.Type.ToString(),
@@ -1498,7 +1740,7 @@ index 1b2c41e..bea032c 100644
                      ["upgraded"] = c.IsUpgraded,
                      ["description"] = _loc.Bilingual("cards", c.Id.Entry + ".description"),
                      ["stats"] = dstats.Count > 0 ? dstats : null,
-@@ -3002,6 +3348,10 @@ public class RunSimulator
+@@ -3002,6 +3369,10 @@ public class RunSimulator
                      ["name"] = _loc.Monster(monsterKey),
                  };
              }
@@ -1509,7 +1751,7 @@ index 1b2c41e..bea032c 100644
          }
          catch { }
  
-@@ -3060,6 +3410,14 @@ public class RunSimulator
+@@ -3060,6 +3431,14 @@ public class RunSimulator
          // moves (e.g. BygoneEffigy.WakeMove) NRE in headless and break the enemy turn.
          PatchTalkCmd();
  
@@ -1524,7 +1766,7 @@ index 1b2c41e..bea032c 100644
          // Initialize localization system (needed for events, cards, etc.)
          InitLocManager();
  
-@@ -3109,19 +3467,58 @@ public class RunSimulator
+@@ -3109,19 +3488,58 @@ public class RunSimulator
          }
      }
  
@@ -1589,7 +1831,7 @@ index 1b2c41e..bea032c 100644
      private static void PatchCmdWait()
      {
          try
-@@ -3867,3 +4264,42 @@ public class RunSimulator
+@@ -3867,3 +4285,42 @@ public class RunSimulator
  
      #endregion
  }
