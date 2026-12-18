@@ -238,6 +238,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             p = (env._state or {}).get("player") or {}
             deck_file.write(json.dumps({
                 "floor": info.get("floor"), "won": bool(info.get("player_won")), "start_floor": env.start_floor,
+                "ascension": played_at,
                 "deck": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
                 "relics": [r.get("id") for r in p.get("relics") or []]}) + chr(10))
             deck_file.flush()

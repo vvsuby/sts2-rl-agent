@@ -460,7 +460,7 @@ index 0000000..4b46099
 +    public static bool Prefix(ref T __result) { __result = Value; return false; }
 +}
 diff --git a/src/Sts2Headless/Program.cs b/src/Sts2Headless/Program.cs
-index 68d74ca..bcdb50f 100644
+index 68d74ca..5b35a5e 100644
 --- a/src/Sts2Headless/Program.cs
 +++ b/src/Sts2Headless/Program.cs
 @@ -39,8 +39,17 @@ class Program
@@ -474,7 +474,7 @@ index 68d74ca..bcdb50f 100644
 +
      static void Main(string[] args)
      {
-+        if (OperatingSystem.IsWindows())
++        if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("STS2_TIMER_MS") != "0")
 +        {
 +            try { timeBeginPeriod(1); } catch { }
 +        }
