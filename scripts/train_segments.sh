@@ -56,7 +56,8 @@ for T in $targets; do
   timeout 2400 $PY scripts/eval_rules.py $ck 300 10 results/eval/${name}_a0_dev300.json none 0 2>&1 | tail -1
   $PY scripts/paired.py $BASELINE_A0 results/eval/${name}_a0_dev300.json
   build results/eval/${name}_a0_dev300.json
-  taskkill //F //IM dotnet.exe > /dev/null 2>&1   # engines of an evaluation that was cut short
+  # engines of an evaluation that was cut short (only this project's: other dotnet processes are not ours)
+  powershell -c "Get-CimInstance Win32_Process -Filter \"Name='dotnet.exe'\" | Where-Object { \$_.CommandLine -match 'Sts2Headless' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" > /dev/null 2>&1
   echo "$name" > $out/seg_$T.done
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k done"
 done
