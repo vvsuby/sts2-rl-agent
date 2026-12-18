@@ -44,6 +44,11 @@ PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
 ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
 EXPLORE_DECISIONS = ("rest_site",)  # decisions train_entity --explore-eps keeps from collapsing
+# Options a policy trained only where they do not pay drops to a probability of ~0 and then never
+# tries again (long12, 12-18: an Elite node 0.01%, Smith 0 of 582, card removal 0.07%). Candidates
+# flagged here keep a small probability (train_entity --floor): cand_flag = 1 + index, 0 for the rest.
+KEEP_ALIVE = ["elite", "smith", "remove"]
+KEEP_ALIVE_HP = 0.5  # an Elite node or a Smith is only held open with at least this share of HP
 CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
 TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
 DECISIONS = ["combat_play", "map_select", "card_reward", "bundle_select", "card_select", "shop",
@@ -371,14 +376,26 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                         float(tool == "small"), sum(at(a, b) == "#" for a, b in area) / 9,
                         min(sum(c != "" and c in "RPCG" for c in seen) / 9, 1.0), min(seen.count("X") / 9, 1.0)])
 
-    kind, src, tgt, action, cnum = [], [], [], [], []
+    kind, src, tgt, action, cnum, flag = [], [], [], [], [], []
     cards = {c.get("index", i): c for i, c in enumerate(state.get("hand") or [])}
     enemies = {e.get("index", j): e for j, e in enumerate(state.get("enemies") or [])}
+    healthy = (p.get("hp") or 0) >= KEEP_ALIVE_HP * (p.get("max_hp") or 1)
+    node_type = {(c.get("col"), c.get("row")): c.get("type") for c in state.get("choices") or []} if d == "map_select" else {}
+    rest_id = {o.get("index"): o.get("option_id") for o in state.get("options") or []} if d == "rest_site" else {}
+    rest_offered = {rest_id.get((c.get("args") or {}).get("option_index")) for c in legal.values()}
     for a in sorted(legal):
         cmd = legal[a]
         args = cmd.get("args") or {}
         name = "toggle" if "toggle" in cmd else cmd.get("action", "other")
         s = t = -1
+        alive = None  # the KEEP_ALIVE option this candidate is, when another choice stands beside it
+        if name == "select_map_node" and healthy and len(legal) > 1 and node_type.get((args.get("col"), args.get("row"))) == "Elite":
+            alive = "elite"
+        elif name == "choose_option" and healthy and rest_id.get(args.get("option_index")) == "SMITH" and "HEAL" in rest_offered:
+            alive = "smith"
+        elif name == "remove_card":
+            alive = "remove"
+        flag.append(1 + KEEP_ALIVE.index(alive) if alive else 0)
         if name == "play_card":
             s = hand.get(args.get("card_index"), -1)
         elif name == "use_potion":
@@ -413,4 +430,5 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         "cand_kind": np.asarray(kind, np.int64), "cand_src": np.asarray(src, np.int64),
         "cand_tgt": np.asarray(tgt, np.int64), "cand_action": np.asarray(action, np.int64),
         "cand_num": np.asarray(cnum, np.float32).reshape(-1, CAND_DIM),
+        "cand_flag": np.asarray(flag, np.int64),
     }

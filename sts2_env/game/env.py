@@ -145,6 +145,13 @@ def select_purpose(before: dict, cmd: dict) -> str | None:
     return None
 
 
+def save_ascension(path: str, default: int) -> int:
+    """The ascension a boss save was taken at: <seed>_A<ascension>_a<act>_f<floor>.save; saves from
+    before runs had their own ascension carry none and were all taken at the env's."""
+    m = re.search(r"_A(\d+)_a\d+_f\d+\.save$", os.path.basename(path))
+    return int(m.group(1)) if m else default
+
+
 def _merge_routes(rs: list) -> dict | None:
     """Min / max over several routes' summaries (the routes from any of these nodes)."""
     rs = [r for r in rs if r]
@@ -361,7 +368,7 @@ class STS2GameEnv(gymnasium.Env):
         self.action_space = spaces.Discrete(R.TOTAL_ACTIONS)
         self.include_map_lookahead = include_map_lookahead
         self.character_id = character_id
-        self.ascension_level = ascension_level
+        self.ascension_level = self._base_ascension = ascension_level
         self.max_steps = max_steps
         self.max_combat_turns = max_combat_turns
         self.max_acts = max_acts
@@ -395,6 +402,12 @@ class STS2GameEnv(gymnasium.Env):
         # options={"run_seed": "15TVL3A6FFVV", "acts": [...]} replays a recorded run's setup.
         opts = options or {}
         self._run_seed = opts.get("run_seed") or str(int(self.np_random.integers(0, INT_MAX_EXCLUSIVE)))
+        # options={"ascension": n} plays this run at that ascension (train_entity --asc-curriculum);
+        # a boss save keeps the ascension it was taken at, written in its name by _save_at_boss
+        if opts.get("load_save"):
+            self.ascension_level = save_ascension(opts["load_save"], self._base_ascension)
+        else:
+            self.ascension_level = int(opts.get("ascension", self._base_ascension))
         start = self._start_cmd(self._run_seed)
         if opts.get("acts"):
             start["acts"] = list(opts["acts"])
@@ -403,7 +416,8 @@ class STS2GameEnv(gymnasium.Env):
         if self.reuse_engine:
             state = self._reuse({"cmd": "load_save", "path": os.path.abspath(load)} if load else start)
         else:
-            state = (self._take_spare("load:" + load) or self._load_save(load)) if load else self._take_spare(self._run_seed)
+            state = (self._take_spare("load:" + load) or self._load_save(load)) if load else (
+                self._take_spare(f"{self._run_seed}@{self.ascension_level}"))
         loaded = bool(load) and state is not None
         error = None
         for _ in range(0 if state is not None else 2):  # one retry with a fresh process
@@ -453,7 +467,7 @@ class STS2GameEnv(gymnasium.Env):
         self._prev_phase_was_rest = self._phase == RunManager.PHASE_REST_SITE
         self._prev_floor = self.total_floor
         if self.prefetch_reset and not self.reuse_engine and self._spare is None:  # a boss restart leaves the next run's spare waiting
-            self._prefetch(opts.get("next_run_seed"), opts.get("next_load_save"))
+            self._prefetch(opts.get("next_run_seed"), opts.get("next_load_save"), opts.get("next_ascension"))
         return self._encode(), self._build_info()
 
     REUSE_MAX_RUNS = 50  # the engine grows ~1 MB per run (12-11, 40 engines: +8 GB over 200 runs each)
@@ -492,7 +506,7 @@ class STS2GameEnv(gymnasium.Env):
             return
         self._saved_acts.add(self._act)
         os.makedirs(self.boss_save_dir, exist_ok=True)
-        path = os.path.join(self.boss_save_dir, f"{self._run_seed}_a{self._act}_f{self.total_floor}.save")
+        path = os.path.join(self.boss_save_dir, f"{self._run_seed}_A{self.ascension_level}_a{self._act}_f{self.total_floor}.save")
         tmp = f"{path}.{os.getpid()}.tmp"
         r = self._client.request({"cmd": "write_continue_save", "path": os.path.abspath(tmp)})
         if r.get("success"):
@@ -504,11 +518,11 @@ class STS2GameEnv(gymnasium.Env):
         else:
             self._stats["boss_save_failed"] += 1
 
-    def _start_cmd(self, seed: str) -> dict:
+    def _start_cmd(self, seed: str, ascension: int | None = None) -> dict:
         return {"cmd": "start_run", "character": self.character_id,
-                "seed": seed, "ascension": self.ascension_level}
+                "seed": seed, "ascension": self.ascension_level if ascension is None else ascension}
 
-    def _prefetch(self, seed: str | None = None, load: str | None = None) -> None:
+    def _prefetch(self, seed: str | None = None, load: str | None = None, ascension: int | None = None) -> None:
         """Start the next run's engine in the background while this run plays.
 
         Every run needs a fresh process and start_run costs ~0.7 s, which in a
@@ -520,8 +534,9 @@ class STS2GameEnv(gymnasium.Env):
         """
         seed = seed or str(int(copy.deepcopy(self.np_random).integers(0, INT_MAX_EXCLUSIVE)))
         client, box = GameClient(self._cli_dir, timeout=self._timeout), {}
-        cmd = {"cmd": "load_save", "path": os.path.abspath(load)} if load else self._start_cmd(seed)
-        key = "load:" + load if load else seed  # what reset() asks _take_spare for
+        asc = self._base_ascension if ascension is None else int(ascension)
+        cmd = {"cmd": "load_save", "path": os.path.abspath(load)} if load else self._start_cmd(seed, asc)
+        key = "load:" + load if load else f"{seed}@{asc}"  # what reset() asks _take_spare for
 
         def run() -> None:
             try:

@@ -35,6 +35,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from sts2_env.game.entities import KEEP_ALIVE
 from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, mixed_log_softmax, n_params
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
@@ -54,7 +55,7 @@ def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
     os.replace(path + ".tmp", path)
 
 
-ZERO_INIT = ("cand_num.", "num3.", "boss_head.")  # layers added later, zero at the start: older checkpoints act unchanged
+ZERO_INIT = ("cand_num.", "num3.", "boss_head.", "alive_bias")  # added later, zero at the start: older checkpoints act unchanged
 
 
 def load(path: str, device="cpu") -> EntityPolicy:
@@ -132,6 +133,8 @@ def play(model, env, run_seed: str, next_seed: str | None = None, greedy: bool =
         e = env.entities()
         if len(e["cand_action"]) == 0:
             action = int(np.flatnonzero(env.action_masks())[0])
+        elif len(e["cand_action"]) == 1:  # nothing to choose: no forward pass (the workers do the same)
+            action = int(e["cand_action"][0])
         else:
             logits, _ = model(collate([e], dev))
             k = int(logits[0].argmax()) if greedy else int(torch.distributions.Categorical(logits=logits[0]).sample())
@@ -306,7 +309,7 @@ class Collector:
                 logits = logits.float().cpu()
                 explore = torch.tensor([self.obs[i].get("explore", 0.0) for i in ready])
                 lp = mixed_log_softmax(logits, explore, self.explore_eps)
-                k = logits.argmax(-1) if greedy else                     torch.distributions.Categorical(logits=lp, validate_args=False).sample()
+                k = logits.argmax(-1) if greedy else torch.distributions.Categorical(logits=lp, validate_args=False).sample()
                 logp = lp.gather(1, k[:, None]).squeeze(1)
                 value = value.float().cpu()
                 for j, i in enumerate(ready):
@@ -431,7 +434,63 @@ def _env_kwargs(a) -> dict:
                   restart_by_act=getattr(a, "restart_by_act", False), restart_learn=getattr(a, "restart_learn", 0.0))
     if getattr(a, "log_decks", False):  # finished runs' decks for card-synergy analysis
         kw["deck_log"] = os.path.join(a.out, "decks")
+    if getattr(a, "asc_curriculum", False):  # each fresh run's ascension is drawn from this file (Curriculum)
+        kw["ascension_file"] = os.path.join(a.out, "ascension.json")
     return kw
+
+
+ASCENSIONS = 11  # 0 .. 10
+
+
+class Curriculum:
+    """--asc-curriculum: fresh runs are played across ascensions, around the highest one the sampling policy
+    still wins often enough at (SpireNet's rule). At Ascension 10 alone the win reward almost never fired
+    (0.05% of training runs, long10-12) and what a win needs (Smith, elites, removal) lowered the return;
+    at Ascension 0 the same model won 35% and those choices raised it (results/diag/20261218).
+
+    frontier = highest ascension with at least *games* recent fresh runs and a win rate >= *win*. The next
+    runs: 30% frontier+1, 20% frontier+2, 20% frontier, 10% frontier-1, 10% Ascension 10, 10% spread below.
+    The state (recent results per ascension) lives in run.state, so --resume keeps it."""
+
+    def __init__(self, state: dict, path: str, win: float, games: int):
+        self.s = state.setdefault("asc", {"frontier": 0, "recent": {}})
+        self.path, self.win, self.games = path, win, games
+        self.write()
+
+    def probs(self) -> list[float]:
+        f, p = self.s["frontier"], [0.0] * ASCENSIONS
+        clip = lambda a: min(max(a, 0), ASCENSIONS - 1)
+        for a, share in ((f + 1, 0.30), (f + 2, 0.20), (f, 0.20), (f - 1, 0.10), (ASCENSIONS - 1, 0.10)):
+            p[clip(a)] += share
+        below = list(range(0, f - 1)) or [clip(f - 1)]
+        for a in below:
+            p[a] += 0.10 / len(below)
+        return p
+
+    def write(self) -> None:
+        tmp = f"{self.path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"probs": self.probs(), "frontier": self.s["frontier"], "win": self.rates()}, fh)
+        os.replace(tmp, self.path)  # whole file or none for the workers that read it
+
+    def rates(self) -> dict:
+        return {a: (sum(r) / len(r), len(r)) for a, r in sorted(self.s["recent"].items(), key=lambda x: int(x[0])) if r}
+
+    def update(self, episodes: list[dict]) -> dict:
+        """Count the new fresh runs, move the frontier, rewrite the file; returns numbers for the log."""
+        for e in episodes:
+            if not e.get("start_floor") and e.get("ascension") is not None and not e.get("engine_error"):
+                r = self.s["recent"].setdefault(str(e["ascension"]), [])
+                r.append(int(bool(e["player_won"])))
+                del r[:-self.games]
+        ok = [int(a) for a, r in self.s["recent"].items() if len(r) >= self.games and sum(r) / len(r) >= self.win]
+        if ok:
+            self.s["frontier"] = max(ok)
+        self.write()
+        rate = lambda a: (lambda r: sum(r) / len(r) if r else None)(self.s["recent"].get(str(a)) or [])
+        f = self.s["frontier"]
+        return {"asc_frontier": f, "asc_win_frontier": rate(f), "asc_win_next": rate(min(f + 1, ASCENSIONS - 1)),
+                "asc_win_top": rate(ASCENSIONS - 1)}
 
 
 class Run:
@@ -517,6 +576,9 @@ class Run:
 
 
 def ppo(a) -> None:
+    # The learner's CPU work is small tensors; with the default thread count each of its two threads kept a
+    # team of OpenMP workers spinning: 15.7 cores for nothing (12-18, 32 engines; same steps per second with 1).
+    torch.set_num_threads(1)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = load(a.init, dev) if a.init else EntityPolicy(**SIZES[a.size]).to(dev)
     anchor = load(a.init, dev).eval() if a.init and a.anchor_coef > 0 else None
@@ -534,11 +596,14 @@ def ppo(a) -> None:
         torch.nn.init.zeros_(model.value[-1].bias)
         for p in model.value.parameters():
             opt.state.pop(p, None)  # Adam's moments saw the huge errors too
+    cur = (Curriculum(run.state, os.path.join(a.out, "ascension.json"), a.asc_win, a.asc_games)
+           if getattr(a, "asc_curriculum", False) else None)  # before the workers start: they read its file
     col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
     # --overlap: an actor copy of the model collects the next rollout while the learner updates on the
     # last one (one update of policy lag; PPO's ratio uses the actor's own log-probabilities).
     actor = copy.deepcopy(model).eval() if a.overlap else model
+    seen = 0  # episodes the curriculum has counted
 
     def rollout():
         t = time.time()
@@ -565,27 +630,38 @@ def ppo(a) -> None:
     # threads that never exits (long2: 5,600 threads after 370 updates, collection 2x slower)
     ex = concurrent.futures.ThreadPoolExecutor(1) if a.overlap else None
     try:
-        pending = rollout() if a.overlap else None
+        pending = ex.submit(rollout) if a.overlap else None
         while not run.done():
-            trajs, last, collect_s = pending if a.overlap else rollout()
+            t = time.time()
+            if a.overlap:
+                # The engines never wait for the learner: once a rollout is in, the actor takes the weights
+                # of the last finished update and starts the next one at once; labels, advantages, the
+                # update and the checkpoint all happen meanwhile. (Until 12-18 the next rollout started
+                # after the advantages and waited through the checkpoint: engines idle ~25% of a cycle.)
+                trajs, last, collect_s = pending.result()
+                wait_s = time.time() - t
+                actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
+                pending = ex.submit(rollout)
+            else:
+                trajs, last, collect_s = rollout()
             t = time.time()
             if getattr(a, "aux_boss", 0):
                 _boss_labels(trajs)
             data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
+            stats = update(data)
+            update_s = time.time() - t
             if a.overlap:
-                nxt = ex.submit(rollout)
-                stats = update(data)
-                update_s = time.time() - t
-                pending = nxt.result()
-                actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
-                stats["wait_collect_s"] = time.time() - t - update_s
-            else:
-                stats = update(data)
-                update_s = time.time() - t
+                stats["wait_collect_s"] = wait_s  # the learner waiting for the rollout
             stats["collect_s"], stats["update_s"] = collect_s, update_s
             stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
-            if a.kl_target > 0:  # keep the per-update policy change near a target (idea from SpireZero, own code)
+            warm = run.upd < a.value_warmup
+            if getattr(a, "floor", 0) > 0 and not warm:
+                for i, name in enumerate(KEEP_ALIVE, start=1):
+                    if "p_" + name in stats:
+                        model.alive_bias[i] = hold_open(float(model.alive_bias[i]), stats["p_" + name], a.floor, a.floor_gain)
+                    stats["bias_" + name] = float(model.alive_bias[i])
+            if a.kl_target > 0 and not warm:  # keep the per-update policy change near a target (idea from SpireZero, own code)
                 ema = run.state.get("kl_ema")
                 run.state["kl_ema"] = ema = stats["approx_kl"] if ema is None else 0.9 * ema + 0.1 * stats["approx_kl"]
                 for g in opt.param_groups:
@@ -593,15 +669,29 @@ def ppo(a) -> None:
             stats["lr"] = opt.param_groups[0]["lr"]
             if getattr(a, "restart_learn", 0) and run.upd % 10 == 0:
                 stats["saves_scored"] = score_boss_saves(model, os.path.join(a.out, "boss_saves"), dev)
+            if cur is not None:
+                new, seen = col.episodes[seen:], len(col.episodes)
+                stats.update(cur.update(new))
             if not run.end_update(len(data), col, **stats):
                 break
         if run.done():
             print("DONE: --steps reached", flush=True)
     finally:
         if ex is not None:
-            ex.shutdown()
+            ex.shutdown()  # lets the rollout in flight finish
         col.close()
         run.close()
+
+
+def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: float = 2.0) -> float:
+    """--floor: the logit offset of an entities.KEEP_ALIVE option after one update in which the policy gave
+    it the mean probability *p* where it was offered. The offset moves by gain * log(floor / p), at most
+    max_step, and never below 0: it climbs until the option is tried about *floor* of the time, and
+    gives way again as the policy's own logits rise, so it ends at 0 once the policy wants the option.
+    No reward is attached: what the option earns decides whether PPO takes it up.
+    (A loss term for the same purpose overshot: Adam's momentum carried 5% to 60% in two updates, 12-18.)"""
+    step = gain * (np.log(floor) - np.log(max(p, 1e-9)))
+    return float(min(max(bias + min(max(step, -max_step), max_step), 0.0), 20.0))
 
 
 def adapt_lr(lr: float, kl: float, target: float, gain: float = 0.5, lo: float = 1e-6, hi: float = 1e-3,
@@ -642,6 +732,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
     ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
     aux_coef = getattr(a, "aux_boss", 0.0)
     boss_all = torch.tensor([t.get("boss", -1.0) for t in data], device=dev) if aux_coef else None
+    alive = Counter()  # per KEEP_ALIVE option: summed probability, candidates seen
     out = Counter()
     n = 0
     stop = False
@@ -677,6 +768,13 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 ooc = getattr(a, "ent_coef_ooc", None)
                 coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
                 loss = pg + a.vf_coef * vf - (coef * ent_s).mean()
+                flag = b["cand_flag"]  # entities.KEEP_ALIVE options: their probability goes in the log (and to hold_open)
+                if bool((flag > 0).any()):
+                    with torch.no_grad():
+                        own = torch.softmax(logits.float(), -1)  # the policy's own, without --explore-eps
+                        for i, name in enumerate(KEEP_ALIVE, start=1):
+                            alive[name] += own[flag == i].sum().item()
+                            alive[name + "_n"] += int((flag == i).sum())
                 if value_only:  # --value-warmup: fit the critic to new rewards before it steers the policy
                     loss = a.vf_coef * vf
                 if aux_coef:
@@ -711,11 +809,18 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 stop = True
                 n += 1  # its stats are in out: count it for the averages, not in steps_taken
                 break
+            if value_only:  # the critic's heads only: through the trunk the value loss alone moved the policy
+                for name, q in model.named_parameters():  # (a KL of 0.004 in one update, 12-18)
+                    if not name.startswith(("value.", "value_ooc.")):
+                        q.grad = None
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
             opt.step()
             n += 1
     res = {k: v / n for k, v in out.items()}
     res["steps_taken"] = n - int(stop)
+    for name in KEEP_ALIVE:  # mean probability the policy gave each option where it was offered
+        if alive[name + "_n"]:
+            res["p_" + name] = alive[name] / alive[name + "_n"]
     return res
 
 
@@ -845,6 +950,14 @@ def main() -> None:
                            help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
             p.add_argument("--restart-by-act", action="store_true",
                            help="boss restarts pick an act uniformly first (more act 2/3 boss practice)")
+            p.add_argument("--floor", type=float, default=0.0,
+                           help="hold the mean probability of an Elite node, Smith and card removal (entities.KEEP_ALIVE) "
+                                "near this where they are offered and the policy gives less, e.g. 0.05 (hold_open); 0 = off")
+            p.add_argument("--floor-gain", type=float, default=0.5)
+            p.add_argument("--asc-curriculum", action="store_true",
+                           help="fresh runs across ascensions, around the highest one still won often enough (Curriculum)")
+            p.add_argument("--asc-win", type=float, default=0.15, help="win rate an ascension needs to be the frontier")
+            p.add_argument("--asc-games", type=int, default=200, help="recent fresh runs per ascension the rate is taken over")
             p.add_argument("--restart-learn", type=float, default=0.0,
                            help="k: draw boss saves by [p(1-p)]^k, p = boss_head's win estimate (AlphaDefect uses 3; "
                                 "needs --aux-boss); rescored every 10 updates")

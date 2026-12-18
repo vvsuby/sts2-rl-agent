@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from sts2_env.game.entities import CAND_DIM, KINDS, NUM3, NUM_DIM, TYPES, VOCAB
+from sts2_env.game.entities import CAND_DIM, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, TYPES, VOCAB
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -49,6 +49,10 @@ class EntityPolicy(nn.Module):
         self.value_ooc = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
         # Auxiliary: logit of "this run beats the boss of the act it is in" (train_entity --aux-boss).
         self.boss_head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+        # A logit offset per entities.KEEP_ALIVE option (cand_flag; slot 0 = every other candidate, always 0).
+        # train_entity --floor steers it so the option's mean probability does not sink under the floor.
+        # A buffer: it travels with the weights, no optimizer moves it, and it is 0 unless --floor was used.
+        self.register_buffer("alive_bias", torch.zeros(1 + len(KEEP_ALIVE)))
 
     def load_state_dict(self, state, strict: bool = True, **kw):
         state = dict(state)
@@ -77,7 +81,7 @@ class EntityPolicy(nn.Module):
         feats = torch.cat([pick(b["cand_src"]), pick(b["cand_tgt"]),
                            self.kind_emb(b["cand_kind"]) + self.cand_num(b["cand_num"]),
                            g.unsqueeze(1).expand(-1, C, -1)], -1)
-        logits = self.score(feats).squeeze(-1).masked_fill(~b["cand_mask"], -1e9)
+        logits = (self.score(feats).squeeze(-1) + self.alive_bias[b["cand_flag"]]).masked_fill(~b["cand_mask"], -1e9)
         combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
         value = torch.where(combat, self.value(g).squeeze(-1), self.value_ooc(g).squeeze(-1))
         if aux:
@@ -108,6 +112,7 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
         "cand_kind": np.zeros((B, C), np.int64), "cand_src": np.full((B, C), -1, np.int64),
         "cand_tgt": np.full((B, C), -1, np.int64), "cand_mask": np.zeros((B, C), bool),
         "cand_num": np.zeros((B, C, CAND_DIM), np.float32),
+        "cand_flag": np.zeros((B, C), np.int64),  # entities.KEEP_ALIVE (the model does not read it; the PPO loss does)
     }
     out["tok_mask"][len(samples):, 0] = True
     for i, s in enumerate(samples):
@@ -121,6 +126,8 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
             out["cand_num"][i, :c, :s["cand_num"].shape[1]] = s["cand_num"]  # older samples: fewer columns
         if "tok_num3" in s:
             out["tok_num3"][i, :n] = s["tok_num3"]
+        if "cand_flag" in s:
+            out["cand_flag"][i, :c] = s["cand_flag"]
         out["explore"][i] = s.get("explore", 0.0)
         out["cand_mask"][i, :c] = True
     return {k: torch.as_tensor(v, device=device) for k, v in out.items()}

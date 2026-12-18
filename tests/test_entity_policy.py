@@ -337,3 +337,83 @@ def test_style_tracker_splits_back_to_back_boss_fights():
     out = t.result({"player": {"hp": 0}}, won_run=False)
     assert [(c["floor"], c["won"]) for c in out["combats"]] == [(48, True), (49, False)]
     assert out["combats"][0]["hp_lost"] == 25 and len(out["decks"]) == 2
+
+
+def test_keep_alive_flags_mark_elite_smith_and_removal():
+    """cand_flag = 1 + index in KEEP_ALIVE on an Elite node, Smith and card removal, when another choice
+    stands beside them and (Elite, Smith) the player has the HP; train_entity --floor holds those open."""
+    from sts2_env.game.entities import KEEP_ALIVE
+    flags = lambda s: encode_entities(s, legal_actions(s))["cand_flag"].tolist()
+    elite, smith, remove = (1 + KEEP_ALIVE.index(k) for k in ("elite", "smith", "remove"))
+    m = json.loads(json.dumps(STATES["map_select"]))
+    m["choices"][0]["type"] = "Elite"
+    m["player"] = {**(m.get("player") or {}), "hp": 60, "max_hp": 80}
+    assert sorted(flags(m)) == [0] * (len(m["choices"]) - 1) + [elite]
+    assert not any(flags({**m, "player": {**m["player"], "hp": 30}}))  # not at low HP
+    assert not any(flags({**m, "choices": m["choices"][:1]}))            # the only way on: nothing to hold open
+    r = json.loads(json.dumps(STATES["rest_site"]))
+    r["player"] = {**(r.get("player") or {}), "hp": 60, "max_hp": 80}
+    assert sorted(flags(r)) == [0, smith]
+    assert not any(flags({**r, "player": {**r["player"], "hp": 80}}))  # full HP: Rest is not offered, Smith is the only choice
+    assert not any(flags({**r, "player": {**r["player"], "hp": 20}}))
+    s = json.loads(json.dumps(STATES["shop"]))
+    s["player"] = {**(s.get("player") or {}), "gold": 999}
+    assert flags(s).count(remove) == 1 and collate([encode_entities(s, legal_actions(s))])["cand_flag"].max() == remove
+
+
+def test_hold_open_brings_a_dropped_option_back_to_the_floor_and_gives_way():
+    """--floor: the logit offset of a KEEP_ALIVE option climbs until the option is tried about the floor of
+    the time, without overshoot and with no reward; it touches no other candidate and sinks to 0 again
+    once the policy's own probability is above the floor. Without --floor it is 0: nothing changes."""
+    import sys
+    sys.path.insert(0, "scripts")
+    from train_entity import hold_open
+    torch.manual_seed(0)
+    s = json.loads(json.dumps(STATES["shop"]))
+    s["player"] = {**(s.get("player") or {}), "gold": 999}
+    e = encode_entities(s, legal_actions(s))
+    i, n = e["cand_flag"].tolist().index(3), len(e["cand_flag"])
+    model = EntityPolicy(**SIZES["student"])
+    assert not model.alive_bias.any()
+    opt = torch.optim.AdamW(model.parameters(), lr=3e-3)
+    prob = lambda: float(torch.softmax(model(collate([e]))[0][0], -1)[i])
+    while prob() > 1e-4:  # a policy that learned never to remove (long12: 7e-4 at the median)
+        opt.zero_grad()
+        torch.log_softmax(model(collate([e]))[0][0], -1)[i].backward()
+        opt.step()
+    with torch.no_grad():
+        before = model(collate([e]))[0][0, :n].clone()
+        assert 1e-9 < prob() <= 1e-4
+        seen = []
+        for _ in range(14):
+            model.alive_bias[3] = hold_open(float(model.alive_bias[3]), prob(), floor=0.05)
+            seen.append(prob())
+        assert 0.04 < seen[-1] < 0.06 and max(seen) < 0.07
+        shift = model(collate([e]))[0][0, :n] - before
+        assert shift[i] > 3 and float(shift.abs().sum() - shift[i]) < 1e-4  # only the flagged candidate moved
+    assert hold_open(4.0, 0.5, floor=0.05) < 4.0 and hold_open(0.0, 0.5, floor=0.05) == 0.0  # gives way, never below 0
+
+
+def test_curriculum_follows_the_win_rate(tmp_path):
+    import sys
+    sys.path.insert(0, "scripts")
+    from train_entity import ASCENSIONS, Curriculum
+    path, state = str(tmp_path / "ascension.json"), {}
+    c = Curriculum(state, path, win=0.15, games=20)
+    p = c.probs()
+    assert (p[0], p[1], p[2], p[10]) == (0.4, 0.3, 0.2, 0.1) and abs(sum(p) - 1) < 1e-9
+    ep = lambda a, won, start=0: {"ascension": a, "player_won": won, "start_floor": start}
+    out = c.update([ep(1, i % 4 == 0) for i in range(20)] + [ep(2, False)] * 20 + [ep(5, True, start=17)] * 30)
+    assert out["asc_frontier"] == 1 and out["asc_win_frontier"] == 0.25 and out["asc_win_next"] == 0.0
+    saved = json.load(open(path, encoding="utf-8"))
+    assert saved["frontier"] == 1 and saved["probs"][2] == 0.3  # boss restarts (start_floor) never count
+    assert Curriculum(state, path, 0.15, 20).s["frontier"] == 1  # --resume: the state carries on
+    for f in range(ASCENSIONS):
+        q = Curriculum({"asc": {"frontier": f, "recent": {}}}, str(tmp_path / "x.json"), 0.15, 20).probs()
+        assert abs(sum(q) - 1) < 1e-9 and min(q) >= 0 and q[ASCENSIONS - 1] >= 0.1
+
+
+def test_boss_saves_carry_their_ascension():
+    from sts2_env.game.env import save_ascension
+    assert save_ascension("runs/x/boss_saves/31000001_A3_a2_f33.save", 10) == 3
+    assert save_ascension("runs/x/boss_saves/31000001_a2_f33.save", 10) == 10  # taken before runs had their own
