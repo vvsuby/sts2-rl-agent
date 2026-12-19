@@ -20,6 +20,8 @@ while ($true) {
     while (Get-Process -Id $id -ErrorAction SilentlyContinue) { Start-Sleep 30 }
     $last = (Get-Content "$out/stdout.log" -Tail 2) -join " | "
     Add-Content "$out/keep.log" "$(Get-Date -Format s) pid $id ended: $last"
+    # the next launch overwrites stderr.log: keep what this one died of (12-19: two crashes left no traceback)
+    Copy-Item "$out/stderr.log" "$out/stderr.prev.log" -Force -ErrorAction SilentlyContinue
     if ($last -match "STOP file|DONE: --steps reached") { break }
     # The same, when another launch has replaced stdout.log before this loop looked (12-18: a monitor that
     # missed the STOP started the run again under a rebuild): the trainer leaves the stopped launch's pid

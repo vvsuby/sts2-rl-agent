@@ -55,6 +55,19 @@ def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
     os.replace(path + ".tmp", path)
 
 
+def swap(tmp: str, path: str) -> None:
+    """os.replace for a file the workers read while the learner rewrites it. On Windows it fails while a
+    reader holds the file open (PermissionError): the trainer died of it twice on 12-19 (updates 1294 and
+    3041, each time leaving ascension.json.<pid>.tmp behind). Wait for the reader; if the file is not free
+    within a second the old one stays: the readers keep what they have and the next update writes again."""
+    for _ in range(50):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            time.sleep(0.02)
+    os.remove(tmp)
+
+
 # added later, zero at the start: older checkpoints act unchanged
 ZERO_INIT = ("cand_num.", "num3.", "boss_head.", "alive_bias", "id_emb2.", "stat_emb.")
 
@@ -625,7 +638,7 @@ def score_boss_saves(model, folder: str, dev) -> int:
     model.train(was)
     tmp = os.path.join(folder, f"learn.json.{os.getpid()}.tmp")
     json.dump(dict(zip(names, p)), open(tmp, "w", encoding="utf-8"))
-    os.replace(tmp, os.path.join(folder, "learn.json"))
+    swap(tmp, os.path.join(folder, "learn.json"))
     return len(names)
 
 
@@ -725,7 +738,7 @@ class Curriculum:
         tmp = f"{self.path}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump({"probs": self.probs(), "frontier": self.s["frontier"], "win": self.rates()}, fh)
-        os.replace(tmp, self.path)  # whole file or none for the workers that read it
+        swap(tmp, self.path)  # whole file or none for the workers that read it
 
     def rates(self) -> dict:
         return {a: (sum(r) / len(r), len(r)) for a, r in sorted(self.s["recent"].items(), key=lambda x: int(x[0])) if r}
