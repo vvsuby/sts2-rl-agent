@@ -1,0 +1,170 @@
+Combat search (plan S5) commands for the engine, on top of sts2-cli fec723a + patches/sts2-cli-fec723a.patch:
+keep_room_saves {on}, get_room_save (the save in front of the current room, its map coordinate and the action
+commands since), reseed {seed} (every RNG stream re-seeded in place, draw pile reshuffled).
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-search.patch   then rebuild (CRLF sources).
+Checks: scripts/search_engine_check.py (replay equal, deterministic, reseed changes draws and rolls),
+scripts/engine_regression.py (5 random runs per character, same end as the unpatched engine).
+
+diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/Program.cs sts2-cli-search/src/Sts2Headless/Program.cs
+--- sts2-cli/src/Sts2Headless/Program.cs	2026-12-18 22:02:34.889123800 +0900
++++ sts2-cli-search/src/Sts2Headless/Program.cs	2026-12-21 10:28:00.817848200 +0900
+@@ -158,7 +158,10 @@
+                         };
+                     }
+                 }
+-                return sim.ExecuteAction(action, actionArgs);
++                var generation = sim.RoomSaveGeneration;
++                var result = sim.ExecuteAction(action, actionArgs);
++                sim.LogRoomAction(cmd.GetRawText(), generation, action);
++                return result;
+             }
+ 
+             case "load_save":
+@@ -210,6 +213,20 @@
+                 return sim.SetDrawOrder(cards);
+             }
+ 
++            case "keep_room_saves":
++                return sim.KeepRoomSaves(!cmd.TryGetProperty("on", out var on) || on.ValueKind != JsonValueKind.False);
++
++            case "get_room_save":
++                return sim.GetRoomSave();
++
++            case "reseed":
++            {
++                if (!cmd.TryGetProperty("seed", out var rs))
++                    return new Dictionary<string, object?> { ["type"] = "error", ["message"] = "reseed needs 'seed'" };
++                ulong seed = rs.ValueKind == JsonValueKind.String ? ulong.Parse(rs.GetString() ?? "0") : rs.GetUInt64();
++                return sim.Reseed(seed);
++            }
++
+             case "write_continue_save":
+             {
+                 var outputPath = cmd.TryGetProperty("path", out var op) ? op.GetString() : null;
+diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli/src/Sts2Headless/RunSimulator.cs	2026-12-18 22:02:34.867565300 +0900
++++ sts2-cli-search/src/Sts2Headless/RunSimulator.cs	2026-12-21 10:28:11.509518700 +0900
+@@ -251,6 +251,9 @@
+     /// returns to the main menu (RunManager.CleanUp), and this simulator's own per-run state.</summary>
+     private void ResetForNextRun()
+     {
++        _roomSaveJson = null;  // a new run has no room yet (keep_room_saves itself stays as set)
++        _roomSaveCoord = null;
++        _roomActions.Clear();
+         if (_runState == null) return;  // first run of this process (CleanUp itself skips a cleared manager)
+         RunManager.Instance.CleanUp(graceful: true);
+         _syncCtx.Pump();
+@@ -652,6 +655,97 @@
+         return d;
+     }
+ 
++    // ─── Combat search (sts2-rl-agent plan S5) ───
++    // keep_room_saves: before each map move, keep the run's save (the map screen in front of the room, true RNG)
++    // in memory; get_room_save hands it out. load_save + the same map move + the same actions rebuild the fight.
++    private bool _keepRoomSaves;
++    private int _roomSaveGeneration;
++    private readonly List<string> _roomActions = new();  // the action commands since the save, as received
++    private string? _roomSaveJson;
++    private int[]? _roomSaveCoord;  // col, row (a MapCoord field would load sts2.dll before Program's resolver: the class layout needs it)
++
++    public Dictionary<string, object?> KeepRoomSaves(bool on)
++    {
++        _keepRoomSaves = on;
++        if (!on) { _roomSaveJson = null; _roomSaveCoord = null; }
++        return new Dictionary<string, object?> { ["type"] = "ok", ["keep_room_saves"] = on };
++    }
++
++    private void CaptureRoomSave(MapCoord coord)
++    {
++        if (!_keepRoomSaves || _runState == null) return;
++        try
++        {
++            var room = _runState.CurrentRoom;
++            // In a finished room (A10's first final boss, before the second) save as SaveCheckpoint does, at the map.
++            var save = RunManager.Instance.ToSave(room is MapRoom || room == null ? room : new MapRoom());
++            _roomSaveJson = SaveManager.ToJson(save);
++            _roomSaveCoord = new[] { (int)coord.col, (int)coord.row };
++            _roomSaveGeneration++;
++            _roomActions.Clear();
++        }
++        catch (Exception ex)
++        {
++            _roomSaveJson = null;
++            _roomSaveCoord = null;
++            Log($"CaptureRoomSave failed: {ex.Message}");
++        }
++    }
++
++    public int RoomSaveGeneration => _roomSaveGeneration;
++
++    // Program logs each executed action here. The map move that entered the room belongs to it (the save was taken
++    // inside that command, before EnterMapCoord); any other command during which a save was taken (the last blow of
++    // A10's first final boss, which enters the second) belongs to the room before.
++    public void LogRoomAction(string rawCommand, int generationBefore, string action)
++    {
++        if (!_keepRoomSaves || _roomSaveJson == null) return;
++        if (_roomSaveGeneration != generationBefore && action != "select_map_node") return;
++        _roomActions.Add(rawCommand);
++    }
++
++    public Dictionary<string, object?> GetRoomSave()
++    {
++        if (_roomSaveJson == null || _roomSaveCoord == null) return Error("No room save kept (keep_room_saves first)");
++        return new Dictionary<string, object?>
++        {
++            ["type"] = "room_save", ["json"] = _roomSaveJson,
++            ["col"] = _roomSaveCoord[0], ["row"] = _roomSaveCoord[1],
++            ["actions"] = new List<string>(_roomActions),
++        };
++    }
++
++    // reseed: every run and player RNG stream gets a new state from *seed* (in place: holders of the Rng objects
++    // see it), and the draw pile is shuffled with the new Shuffle stream, so nothing played after this follows the
++    // real run's future (draws, enemy move rolls, random card effects). Only for a copy of the fight: the run's
++    // own future after the fight changes too. ponytail: the whole draw pile is reshuffled, so a card an effect
++    // put on top loses its known place (search then plays a little worse, it never learns the real order).
++    public Dictionary<string, object?> Reseed(ulong seed)
++    {
++        try
++        {
++            if (_runState == null) return Error("No run in progress");
++            foreach (var t in Enum.GetValues<MegaCrit.Sts2.Core.Entities.Rngs.RunRngType>())
++                _runState.Rng.GetRng(t).LoadFromSerializable(new MegaCrit.Sts2.Core.Random.Rng(seed, "reseed_" + t).ToSerializable());
++            foreach (var p in _runState.Players)
++                foreach (var t in Enum.GetValues<MegaCrit.Sts2.Core.Entities.Rngs.PlayerRngType>())
++                    p.PlayerRng.GetRng(t).LoadFromSerializable(new MegaCrit.Sts2.Core.Random.Rng(seed, "reseed_player_" + t).ToSerializable());
++            int reshuffled = 0;
++            var pcs = _runState.Players[0].PlayerCombatState;
++            var drawList = pcs?.DrawPile == null ? null : GetBackingList<CardModel>(pcs.DrawPile, "_cards");
++            if (drawList != null && drawList.Count > 1)
++            {
++                var list = new List<CardModel>(drawList);
++                MegaCrit.Sts2.Core.Extensions.ListExtensions.StableShuffle(list, _runState.Rng.Shuffle);
++                drawList.Clear();
++                drawList.AddRange(list);
++                reshuffled = list.Count;
++            }
++            return new Dictionary<string, object?> { ["type"] = "ok", ["reshuffled"] = reshuffled };
++        }
++        catch (Exception ex) { return ErrorWithTrace("Reseed failed", ex); }
++    }
++
+     public Dictionary<string, object?> SetDrawOrder(List<string> cardIds)
+     {
+         try
+@@ -1158,6 +1252,7 @@
+ 
+         // Call EnterMapCoord directly (same as what MoveToMapCoordAction does in TestMode)
+         // This avoids the action executor which can swallow errors silently.
++        CaptureRoomSave(coord);
+         Await(RunManager.Instance.EnterMapCoord(coord));
+         _syncCtx.Pump();
+         WaitForActionExecutor();
+@@ -1902,6 +1997,7 @@
+         _pendingRewards = null;
+         WaitForActionExecutor();
+         _syncCtx.Pump();
++        CaptureRoomSave(map.SecondBossMapPoint.coord);
+         Await(RunManager.Instance.EnterMapCoord(map.SecondBossMapPoint.coord));
+         _syncCtx.Pump();
+         WaitForActionExecutor();
