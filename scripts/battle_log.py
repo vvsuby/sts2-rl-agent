@@ -13,8 +13,11 @@ import argparse
 import html
 import json
 import logging
+import re
 import os
 import sys
+
+from collections import Counter
 
 import numpy as np
 import torch
@@ -95,6 +98,87 @@ def deck_text(p: dict) -> str:
         n = c.get("name", "?") + ("+" if c.get("upgraded") else "")
         names[n] = names.get(n, 0) + 1
     return ", ".join(f"{n} x{k}" if k > 1 else n for n, k in sorted(names.items()))
+
+
+def _desc(x: dict) -> str:
+    """An item's description as plain text: {Var} filled from its vars, [tags] dropped."""
+    d = x.get("description") or ""
+    if isinstance(d, dict):
+        d = d.get("en") or next(iter(d.values()), "")
+    v = x.get("vars") or {}
+    def fill(m):  # {Name}, {Name:diff()}, {Name:plural:card|cards}
+        val, fmt = v.get(m.group(1)), m.group(2) or ""
+        if fmt.startswith(":plural:"):
+            one, _, many = fmt[len(":plural:"):].partition("|")
+            return one if val == 1 else (many or one)
+        return str(m.group(1) if val is None else val)
+    d = re.sub(r"\{(\w+)(:[^{}]*)?\}", fill, str(d))
+    return re.sub(r"\[/?[^\]]*\]", "", d)
+
+
+def items_html(xs) -> str:
+    """Relics or potions by name, each with its description on hover."""
+    return ", ".join(f"<span title=\"{html.escape(_desc(x))}\">{html.escape(x.get('name') or x.get('id') or '?')}</span>"
+                     for x in xs or [] if x) or "없음"
+
+
+def _powers(x: dict) -> dict:
+    return {w.get("name"): w.get("amount") for w in x.get("powers") or [] if w.get("name")}
+
+
+def _power_changes(b: dict, a: dict) -> list[str]:
+    pb, pa = _powers(b), _powers(a)
+    out = []
+    for k in sorted(set(pb) | set(pa), key=str):
+        x, y = pb.get(k), pa.get(k)
+        if x == y:
+            continue
+        if k not in pa:
+            out.append(f"{k} 사라짐")
+        elif isinstance(x, (int, float)) and isinstance(y, (int, float)):
+            out.append(f"{k} {y - x:+g}")
+        else:
+            out.append(f"{k} {'' if y is None else y}".strip() if k not in pb else f"{k} {x}→{y}")
+    return out
+
+
+def effect(b: dict, a: dict) -> str:
+    """What one move changed in the fight (and, for end_turn, what the enemies' turn did): the reason a
+    card was worth playing, as far as the screen shows it."""
+    parts = []
+    eb = {e.get("index", j): e for j, e in enumerate(b.get("enemies") or [])}
+    ea = {e.get("index", j): e for j, e in enumerate(a.get("enemies") or [])}
+    for k, e in eb.items():
+        x = ea.get(k)
+        name = e.get("name", "?")
+        if (e.get("hp") or 0) <= 0:
+            continue
+        if x is None or (x.get("hp") or 0) <= 0:
+            parts.append(f"{name} 처치")
+            continue
+        ch = []
+        if (x.get("hp") or 0) != (e.get("hp") or 0):
+            ch.append(f"HP {(x.get('hp') or 0) - (e.get('hp') or 0):+d}")
+        if (x.get("block") or 0) != (e.get("block") or 0):
+            ch.append(f"방어 {(x.get('block') or 0) - (e.get('block') or 0):+d}")
+        ch += _power_changes(e, x)
+        if ch:
+            parts.append(f"{name} " + ", ".join(ch))
+    for k, x in ea.items():
+        if k not in eb and (x.get("hp") or 0) > 0:
+            parts.append(f"새 적 {x.get('name', '?')}")
+    pb, pa = b.get("player") or {}, a.get("player") or {}
+    me = []
+    if (pa.get("hp") or 0) != (pb.get("hp") or 0):
+        me.append(f"HP {(pa.get('hp') or 0) - (pb.get('hp') or 0):+d}")
+    if (pa.get("block") or 0) != (pb.get("block") or 0) and a.get("round") == b.get("round"):
+        me.append(f"방어 {(pa.get('block') or 0) - (pb.get('block') or 0):+d}")
+    me += _power_changes(pb, pa)
+    if me:
+        parts.append("나 " + ", ".join(me))
+    if a.get("round") != b.get("round") and a.get("decision") == "combat_play":
+        parts.insert(0, "(적 턴까지)")
+    return " · ".join(parts)
 
 
 def waste(s: dict, cmd: dict) -> dict:
@@ -201,10 +285,27 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
     out, last_floor, last_round, last_dec = [], None, None, None
     recs, rewards, smith, prev = [], [], False, None  # prev = (out index of the last move line, its value)
     style = StyleTracker()
+    held = None  # relic and potion ids held after the last decision: what changes is shown where it happens
+    moved = None  # (out index, state) of the last combat move: its effect is read from the next state
     while True:
         s = env._state or {}
         e = env.entities()
         d, ctx, p = s.get("decision"), s.get("context") or {}, s.get("player") or {}
+        now = (Counter(r.get("id") for r in p.get("relics") or []), Counter(x.get("id") for x in p.get("potions") or [] if x))
+        if held is not None and out:
+            for kind, cur, old_, xs in (("유물", now[0], held[0], p.get("relics")), ("포션", now[1], held[1], p.get("potions"))):
+                got = cur - old_
+                if got:
+                    out.append(f"<li class=ctx>새 {kind}: {items_html([x for x in xs or [] if x and x.get('id') in got])}</li>")
+                if kind == "유물" and old_ - cur:
+                    out.append(f"<li class=ctx>잃은 유물: {html.escape(', '.join(sorted(old_ - cur)))}</li>")
+        held = now
+        if moved is not None:  # what the last combat move changed, on its own line
+            i, before = moved
+            fx = effect(before, s)
+            if fx:
+                out[i] = out[i][:-5] + f" <span class=fx>효과: {html.escape(fx)}</span></li>"
+            moved = None
         if env.total_floor != last_floor:
             last_floor, last_round = env.total_floor, None
             room = ROOM.get(ctx.get("room_type"), ctx.get("room_type"))
@@ -215,9 +316,11 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
                        f"HP {p.get('hp')}/{p.get('max_hp')} · 골드 {p.get('gold')} · 덱 {p.get('deck_size')}장"
                        + (f" · 이번 막 보스: {html.escape(boss)}" if boss and ctx.get("room_type") == "Boss" else "")
                        + "</summary><ul>")
+            pots = p.get("potions") or []
+            out.append(f"<li class=deck>유물 {len(p.get('relics') or [])}개: {items_html(p.get('relics'))}<br>포션: {items_html(pots)}"
+                       + (f" (빈 칸 {sum(x is None for x in pots)})" if any(x is None for x in pots) else "") + "</li>")
             if ctx.get("room_type") == "Boss":
-                out.append(f"<li class=deck>덱: {html.escape(deck_text(p))}<br>유물: "
-                           f"{html.escape(', '.join(r.get('name', '?') for r in p.get('relics') or []))}</li>")
+                out.append(f"<li class=deck>덱: {html.escape(deck_text(p))}</li>")
         if len(e["cand_action"]) == 0:
             action, note = int(np.flatnonzero(env.action_masks())[0]), None
         else:
@@ -289,6 +392,8 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
         if note:
             out.append(f"<li>{note}</li>")
             prev = (len(out) - 1, v)
+            if d in ("combat_play", "card_select") and s.get("enemies"):
+                moved = (len(out) - 1, s)
         last_dec = d
         style.see(s, env._legal().get(action), env.total_floor)
         _, r, term, trunc, info = env.step(action)
@@ -311,7 +416,7 @@ body{{font:14px/1.5 system-ui,sans-serif;max-width:1000px;margin:20px auto;paddi
 summary{{cursor:pointer;padding:4px;background:#eef}} ul{{margin:4px 0 10px}} li{{margin:2px 0}}
 .round{{list-style:none;background:#f7f7f7;padding:4px;margin-top:6px}} .p{{color:#06c}} .alt{{color:#888;font-size:12px}}
 .ctx{{list-style:none;color:#555}} .deck{{list-style:none;color:#363;font-size:13px}}
-.v{{color:#a60;font-size:12px}} .w{{color:#c00;font-size:12px}}</style>
+.v{{color:#a60;font-size:12px}} .fx{{color:#272;font-size:12px}} .w{{color:#c00;font-size:12px}}</style>
 <h1>{title}</h1><p>모델: {ckpt} · 승천 {asc} · 아이언클래드 · %는 모델이 그 행동을 고른 확률<br>
 평가 = 모델이 본 "이 상태에서 앞으로 받을 점수" (승리 +4 · 사망 −1 · 층마다 +0.02 · 막 보스 +0.5). 행동 뒤 평가가 오르면 모델은 그 행동이 판을 좋게 만들었다고 본 것.<br>
 빨간 글씨 = 조금 아까운 행동(진단용, 학습 보상에는 안 들어감)</p>{body}</html>"""
