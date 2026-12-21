@@ -856,7 +856,8 @@ def ppo(a) -> None:
     torch.set_num_threads(1)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = load(a.init, dev) if a.init else EntityPolicy(**SIZES[a.size]).to(dev)
-    anchor = load(a.init, dev).eval() if a.init and a.anchor_coef > 0 else None
+    ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
+    anchor = load(ref, dev).eval() if ref and a.anchor_coef > 0 else None
     if a.freeze_cand_values:  # control run: the per-candidate engine values stay unused (weights stay 0)
         model.cand_num.requires_grad_(False)
     if not a.obs_v3:  # observation v3 stays unused unless asked for (its layer stays 0): older runs resume unchanged
@@ -887,6 +888,12 @@ def ppo(a) -> None:
         col.strict = a.alternate
     else:
         col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
+    if getattr(a, "priority", "normal") != "normal":
+        # The acting thread is what 32 engines wait for: alone its forward takes 0.9 ms, in training 1.4 ms
+        # (12-21), descheduled among 64 busy engine and worker processes. Set after the workers started:
+        # on Windows a child of a NORMAL / ABOVE / HIGH parent starts at NORMAL whatever the parent's class.
+        import psutil
+        psutil.Process().nice({"above": psutil.ABOVE_NORMAL_PRIORITY_CLASS, "high": psutil.HIGH_PRIORITY_CLASS}[a.priority])
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
     seen = 0  # episodes the curriculum has counted
 
@@ -1235,6 +1242,7 @@ def main() -> None:
             p.add_argument("--aux-boss", type=float, default=0.0,
                            help="weight of the auxiliary 'beats this act's boss' prediction (shared trunk)")
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
+            p.add_argument("--anchor", default=None, help="checkpoint --anchor-coef pulls toward (default: --init)")
             p.add_argument("--anchor-combat", action="store_true",
                            help="--anchor-coef on the decisions inside a fight only: the rest is free to leave the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")
@@ -1262,6 +1270,8 @@ def main() -> None:
                            help="--overlap: ... or until this share of the engines is waiting")
             p.add_argument("--infer-threads", type=int, default=1,
                            help="--overlap: acting threads (each takes the rows that wait when it is free)")
+            p.add_argument("--priority", default="normal", choices=("normal", "above", "high"),
+                           help="Windows priority class of the learner process (it runs the acting thread)")
             p.add_argument("--alternate", action="store_true",
                            help="--overlap: the engines wait during the update (acting and learning do not share the GPU)")
             p.add_argument("--overlap", action="store_true",

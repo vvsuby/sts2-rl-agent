@@ -41,7 +41,7 @@ ev() {  # ev <checkpoint> <result.json> <ascension> <baseline.json> [<checkpoint
   for try in 1 2; do
     since=$(date '+%Y-%m-%dT%H:%M:%S')
     # to a file, not a pipe: workers left behind would hold a pipe open and this line would wait for them
-    timeout $EVAL_TIMEOUT $PY scripts/eval_rules.py $1 $EVAL_RUNS 6 $2 none $3 $5 > $out/eval.log 2>&1
+    timeout $EVAL_TIMEOUT $PY scripts/eval_rules.py $1 $EVAL_RUNS ${EVAL_WORKERS:-6} $2 none $3 $5 > $out/eval.log 2>&1
     line=$(tail -1 $out/eval.log)
     echo "$line" | cut -c1-400
     case "$line" in rules*) $PY scripts/paired.py $4 $2; build $2; return 0;; esac
@@ -81,10 +81,15 @@ for T in $targets; do
   done
   sleep 45                                      # the trainer and keep_running.ps1 leave
   ck=$(ls -t $out/ppo_*.pt | head -1); name=${tag}_$(basename $ck .pt)
+  if [ -n "$AVG" ]; then  # AVG=10: the mean of the last 10 numbered checkpoints plays instead (scripts/avg_ckpt.py)
+    avg=$out/avg${AVG}_$(basename $ck .pt | sed 's/^ppo_//').pt
+    $PY scripts/avg_ckpt.py $avg $(ls -t $out/ppo_*.pt | head -$AVG | tac)
+    ck=$avg; name=${tag}_$(basename $avg .pt)
+  fi
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k trained; evaluating $ck"
   grep "^update=" $out/stdout.log | tail -1 | grep -o "update=[0-9]*\|steps=[0-9]*\|sps=[0-9.]*\|asc_[a-z_]*=[0-9.A-Za-z]*\|\bp_[a-z]*=[0-9.e-]*\|bias_[a-z]*=[0-9.e-]*\|boss2_win=[0-9.e-]*\|approx_kl=[0-9.e-]*\| lr=[0-9.e-]*\| win=[0-9.]*\| floor=[0-9.]*" | tr '\n' ' '; echo
   ev $ck results/eval/${name}_dev$EVAL_RUNS.json 10 $BASELINE
-  ev $ck results/eval/${name}_a0_dev$EVAL_RUNS.json 0 $BASELINE_A0
+  [ -z "$SKIP_A0" ] && ev $ck results/eval/${name}_a0_dev$EVAL_RUNS.json 0 $BASELINE_A0
   [ -f "$FIGHT_BASE" ] && ev $FIGHT_BASE results/eval/${name}_fights_dev$EVAL_RUNS.json 10 $BASELINE $ck
   echo "$name" > $out/seg_$T.done
   echo "--- $(date '+%m-%d %H:%M:%S') segment $k done"
