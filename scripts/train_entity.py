@@ -36,7 +36,7 @@ import torch
 import torch.nn.functional as F
 
 from sts2_env.game.entities import KEEP_ALIVE
-from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, mixed_log_softmax, n_params
+from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, hl_loss, mixed_log_softmax, n_params
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
 TRAIN_SEED_MIN = 10_000_000
@@ -72,9 +72,10 @@ def swap(tmp: str, path: str) -> None:
 ZERO_INIT = ("cand_num.", "num3.", "boss_head.", "alive_bias", "id_emb2.", "stat_emb.")
 
 
-def load(path: str, device="cpu") -> EntityPolicy:
+def load(path: str, device="cpu", hl: dict | None = None) -> EntityPolicy:
+    """hl (hl_bins, hl_range): a scalar critic's checkpoint gets HL-Gauss heads that start at its values."""
     ck = torch.load(path, map_location=device, weights_only=False)
-    m = EntityPolicy(**ck["config"]).to(device)
+    m = EntityPolicy(**{**ck["config"], **(hl if hl and "hl_bins" not in ck["config"] else {})}).to(device)
     missing, unexpected = m.load_state_dict(ck["state"], strict=False)
     # Layers added later start at zero (EntityPolicy.cand_num), so older checkpoints act unchanged.
     if unexpected or any(not k.startswith(ZERO_INIT) for k in missing):
@@ -856,7 +857,8 @@ def ppo(a) -> None:
     # team of OpenMP workers spinning: 15.7 cores for nothing (12-18, 32 engines; same steps per second with 1).
     torch.set_num_threads(1)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    model = load(a.init, dev) if a.init else EntityPolicy(**SIZES[a.size]).to(dev)
+    hl = dict(hl_bins=a.hl_bins, hl_range=[float(x) for x in a.hl_range.split(",")]) if getattr(a, "hl_bins", 0) else {}
+    model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     anchor = load(ref, dev).eval() if ref and a.anchor_coef > 0 else None
     if a.freeze_cand_values:  # control run: the per-candidate engine values stay unused (weights stay 0)
@@ -1034,6 +1036,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
     ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
     aux_coef = getattr(a, "aux_boss", 0.0)
+    hl = bool(getattr(model, "hl_bins", 0))
     boss_all = torch.tensor([t.get("boss", -1.0) for t in data], device=dev) if aux_coef else None
     # Sums stay on the GPU and are read once per minibatch (the KL stop) and once at the end: reading a number
     # waits for the GPU, and ten reads per piece kept the next piece's padding from overlapping with the
@@ -1057,10 +1060,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 w = len(ids) / len(mb_ids)
                 b = collate([data[j]["obs"] for j in ids], dev)
                 sel = torch.as_tensor(ids, device=dev)
-                if aux_coef:
-                    logits, value, boss_logit = model(b, aux=True)
-                else:
-                    logits, value = model(b)
+                res_m = model(b, aux=bool(aux_coef), dist=hl)
+                logits, value = res_m[0], res_m[1]
+                boss_logit = res_m[2] if aux_coef else None
                 logp_all = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0))
                 logp = logp_all.gather(1, k_all[sel][:, None]).squeeze(1)
                 log_ratio = logp - logp_old[sel]
@@ -1068,6 +1070,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 A = adv[sel]
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
                 vf = F.mse_loss(value, ret_all[sel])
+                vloss = hl_loss(res_m[-1], ret_all[sel], model.hl_edges) if hl else vf  # --hl-bins: cross-entropy
                 p = logp_all.exp()
                 ent_s = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1)
                 ent = ent_s.mean()
@@ -1076,7 +1079,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
                 ooc = getattr(a, "ent_coef_ooc", None)
                 coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
-                loss = pg + a.vf_coef * vf - (coef * ent_s).mean()
+                loss = pg + a.vf_coef * vloss - (coef * ent_s).mean()
                 flag = b["cand_flag"]  # entities.KEEP_ALIVE options: their probability goes in the log (and to hold_open)
                 with torch.no_grad():
                     own = torch.softmax(logits.float(), -1)  # the policy's own, without --explore-eps
@@ -1084,7 +1087,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                     alive[0] += (own.unsqueeze(-1) * hot).sum((0, 1))
                     alive[1] += hot.sum((0, 1))
                 if value_only:  # --value-warmup: fit the critic to new rewards before it steers the policy
-                    loss = a.vf_coef * vf
+                    loss = a.vf_coef * vloss
                 if aux_coef:
                     y = boss_all[sel]
                     known = (y >= 0).float()  # a piece without a known label adds 0
@@ -1104,6 +1107,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 with torch.no_grad():
                     out["pg"] += w * pg
                     out["vf"] += w * vf
+                    if hl:
+                        out["vf_ce"] += w * vloss
                     out["ent"] += w * ent
                     c = combat.float()
                     out["ent_combat"] += w * (ent_s * c).sum() / c.sum().clamp(min=1)
@@ -1225,6 +1230,10 @@ def main() -> None:
         p.add_argument("--epochs", type=int, default=3)
         p.add_argument("--minibatch", type=int, default=512)
         p.add_argument("--vf-coef", type=float, default=0.5)
+        p.add_argument("--hl-bins", type=int, default=0,
+                       help="HL-Gauss critic: value heads give logits over this many bins of the return, trained by "
+                            "cross-entropy (0 = scalar critic, MSE); a scalar checkpoint's heads start at its values")
+        p.add_argument("--hl-range", default="-4,12", help="--hl-bins: the return range the bins cover")
         p.add_argument("--seed", type=int, default=0)
         p.add_argument("--resume", action="store_true", help="continue from <out>/last.pt (model + optimizer)")
         p.add_argument("--min-free-gb", type=float, default=3.0, help="save and stop below this much free RAM")

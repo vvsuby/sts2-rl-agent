@@ -6,21 +6,49 @@ from the same place and draws the same training seeds; train it with --resume (t
     python scripts/fork_run.py runs/long14 runs/p2_control runs/long14/ppo_389639550.pt
 
 Without the copy a fork would start its curriculum at Ascension 0 (long14's stood at 9) and play no boss
-restarts until new saves had piled up."""
+restarts until new saves had piled up.
+
+    python scripts/fork_run.py runs/long14 runs/p2_hl runs/long14/ppo_389639550.pt --hl-bins 160 [--hl-range -4,12]
+
+gives the fork HL-Gauss value heads that start at the scalar critic's values (entity_model.hl_from_scalar);
+Adam starts over for their last layers only. Train it with the same --hl-bins / --hl-range."""
 import os
 import shutil
 import sys
 
 import torch
 
-src, out = sys.argv[1], sys.argv[2]
-weights = sys.argv[3] if len(sys.argv) > 3 else None
+args = sys.argv[1:]
+hl = {}
+if "--hl-bins" in args:
+    i = args.index("--hl-bins")
+    hl["hl_bins"] = int(args[i + 1])
+    del args[i:i + 2]
+if "--hl-range" in args:
+    i = args.index("--hl-range")
+    hl["hl_range"] = [float(x) for x in args[i + 1].split(",")]
+    del args[i:i + 2]
+src, out = args[0], args[1]
+weights = args[2] if len(args) > 2 else None
 os.makedirs(out)  # not over an existing run
 ck = torch.load(os.path.join(src, "last.pt"), map_location="cpu", weights_only=False)
 if weights:
     w = torch.load(weights, map_location="cpu", weights_only=False)
     assert w["config"] == ck["config"], "the checkpoint is of another model size"
     ck["state"] = w["state"]
+if hl:
+    from sts2_env.game.entity_model import EntityPolicy
+    model = EntityPolicy(**ck["config"], **hl)
+    names = [n for n, _ in model.named_parameters()]
+    before = {k: tuple(v.shape) for k, v in ck["state"].items()}
+    model.load_state_dict(ck["state"])  # the scalar heads become HL heads
+    ck["state"], ck["config"] = model.state_dict(), model.config
+    if "opt" in ck:  # one group, every parameter in model order (train_entity: nothing frozen in these runs)
+        o = ck["opt"]
+        assert len(o["param_groups"]) == 1 and len(o["param_groups"][0]["params"]) == len(names), "frozen parameters?"
+        for i, n in enumerate(names):
+            if before.get(n) != tuple(ck["state"][n].shape):
+                o["state"].pop(i, None)  # Adam starts this one over (step 0, zero moments)
 m = ck["meta"]
 ck["meta"] = {**m, "steps": 0, "update": 0, "episodes": 0,
               "forked_from": {"run": os.path.basename(src), "at_steps": m.get("steps"),
@@ -29,5 +57,6 @@ torch.save(ck, os.path.join(out, "last.pt"))
 shutil.copytree(os.path.join(src, "boss_saves"), os.path.join(out, "boss_saves"))
 asc = (m.get("state") or {}).get("asc", {})
 print(f"{out}: weights {ck['meta']['forked_from']['weights']}, optimizer {'yes' if 'opt' in ck else 'no'}, "
+      f"{'HL-Gauss ' + str(hl) + ', ' if hl else ''}"
       f"curriculum frontier {asc.get('frontier')}, kl_ema {(m.get('state') or {}).get('kl_ema')}, "
       f"{len(os.listdir(os.path.join(out, 'boss_saves')))} boss-save files")

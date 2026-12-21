@@ -23,9 +23,17 @@ MAX_SLOT = 8
 
 
 class EntityPolicy(nn.Module):
-    def __init__(self, d: int = 128, layers: int = 4, heads: int = 4):
+    def __init__(self, d: int = 128, layers: int = 4, heads: int = 4, hl_bins: int = 0, hl_range=(-4.0, 12.0)):
         super().__init__()
         self.config = dict(d=d, layers=layers, heads=heads)
+        # HL-Gauss critic (Stop Regressing, 2024): the value heads give logits over hl_bins equal bins of the
+        # return on hl_range, trained by cross-entropy (hl_loss); the value is the mean. 0 = the scalar critic.
+        self.hl_bins = hl_bins
+        if hl_bins:
+            self.config.update(hl_bins=hl_bins, hl_range=tuple(float(x) for x in hl_range))
+            edges = torch.linspace(float(hl_range[0]), float(hl_range[1]), hl_bins + 1)
+            self.register_buffer("hl_edges", edges)
+            self.register_buffer("hl_centers", (edges[:-1] + edges[1:]) / 2)
         self.id_emb = nn.Embedding(VOCAB, d, padding_idx=0)
         self.type_emb = nn.Embedding(len(TYPES), d)
         self.slot_emb = nn.Embedding(MAX_SLOT, d)
@@ -51,10 +59,10 @@ class EntityPolicy(nn.Module):
         nn.init.zeros_(self.id_emb2.weight)
         nn.init.zeros_(self.stat_emb.weight)
         self.score = nn.Sequential(nn.Linear(4 * d, d), nn.GELU(), nn.Linear(d, 1))
-        self.value = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+        self.value = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, hl_bins or 1))
         # Out-of-combat decisions (map, rest, card pick, shop) get their own critic: their returns
         # (the --ooc-chain) span floors, not one fight. Copied from value when loading older checkpoints.
-        self.value_ooc = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
+        self.value_ooc = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, hl_bins or 1))
         # Auxiliary: logit of "this run beats the boss of the act it is in" (train_entity --aux-boss).
         self.boss_head = nn.Sequential(nn.Linear(d, d), nn.GELU(), nn.Linear(d, 1))
         # A logit offset per entities.KEEP_ALIVE option (cand_flag; slot 0 = every other candidate, always 0).
@@ -70,11 +78,18 @@ class EntityPolicy(nn.Module):
             w = state.get(key)
             if w is not None and w.shape[1] < width:  # columns added later: zero weights, same outputs
                 state[key] = torch.cat([w, w.new_zeros(w.shape[0], width - w.shape[1])], 1)
+        if self.hl_bins:
+            for head in ("value", "value_ooc"):
+                w, b = state.get(head + ".2.weight"), state.get(head + ".2.bias")
+                if w is not None and w.shape[0] == 1:  # a scalar critic's checkpoint
+                    state[head + ".2.weight"], state[head + ".2.bias"] = hl_from_scalar(w, b, self.hl_centers)
+            state.setdefault("hl_edges", self.hl_edges)
+            state.setdefault("hl_centers", self.hl_centers)
         return super().load_state_dict(state, strict, **kw)
 
-    def forward(self, b: dict[str, torch.Tensor], aux: bool = False):
+    def forward(self, b: dict[str, torch.Tensor], aux: bool = False, dist: bool = False):
         """(logits [B, C], -1e9 on padding so masked terms stay finite in gradients, value [B]);
-        with aux, also the boss logit [B]."""
+        with aux, also the boss logit [B]; with dist, last the value logits [B, hl_bins] (None without HL)."""
         B, T = b["tok_id"].shape
         stats = self.stat_emb(b["tok_stat"].reshape(B * T, -1), per_sample_weights=b["tok_stat_val"].reshape(B * T, -1))
         x = (self.id_emb(b["tok_id"]) + self.id_emb2(b["tok_id2"]) + self.type_emb(b["tok_type"])
@@ -95,10 +110,42 @@ class EntityPolicy(nn.Module):
                            g.unsqueeze(1).expand(-1, C, -1)], -1)
         logits = (self.score(feats).squeeze(-1) + self.alive_bias[b["cand_flag"]]).masked_fill(~b["cand_mask"], -1e9)
         combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
-        value = torch.where(combat, self.value(g).squeeze(-1), self.value_ooc(g).squeeze(-1))
-        if aux:
-            return logits, value, self.boss_head(g).squeeze(-1)
-        return logits, value
+        vl = None
+        if self.hl_bins:  # in float32: the logits of a converted scalar head are large (hl_from_scalar)
+            with torch.autocast(g.device.type, enabled=False):
+                gf = g.float()
+                vl = torch.where(combat[:, None], self.value(gf), self.value_ooc(gf))
+                value = torch.softmax(vl, -1) @ self.hl_centers
+        else:
+            value = torch.where(combat, self.value(g).squeeze(-1), self.value_ooc(g).squeeze(-1))
+        out = (logits, value) + ((self.boss_head(g).squeeze(-1),) if aux else ())
+        return out + (vl,) if dist else out
+
+
+HL_INIT_SD = 1.0  # width of the normal curve a scalar critic's value becomes (hl_from_scalar)
+
+
+def hl_from_scalar(w: torch.Tensor, b: torch.Tensor, centers: torch.Tensor, sd: float = HL_INIT_SD):
+    """Final layer (weight [K, d], bias [K]) whose bin logits are those of a normal curve of width sd centred
+    on the scalar head's value v = w @ h + b: -(c - v)^2 / 2sd^2 = c v / sd^2 - c^2 / 2sd^2 - v^2 / 2sd^2, and
+    the last term is the same for every bin, so softmax drops it. The mean over the bins is then v (inside the
+    range, a few sd from its ends): the critic starts where the scalar one was."""
+    c = centers.to(w.device, w.dtype)[:, None]
+    return c * w / sd ** 2, (c[:, 0] * b) / sd ** 2 - c[:, 0] ** 2 / (2 * sd ** 2)
+
+
+def hl_target(ret: torch.Tensor, edges: torch.Tensor, sigma: float) -> torch.Tensor:
+    """HL-Gauss target: the mass of a normal(ret, sigma) in each bin; the mass beyond the range goes to the
+    end bins, so every row sums to 1."""
+    cdf = torch.special.ndtr((edges[None, 1:-1] - ret[:, None]) / sigma)  # inner edges
+    cdf = torch.cat([torch.zeros_like(cdf[:, :1]), cdf, torch.ones_like(cdf[:, :1])], 1)
+    return cdf[:, 1:] - cdf[:, :-1]
+
+
+def hl_loss(vl: torch.Tensor, ret: torch.Tensor, edges: torch.Tensor, sigma_bins: float = 0.75) -> torch.Tensor:
+    """Cross-entropy of the value logits [B, K] against hl_target; sigma = sigma_bins bin widths (the paper's 0.75)."""
+    sigma = sigma_bins * float(edges[1] - edges[0])
+    return -(hl_target(ret.float(), edges, sigma) * torch.log_softmax(vl.float(), -1)).sum(-1).mean()
 
 
 def make(size: str = "student") -> EntityPolicy:

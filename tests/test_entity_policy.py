@@ -569,3 +569,69 @@ def test_old_checkpoint_scores_unchanged_with_v4_inputs():
     assert x["tok_stat"].any() and x["tok_num3"][:, PILE0:].any()
     with torch.no_grad():
         assert torch.equal(m2(collate([x]))[0], m2(collate([bare]))[0])
+
+
+def test_hl_critic_starts_at_the_scalar_critics_values():
+    """--hl-bins from a scalar checkpoint: the same logits, and the mean over the bins is the old value."""
+    xs = [encode_entities(s, legal_actions(s)) for s in STATES.values() if legal_actions(s)]
+    b = collate(xs)
+    torch.manual_seed(0)
+    old = EntityPolicy(d=32, layers=1, heads=2)
+    with torch.no_grad():  # values a few units apart, like real returns
+        for head, bias in ((old.value, 2.0), (old.value_ooc, 3.0)):
+            head[2].weight.mul_(4)
+            head[2].bias.fill_(bias)
+    new = EntityPolicy(d=32, layers=1, heads=2, hl_bins=160)
+    new.load_state_dict(old.state_dict())
+    with torch.no_grad():
+        (lo, vo), (ln, vn, dist) = old(b), new(b, dist=True)
+    assert torch.equal(lo, ln) and dist.shape == (len(xs), 160)
+    inside = (vo > -0.5) & (vo < 8.5)  # 3.5 widths of the starting curve from the range's ends
+    assert inside.float().mean() > 0.8 and vo[inside].std() > 0.3
+    assert torch.allclose(vo[inside], vn[inside], atol=2e-3)
+
+
+def test_hl_target_is_a_normal_curve_folded_into_the_bins():
+    from sts2_env.game.entity_model import hl_loss, hl_target
+    edges = torch.linspace(-4, 12, 161)
+    centers = (edges[:-1] + edges[1:]) / 2
+    t = hl_target(torch.tensor([-10.0, 0.33, 5.0, 30.0]), edges, 0.075)
+    assert torch.allclose(t.sum(-1), torch.ones(4))
+    assert t[0, 0] > 0.999 and t[3, -1] > 0.999  # beyond the range: the end bin
+    assert abs(float(t[1] @ centers) - 0.33) < 1e-3 and abs(float(t[2] @ centers) - 5.0) < 1e-3
+    ret = torch.tensor([0.33])
+    assert hl_loss(torch.log(t[1:2] + 1e-9), ret, edges) < hl_loss(torch.zeros(1, 160), ret, edges)
+
+
+def test_fork_with_hl_heads_keeps_adam_for_every_other_parameter(tmp_path):
+    """scripts/fork_run.py --hl-bins: HL heads that start at the old values; Adam's moments stay for every
+    parameter whose shape did not change, and the optimizer of the HL model loads them."""
+    import os
+    import subprocess
+    import sys
+    root = Path(__file__).parent.parent
+    m = EntityPolicy(d=32, layers=1, heads=2)
+    opt = torch.optim.AdamW(m.parameters(), lr=1e-3, weight_decay=0.0)
+    xs = [encode_entities(s, legal_actions(s)) for s in STATES.values() if legal_actions(s)]
+    logits, value = m(collate(xs))
+    (logits[collate(xs)["cand_mask"]].mean() + value.mean()).backward()
+    opt.step()
+    src = tmp_path / "src"
+    (src / "boss_saves").mkdir(parents=True)
+    torch.save({"config": m.config, "state": m.state_dict(), "opt": opt.state_dict(), "meta": {"steps": 5}},
+               src / "last.pt")
+    out = tmp_path / "fork"
+    subprocess.run([sys.executable, str(root / "scripts" / "fork_run.py"), str(src), str(out), "--hl-bins", "16"],
+                   check=True, env={**os.environ, "PYTHONPATH": str(root)})
+    ck = torch.load(out / "last.pt", weights_only=False)
+    assert ck["config"]["hl_bins"] == 16 and ck["meta"]["steps"] == 0
+    hl = EntityPolicy(**ck["config"])
+    hl.load_state_dict(ck["state"])
+    names = [n for n, _ in hl.named_parameters()]
+    changed = {i for i, n in enumerate(names) if n.startswith(("value.2.", "value_ooc.2."))}
+    had = set(opt.state_dict()["state"])  # Adam keeps moments only for parameters that had a gradient
+    assert len(changed) == 4 and set(ck["opt"]["state"]) == had - changed and had & changed
+    opt2 = torch.optim.AdamW(hl.parameters(), lr=1e-3, weight_decay=0.0)
+    opt2.load_state_dict(ck["opt"])
+    with torch.no_grad():
+        assert torch.allclose(hl(collate(xs))[1], m(collate(xs))[1], atol=0.05)
