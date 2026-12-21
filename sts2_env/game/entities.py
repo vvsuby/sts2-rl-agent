@@ -60,6 +60,11 @@ PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
 ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
 EXPLORE_DECISIONS = ("rest_site",)  # decisions train_entity --explore-eps keeps from collapsing
+# The privileged critic (train_entity --priv-critic): the first PRIV_MAX cards of the draw pile in draw order,
+# from the sts2-cli-priv engine with STS2_PRIVILEGED=1 ("draw_order"), become the p_ token arrays. Only the
+# value heads read them (EntityPolicy.priv); the policy never does, and play and evaluation never have them.
+PRIV_MAX = 10
+PRIV_KEYS = ("tok_type", "tok_id", "tok_id2", "tok_num", "tok_num3", "tok_stat", "tok_stat_val")
 # Options a policy trained only where they do not pay drops to a probability of ~0 and then never
 # tries again (long12, 12-18: an Elite node 0.01%, Smith 0 of 582, card removal 0.07%). Candidates
 # flagged here keep a small probability (train_entity --floor): cand_flag = 1 + index, 0 for the rest.
@@ -497,7 +502,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         src.append(s)
         tgt.append(t)
         action.append(a)
-    return {
+    out = {
         "tok_type": np.asarray(tk.type, np.int64), "tok_id": np.asarray(tk.id, np.int64),
         "tok_slot": np.asarray(tk.slot, np.int64), "tok_num": np.stack(tk.num), "tok_num3": np.stack(tk.num3),
         "tok_id2": np.asarray(tk.id2, np.int32), "tok_stat": np.stack(tk.stat), "tok_stat_val": np.stack(tk.stat_val),
@@ -508,3 +513,12 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         "cand_num": np.asarray(cnum, np.float32).reshape(-1, CAND_DIM),
         "cand_flag": np.asarray(flag, np.int64),
     }
+    if d == "combat_play" and state.get("draw_order"):  # PRIV_MAX: for the critic only
+        pt = _Tokens()
+        for c in state["draw_order"][:PRIV_MAX]:
+            pt.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c), stats=_card_stats(c))
+        out.update({"p_tok_type": np.asarray(pt.type, np.int64), "p_tok_id": np.asarray(pt.id, np.int64),
+                    "p_tok_id2": np.asarray(pt.id2, np.int32), "p_tok_num": np.stack(pt.num),
+                    "p_tok_num3": np.stack(pt.num3), "p_tok_stat": np.stack(pt.stat),
+                    "p_tok_stat_val": np.stack(pt.stat_val)})
+    return out

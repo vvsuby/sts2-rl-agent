@@ -75,7 +75,7 @@ ZERO_INIT = ("cand_num.", "num3.", "boss_head.", "alive_bias", "id_emb2.", "stat
 def load(path: str, device="cpu", hl: dict | None = None) -> EntityPolicy:
     """hl (hl_bins, hl_range): a scalar critic's checkpoint gets HL-Gauss heads that start at its values."""
     ck = torch.load(path, map_location=device, weights_only=False)
-    m = EntityPolicy(**{**ck["config"], **(hl if hl and "hl_bins" not in ck["config"] else {})}).to(device)
+    m = EntityPolicy(**{**ck["config"], **({k: v for k, v in hl.items() if k not in ck["config"]} if hl else {})}).to(device)
     missing, unexpected = m.load_state_dict(ck["state"], strict=False)
     # Layers added later start at zero (EntityPolicy.cand_num), so older checkpoints act unchanged.
     if unexpected or any(not k.startswith(ZERO_INIT) for k in missing):
@@ -604,6 +604,23 @@ class SharedCollector:
                 p.terminate()
 
 
+def _priv_values(model, trajs, dev, amp, n: int = 1024) -> dict:
+    """--priv-critic: the steps whose observation carries the draw order (entities.PRIV_MAX) get the privileged
+    critic's value before the advantages; the actor only has the plain one (its rows in shared memory carry no p_
+    tokens). The bootstrap value at a cut stays the actor's: ponytail, ~32 of 32768 steps per update; send the
+    cut's observation to the learner if that ever matters. priv_dv: mean |privileged - actor's value|."""
+    steps = [t for tr in trajs.values() for t in tr if "p_tok_id" in t["obs"]]
+    model.eval()
+    dv = 0.0
+    with torch.no_grad(), amp:
+        for i in range(0, len(steps), n):
+            part = steps[i:i + n]
+            for t, v in zip(part, model(collate([t["obs"] for t in part], dev))[1].float().tolist()):
+                dv += abs(v - t["value"])
+                t["value"] = v
+    return {"priv_steps": len(steps), "priv_dv": dv / max(len(steps), 1)}
+
+
 def _gae(trajs, last_values, gamma, lam):
     """Flatten trajectories with advantages and returns."""
     out = []
@@ -858,6 +875,9 @@ def ppo(a) -> None:
     torch.set_num_threads(1)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     hl = dict(hl_bins=a.hl_bins, hl_range=[float(x) for x in a.hl_range.split(",")]) if getattr(a, "hl_bins", 0) else {}
+    if getattr(a, "priv_critic", False):  # the engines this process starts send the draw order (sts2-cli-priv)
+        hl["priv"] = True
+        os.environ["STS2_PRIVILEGED"] = "1"
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     anchor = load(ref, dev).eval() if ref and a.anchor_coef > 0 else None
@@ -935,9 +955,10 @@ def ppo(a) -> None:
             t = time.time()
             if getattr(a, "aux_boss", 0):
                 _boss_labels(trajs)
+            priv = _priv_values(model, trajs, dev, amp) if getattr(a, "priv_critic", False) else {}
             data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
-            stats = update(data)
+            stats = {**update(data), **priv}
             update_s = time.time() - t
             warm = run.upd < a.value_warmup
             # Before the actor takes the weights: it plays the next rollout with the offsets the next update reads.
@@ -1037,6 +1058,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
     ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
     aux_coef = getattr(a, "aux_boss", 0.0)
     hl = bool(getattr(model, "hl_bins", 0))
+    priv = bool(getattr(model, "priv", False))
     boss_all = torch.tensor([t.get("boss", -1.0) for t in data], device=dev) if aux_coef else None
     # Sums stay on the GPU and are read once per minibatch (the KL stop) and once at the end: reading a number
     # waits for the GPU, and ten reads per piece kept the next piece's padding from overlapping with the
@@ -1060,9 +1082,10 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 w = len(ids) / len(mb_ids)
                 b = collate([data[j]["obs"] for j in ids], dev)
                 sel = torch.as_tensor(ids, device=dev)
-                res_m = model(b, aux=bool(aux_coef), dist=hl)
+                res_m = model(b, aux=bool(aux_coef), dist=hl, plain=priv)
                 logits, value = res_m[0], res_m[1]
                 boss_logit = res_m[2] if aux_coef else None
+                i_vl = 2 + bool(aux_coef)  # then the value logits (--hl-bins), then the plain critic's (--priv-critic)
                 logp_all = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0))
                 logp = logp_all.gather(1, k_all[sel][:, None]).squeeze(1)
                 log_ratio = logp - logp_old[sel]
@@ -1070,7 +1093,12 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 A = adv[sel]
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
                 vf = F.mse_loss(value, ret_all[sel])
-                vloss = hl_loss(res_m[-1], ret_all[sel], model.hl_edges) if hl else vf  # --hl-bins: cross-entropy
+                vloss = hl_loss(res_m[i_vl], ret_all[sel], model.hl_edges) if hl else vf  # --hl-bins: cross-entropy
+                if priv:  # the plain heads (the actor's value; play without the draw order) learn the same returns
+                    v0, vl0 = res_m[i_vl + hl], res_m[i_vl + hl + 1]
+                    vf0 = F.mse_loss(v0, ret_all[sel])
+                    vloss = (vloss + (hl_loss(vl0, ret_all[sel], model.hl_edges) if hl else vf0)) / 2
+                    out["vf_plain"] += w * vf0.detach()
                 p = logp_all.exp()
                 ent_s = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1)
                 ent = ent_s.mean()
@@ -1130,7 +1158,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                 break
             if value_only:  # the critic's heads only: through the trunk the value loss alone moved the policy
                 for name, q in model.named_parameters():  # (a KL of 0.004 in one update, 12-18)
-                    if not name.startswith(("value.", "value_ooc.")):
+                    if not name.startswith(("value.", "value_ooc.", "priv_")):
                         q.grad = None
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
             opt.step()
@@ -1234,6 +1262,10 @@ def main() -> None:
                        help="HL-Gauss critic: value heads give logits over this many bins of the return, trained by "
                             "cross-entropy (0 = scalar critic, MSE); a scalar checkpoint's heads start at its values")
         p.add_argument("--hl-range", default="-4,12", help="--hl-bins: the return range the bins cover")
+        p.add_argument("--priv-critic", action="store_true",
+                       help="privileged critic: in fights the value heads also read the next cards of the draw pile "
+                            "(engine sts2-cli-priv as STS2_CLI_DIR; this sets STS2_PRIVILEGED=1 for its engines); "
+                            "the policy never does. Start the run with fork_run.py --priv")
         p.add_argument("--seed", type=int, default=0)
         p.add_argument("--resume", action="store_true", help="continue from <out>/last.pt (model + optimizer)")
         p.add_argument("--min-free-gb", type=float, default=3.0, help="save and stop below this much free RAM")

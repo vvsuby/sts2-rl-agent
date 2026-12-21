@@ -1,0 +1,49 @@
+Privileged critic (train_entity --priv-critic) on top of sts2-cli fec723a + patches/sts2-cli-fec723a.patch: with
+STS2_PRIVILEGED=1 in its environment a fight's state also carries "draw_order", the first 10 cards of the draw pile
+in the order they will be drawn (Cards[0] first, as CardPileCmd.Draw takes them). Without the variable the engine
+is the same as the training engine. train_entity --priv-critic sets it for its own engines only: evaluation and
+play never get the draw order, and in training only the value heads read it (EntityPolicy priv).
+Build: "C:/Program Files/dotnet/dotnet.exe" build src/Sts2Headless/Sts2Headless.csproj (the SDK; .dotnet9 is a runtime only).
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-priv.patch   then rebuild (CRLF sources).
+Check (12-21): seed 1000005 with random play, 3 turns ended with 5+ cards in the draw pile: each next hand held the
+first 5 cards of the draw order.
+
+diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-priv/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli/src/Sts2Headless/RunSimulator.cs	2026-12-18 22:02:34.867565300 +0900
++++ sts2-cli-priv/src/Sts2Headless/RunSimulator.cs	2026-12-21 19:43:29.994532600 +0900
+@@ -2486,6 +2486,7 @@
+             ["discard_pile"] = PileCards(pcs?.DiscardPile),
+             ["exhaust_pile"] = PileCards(pcs?.ExhaustPile),
+         };
++        if (Privileged) result["draw_order"] = PileCards(pcs?.DrawPile, inOrder: true, max: 10);
+ 
+         // Character-specific mechanics
+         try
+@@ -3288,12 +3289,18 @@
+     // A pile as the player sees it on opening it: its cards, sorted by id so the draw order is not given
+     // away (the game sorts the draw pile it shows as well). Each with enough to tell it from the deck's
+     // copies and to describe one the deck does not hold (a status card, a card made during the fight).
+-    private List<Dictionary<string, object?>> PileCards(CardPile? pile)
++    // sts2-rl-agent privileged critic (train_entity --priv-critic): with STS2_PRIVILEGED=1 a fight's state also
++    // carries the top of the draw pile in draw order ("draw_order"); the agent's critic reads it while training,
++    // its policy never does. Unset, the state is as before.
++    private static readonly bool Privileged = Environment.GetEnvironmentVariable("STS2_PRIVILEGED") == "1";
++
++    private List<Dictionary<string, object?>> PileCards(CardPile? pile, bool inOrder = false, int max = int.MaxValue)
+     {
+         var cards = new List<Dictionary<string, object?>>();
+         if (pile?.Cards == null) return cards;
+         foreach (var c in pile.Cards)
+         {
++            if (cards.Count >= max) break;
+             if (c == null) continue;
+             var stats = new Dictionary<string, object?>();
+             try { foreach (var dv in c.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
+@@ -3312,6 +3319,7 @@
+                 card["enchantment"] = _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title");
+             cards.Add(card);
+         }
++        if (inOrder) return cards;  // Cards[0] is drawn next (CardPileCmd.Draw)
+         return cards.OrderBy(d => (string)d["id"]!, StringComparer.Ordinal).ThenBy(d => (bool)d["upgraded"]!).ToList();
+     }
+ 

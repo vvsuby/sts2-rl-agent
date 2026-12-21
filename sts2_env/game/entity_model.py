@@ -12,8 +12,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, STAT_SLOTS, STAT_VOCAB, TYPES,
-                                    VOCAB)
+from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, PRIV_KEYS, PRIV_MAX, STAT_SLOTS,
+                                    STAT_VOCAB, TYPES, VOCAB)
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -23,7 +23,8 @@ MAX_SLOT = 8
 
 
 class EntityPolicy(nn.Module):
-    def __init__(self, d: int = 128, layers: int = 4, heads: int = 4, hl_bins: int = 0, hl_range=(-4.0, 12.0)):
+    def __init__(self, d: int = 128, layers: int = 4, heads: int = 4, hl_bins: int = 0, hl_range=(-4.0, 12.0),
+                 priv: bool = False):
         super().__init__()
         self.config = dict(d=d, layers=layers, heads=heads)
         # HL-Gauss critic (Stop Regressing, 2024): the value heads give logits over hl_bins equal bins of the
@@ -69,6 +70,19 @@ class EntityPolicy(nn.Module):
         # train_entity --floor steers it so the option's mean probability does not sink under the floor.
         # A buffer: it travels with the weights, no optimizer moves it, and it is 0 unless --floor was used.
         self.register_buffer("alive_bias", torch.zeros(1 + len(KEEP_ALIVE)))
+        # Privileged critic (train_entity --priv-critic; the user's go-ahead 12-21): in a fight the value heads also
+        # read the next cards of the draw pile in draw order (the p_ tokens, entities.PRIV_MAX) through one attention
+        # from the global token; the policy reads the plain global token and never sees them. Registered last, so a
+        # fork keeps every other parameter's Adam moments (fork_run.py --priv). The residual starts at zero: the
+        # values start as the plain critic's. Row 0 of priv_pos is a key every row has (no all-masked attention).
+        self.priv = priv
+        if priv:
+            self.config["priv"] = True
+            self.priv_pos = nn.Embedding(PRIV_MAX + 1, d)
+            self.priv_attn = nn.MultiheadAttention(d, heads, batch_first=True)
+            self.priv_out = nn.Sequential(nn.Linear(2 * d, d), nn.GELU(), nn.Linear(d, d))
+            nn.init.zeros_(self.priv_out[2].weight)
+            nn.init.zeros_(self.priv_out[2].bias)
 
     def load_state_dict(self, state, strict: bool = True, **kw):
         state = dict(state)
@@ -85,16 +99,26 @@ class EntityPolicy(nn.Module):
                     state[head + ".2.weight"], state[head + ".2.bias"] = hl_from_scalar(w, b, self.hl_centers)
             state.setdefault("hl_edges", self.hl_edges)
             state.setdefault("hl_centers", self.hl_centers)
+        if self.priv:  # a plain critic's checkpoint: the privileged layers keep their start (a zero residual)
+            for k, v in super().state_dict().items():
+                if k.startswith("priv_"):
+                    state.setdefault(k, v)
         return super().load_state_dict(state, strict, **kw)
 
-    def forward(self, b: dict[str, torch.Tensor], aux: bool = False, dist: bool = False):
+    def _embed(self, b: dict[str, torch.Tensor], p: str = "") -> torch.Tensor:
+        """Token vectors [B, T, d] of the arrays b[p + "tok_..."]; the p_ tokens (privileged) have no slot."""
+        B, T = b[p + "tok_id"].shape
+        stats = self.stat_emb(b[p + "tok_stat"].reshape(B * T, -1), per_sample_weights=b[p + "tok_stat_val"].reshape(B * T, -1))
+        slot = 0 if p else self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1))
+        return (self.id_emb(b[p + "tok_id"]) + self.id_emb2(b[p + "tok_id2"]) + self.type_emb(b[p + "tok_type"])
+                + slot + self.num(b[p + "tok_num"]) + self.num3(b[p + "tok_num3"]) + stats.reshape(B, T, -1))
+
+    def forward(self, b: dict[str, torch.Tensor], aux: bool = False, dist: bool = False, plain: bool = False):
         """(logits [B, C], -1e9 on padding so masked terms stay finite in gradients, value [B]);
-        with aux, also the boss logit [B]; with dist, last the value logits [B, hl_bins] (None without HL)."""
-        B, T = b["tok_id"].shape
-        stats = self.stat_emb(b["tok_stat"].reshape(B * T, -1), per_sample_weights=b["tok_stat_val"].reshape(B * T, -1))
-        x = (self.id_emb(b["tok_id"]) + self.id_emb2(b["tok_id2"]) + self.type_emb(b["tok_type"])
-             + self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1)) + self.num(b["tok_num"]) + self.num3(b["tok_num3"])
-             + stats.reshape(B, T, -1))
+        with aux, also the boss logit [B]; with dist, the value logits [B, hl_bins] (None without HL); with plain,
+        last the value and value logits of the plain critic (without the p_ tokens; the actor's value)."""
+        x = self._embed(b)
+        B = x.shape[0]
         h = self.norm(self.enc(x, src_key_padding_mask=~b["tok_mask"]))
         g = h[:, 0]
         hz = torch.cat([h, torch.zeros_like(h[:, :1])], 1)  # index T = "no token"
@@ -110,16 +134,26 @@ class EntityPolicy(nn.Module):
                            g.unsqueeze(1).expand(-1, C, -1)], -1)
         logits = (self.score(feats).squeeze(-1) + self.alive_bias[b["cand_flag"]]).masked_fill(~b["cand_mask"], -1e9)
         combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
-        vl = None
-        if self.hl_bins:  # in float32: the logits of a converted scalar head are large (hl_from_scalar)
-            with torch.autocast(g.device.type, enabled=False):
-                gf = g.float()
-                vl = torch.where(combat[:, None], self.value(gf), self.value_ooc(gf))
-                value = torch.softmax(vl, -1) @ self.hl_centers
-        else:
-            value = torch.where(combat, self.value(g).squeeze(-1), self.value_ooc(g).squeeze(-1))
+
+        def heads(x):  # (value [B], value logits [B, hl_bins] or None)
+            if self.hl_bins:  # in float32: the logits of a converted scalar head are large (hl_from_scalar)
+                with torch.autocast(x.device.type, enabled=False):
+                    xf = x.float()
+                    vl = torch.where(combat[:, None], self.value(xf), self.value_ooc(xf))
+                    return torch.softmax(vl, -1) @ self.hl_centers, vl
+            return torch.where(combat, self.value(x).squeeze(-1), self.value_ooc(x).squeeze(-1)), None
+
+        gv = g
+        if self.priv and "p_mask" in b:  # the critic's input only: logits and the boss head read g
+            n = b["p_mask"].shape[1]
+            keys = torch.cat([self.priv_pos.weight[:1].expand(B, 1, -1), self._embed(b, "p_") + self.priv_pos.weight[1:n + 1]], 1)
+            ignore = torch.cat([torch.zeros_like(b["p_mask"][:, :1]), ~b["p_mask"]], 1)
+            att = self.priv_attn(g.unsqueeze(1), keys, keys, key_padding_mask=ignore, need_weights=False)[0].squeeze(1)
+            gv = g + b["p_mask"].any(-1, keepdim=True) * self.priv_out(torch.cat([g, att], -1))
+        value, vl = heads(gv)
         out = (logits, value) + ((self.boss_head(g).squeeze(-1),) if aux else ())
-        return out + (vl,) if dist else out
+        out = out + (vl,) if dist else out
+        return out + heads(g) if plain else out
 
 
 HL_INIT_SD = 1.0  # width of the normal curve a scalar critic's value becomes (hl_from_scalar)
@@ -193,6 +227,18 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
             out["cand_flag"][i, :c] = s["cand_flag"]
         out["explore"][i] = s.get("explore", 0.0)
         out["cand_mask"][i, :c] = True
+    P = max((len(s["p_tok_id"]) for s in samples if "p_tok_id" in s), default=0)
+    if P:  # the privileged critic's draw order (entities.PRIV_MAX); p_mask False = no card
+        for k in PRIV_KEYS:
+            ref = next(s["p_" + k] for s in samples if "p_tok_id" in s)
+            out["p_" + k] = np.zeros((B, P) + ref.shape[1:], np.float32 if ref.dtype.kind == "f" else np.int64)
+        out["p_mask"] = np.zeros((B, P), bool)
+        for i, s in enumerate(samples):
+            if "p_tok_id" in s:
+                m = len(s["p_tok_id"])
+                for k in PRIV_KEYS:
+                    out["p_" + k][i, :m] = s["p_" + k]
+                out["p_mask"][i, :m] = True
     return {k: torch.as_tensor(v, device=device) for k, v in out.items()}
 
 
@@ -253,7 +299,8 @@ class GraphedPolicy:
         if g is None:
             return self.model(collate(samples, dev))
         for k, v in collate(samples, "cpu", (self.B, tb, cb)).items():
-            g["in"][k].copy_(v)
+            if k in g["in"]:  # not the p_ tokens (privileged critic): the actor plays and values without them
+                g["in"][k].copy_(v)
         g["graph"].replay()
         n = len(samples)
         return g["logits"][:n, :C].clone(), g["value"][:n].clone()

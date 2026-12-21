@@ -11,7 +11,12 @@ restarts until new saves had piled up.
     python scripts/fork_run.py runs/long14 runs/p2_hl runs/long14/ppo_389639550.pt --hl-bins 160 [--hl-range -4,12]
 
 gives the fork HL-Gauss value heads that start at the scalar critic's values (entity_model.hl_from_scalar);
-Adam starts over for their last layers only. Train it with the same --hl-bins / --hl-range."""
+Adam starts over for their last layers only. Train it with the same --hl-bins / --hl-range.
+
+    python scripts/fork_run.py runs/long14 runs/p2_priv runs/long14/ppo_389639550.pt --priv
+
+adds the privileged critic's layers (EntityPolicy priv; their residual starts at zero, so the values start as
+the plain critic's) with Adam's moments at zero for them only. Train it with --priv-critic."""
 import os
 import shutil
 import sys
@@ -28,6 +33,9 @@ if "--hl-range" in args:
     i = args.index("--hl-range")
     hl["hl_range"] = [float(x) for x in args[i + 1].split(",")]
     del args[i:i + 2]
+if "--priv" in args:
+    args.remove("--priv")
+    hl["priv"] = True
 src, out = args[0], args[1]
 weights = args[2] if len(args) > 2 else None
 os.makedirs(out)  # not over an existing run
@@ -41,13 +49,16 @@ if hl:
     model = EntityPolicy(**ck["config"], **hl)
     names = [n for n, _ in model.named_parameters()]
     before = {k: tuple(v.shape) for k, v in ck["state"].items()}
-    model.load_state_dict(ck["state"])  # the scalar heads become HL heads
+    model.load_state_dict(ck["state"])  # scalar heads become HL heads; the privileged layers keep their start
     ck["state"], ck["config"] = model.state_dict(), model.config
     if "opt" in ck:  # one group, every parameter in model order (train_entity: nothing frozen in these runs)
         o = ck["opt"]
-        assert len(o["param_groups"]) == 1 and len(o["param_groups"][0]["params"]) == len(names), "frozen parameters?"
-        for i, n in enumerate(names):
-            if before.get(n) != tuple(ck["state"][n].shape):
+        old = [n for n in names if n in before]  # the privileged layers are registered last (EntityPolicy)
+        assert len(o["param_groups"]) == 1 and o["param_groups"][0]["params"] == list(range(len(old))) \
+            and names[:len(old)] == old, "frozen parameters, or new layers that are not last?"
+        o["param_groups"][0]["params"] = list(range(len(names)))  # new layers: no state yet, Adam starts them at 0
+        for i, n in enumerate(old):
+            if before[n] != tuple(ck["state"][n].shape):
                 o["state"].pop(i, None)  # Adam starts this one over (step 0, zero moments)
 m = ck["meta"]
 ck["meta"] = {**m, "steps": 0, "update": 0, "episodes": 0,
@@ -57,6 +68,6 @@ torch.save(ck, os.path.join(out, "last.pt"))
 shutil.copytree(os.path.join(src, "boss_saves"), os.path.join(out, "boss_saves"))
 asc = (m.get("state") or {}).get("asc", {})
 print(f"{out}: weights {ck['meta']['forked_from']['weights']}, optimizer {'yes' if 'opt' in ck else 'no'}, "
-      f"{'HL-Gauss ' + str(hl) + ', ' if hl else ''}"
+      f"{'changed: ' + str(hl) + ', ' if hl else ''}"
       f"curriculum frontier {asc.get('frontier')}, kl_ema {(m.get('state') or {}).get('kl_ema')}, "
       f"{len(os.listdir(os.path.join(out, 'boss_saves')))} boss-save files")

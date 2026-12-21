@@ -635,3 +635,85 @@ def test_fork_with_hl_heads_keeps_adam_for_every_other_parameter(tmp_path):
     opt2.load_state_dict(ck["opt"])
     with torch.no_grad():
         assert torch.allclose(hl(collate(xs))[1], m(collate(xs))[1], atol=0.05)
+
+
+def _fights_with_draw_order():
+    """Fight states as the sts2-cli-priv engine sends them with STS2_PRIVILEGED=1 (hand cards as the draw order)."""
+    fights = [s for s in STATES.values() if s.get("decision") == "combat_play" and legal_actions(s)]
+    return fights, [{**s, "draw_order": (s.get("hand") or [])[::-1]} for s in fights]
+
+
+def test_priv_critic_reads_the_draw_order_and_the_policy_never_does():
+    """--priv-critic: the p_ tokens move the value of fights only; the logits are the same bit for bit with or
+    without them, plain=True gives the value without them, and a fresh privileged model starts at the plain values."""
+    fights, priv = _fights_with_draw_order()
+    xs = [encode_entities(s, legal_actions(s)) for s in priv]
+    plain = [encode_entities(s, legal_actions(s)) for s in fights]
+    ooc = [encode_entities(s, legal_actions(s)) for s in STATES.values()
+           if s.get("decision") != "combat_play" and legal_actions(s)][:3]
+    assert all("p_tok_id" in x for x in xs) and not any("p_tok_id" in x for x in plain + ooc)
+    torch.manual_seed(0)
+    m = EntityPolicy(d=32, layers=1, heads=2, priv=True)
+    b, b0, n = collate(xs + ooc), collate(plain + ooc), len(xs)
+    with torch.no_grad():
+        (l, v), (l0, v0) = m(b), m(b0)
+        assert torch.equal(l, l0) and torch.equal(v, v0)  # the residual starts at zero
+        m.priv_out[2].weight.normal_()
+        (l, v, vp, _), (l0, v0) = m(b, plain=True), m(b0)
+    assert torch.equal(l, l0) and torch.equal(vp, v0)
+    assert (v[:n] != v0[:n]).all() and torch.equal(v[n:], v0[n:])
+
+
+def test_priv_values_replace_the_fight_values_before_the_advantages():
+    import contextlib
+    import sys
+    sys.path.insert(0, "scripts")
+    from train_entity import _priv_values
+    fights, priv = _fights_with_draw_order()
+    torch.manual_seed(0)
+    m = EntityPolicy(d=32, layers=1, heads=2, priv=True)
+    with torch.no_grad():
+        m.priv_out[2].weight.normal_()
+    steps = [{"obs": encode_entities(s, legal_actions(s)), "value": 7.0} for s in priv + fights]
+    res = _priv_values(m, {0: steps[:3], 1: steps[3:]}, "cpu", contextlib.nullcontext(), n=2)
+    with torch.no_grad():
+        want = m(collate([t["obs"] for t in steps[:len(priv)]]))[1]
+    assert res["priv_steps"] == len(priv) and res["priv_dv"] > 0
+    assert torch.allclose(torch.tensor([t["value"] for t in steps[:len(priv)]]), want, atol=1e-5)
+    assert all(t["value"] == 7.0 for t in steps[len(priv):])  # no draw order: the actor's value stays
+
+
+def test_fork_with_priv_critic_keeps_adam_for_every_old_parameter(tmp_path):
+    """scripts/fork_run.py --priv: the privileged layers come last with no Adam state; every other parameter keeps
+    its moments, the optimizer of the new model loads them, and the fork plays and values as its parent."""
+    import os
+    import subprocess
+    import sys
+    root = Path(__file__).parent.parent
+    m = EntityPolicy(d=32, layers=1, heads=2)
+    opt = torch.optim.AdamW(m.parameters(), lr=1e-3, weight_decay=0.0)
+    _, priv = _fights_with_draw_order()
+    xs = [encode_entities(s, legal_actions(s)) for s in priv]
+    logits, value = m(collate(xs))
+    (logits[collate(xs)["cand_mask"]].mean() + value.mean()).backward()
+    opt.step()
+    src = tmp_path / "src"
+    (src / "boss_saves").mkdir(parents=True)
+    torch.save({"config": m.config, "state": m.state_dict(), "opt": opt.state_dict(), "meta": {"steps": 5}},
+               src / "last.pt")
+    out = tmp_path / "fork"
+    subprocess.run([sys.executable, str(root / "scripts" / "fork_run.py"), str(src), str(out), "--priv"],
+                   check=True, env={**os.environ, "PYTHONPATH": str(root)})
+    ck = torch.load(out / "last.pt", weights_only=False)
+    assert ck["config"]["priv"] and ck["meta"]["steps"] == 0
+    p = EntityPolicy(**ck["config"])
+    p.load_state_dict(ck["state"])
+    names = [n for n, _ in p.named_parameters()]
+    new = {i for i, n in enumerate(names) if n.startswith("priv_")}
+    assert new == set(range(len(names) - len(new), len(names))) and len(new) == 9
+    assert set(ck["opt"]["state"]) == set(opt.state_dict()["state"]) and not new & set(ck["opt"]["state"])
+    opt2 = torch.optim.AdamW(p.parameters(), lr=1e-3, weight_decay=0.0)
+    opt2.load_state_dict(ck["opt"])
+    with torch.no_grad():
+        (l1, v1), (l2, v2) = m(collate(xs)), p(collate(xs))
+    assert torch.equal(l1, l2) and torch.equal(v1, v2)
