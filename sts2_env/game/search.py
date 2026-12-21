@@ -17,6 +17,7 @@ import json
 import logging
 import queue
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -49,6 +50,7 @@ class Search:
         self.lock = threading.Lock()  # one forward pass at a time (the engines are what runs in parallel)
         self.rng = np.random.default_rng(seed)  # world seeds: unrelated to the run's own seed
         self.stats = {"searched": 0, "changed": 0, "skipped": 0, "mismatch": 0}
+        self.reasons: Counter = Counter()  # why copies failed (a decision with any failed copy counts as a mismatch)
 
     def close(self) -> None:
         self.pool.shutdown()
@@ -103,6 +105,8 @@ class Search:
             off = [k for k in _SAME if json.dumps(st.get(k), sort_keys=True) != json.dumps(real.get(k), sort_keys=True)]
             if off:
                 logger.warning("search: the rebuilt fight differs from the real one (%s); skipping this decision", off)
+                err = f" (engine error: {str(st.get('message'))[:60]})" if st.get("type") == "error" else ""
+                self.reasons["differs: " + ",".join(off) + err] += 1
                 return float("nan")
             c.request({"cmd": "reseed", "seed": seed})  # before the first move: nothing below sees the real future
             shell = object.__new__(type(env))
@@ -114,6 +118,7 @@ class Search:
             return score
         except Exception as exc:  # noqa: BLE001 - a failed copy only costs this decision its search
             logger.warning("search: a copy failed: %s", exc)
+            self.reasons[f"error: {type(exc).__name__}: {str(exc)[:80]}"] += 1
             c.close()
             return float("nan")
         finally:

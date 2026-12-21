@@ -126,6 +126,8 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     env_kwargs = dict(env_kwargs)
     restart = env_kwargs.pop("boss_restart", 0.0)  # share of runs that start at a saved act boss's map choice
     by_act = env_kwargs.pop("restart_by_act", False)
+    act_w = env_kwargs.pop("restart_act_weights", None)  # "1,1,2,2": weights of groups a1..a4 (more act 3 practice)
+    act_w = {f"a{i + 1}": float(x) for i, x in enumerate(act_w.split(","))} if act_w else None
     learn_k = env_kwargs.pop("restart_learn", 0.0)  # weight saves by [p(1-p)]^k, p = boss_head's estimate
     learn = {"mtime": None, "p": {}}  # pick the act first, so act 2/3 bosses get as much practice as act 1
     deck_log = env_kwargs.pop("deck_log", None)  # folder: one JSON line per finished run (deck, relics, floor, won)
@@ -162,7 +164,11 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             saves = saves[-BOSS_SAVES_KEPT:]
         if by_act and saves:
             acts = sorted({f.rsplit("_", 2)[1] for f in saves})  # name: <seed>_a<act>_f<floor>.save
-            act = acts[int(rng.integers(len(acts)))]
+            if act_w:
+                w = np.array([act_w.get(x, 1.0) for x in acts])
+                act = acts[int(rng.choice(len(acts), p=w / w.sum()))]
+            else:
+                act = acts[int(rng.integers(len(acts)))]
             saves = [f for f in saves if f.rsplit("_", 2)[1] == act]
         if not saves:
             return None

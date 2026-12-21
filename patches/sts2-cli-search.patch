@@ -1,6 +1,8 @@
 Combat search (plan S5) commands for the engine, on top of sts2-cli fec723a + patches/sts2-cli-fec723a.patch:
 keep_room_saves {on}, get_room_save (the save in front of the current room, its map coordinate and the action
-commands since), reseed {seed} (every RNG stream re-seeded in place, draw pile reshuffled).
+commands since), reseed {seed} (every RNG stream re-seeded in place, draw pile reshuffled); load_save keeps the
+saved "?" room odds (EnterAct had put them back to base, so a rebuilt "?" room rolled another room type).
+Build: "C:/Program Files/dotnet/dotnet.exe" build src/Sts2Headless/Sts2Headless.csproj (the SDK; .dotnet9 is a runtime only).
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-search.patch   then rebuild (CRLF sources).
 Checks: scripts/search_engine_check.py (replay equal, deterministic, reseed changes draws and rolls),
 scripts/engine_regression.py (5 random runs per character, same end as the unpatched engine).
@@ -43,7 +45,7 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/Program.cs sts2-cli-search/src/
                  var outputPath = cmd.TryGetProperty("path", out var op) ? op.GetString() : null;
 diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search/src/Sts2Headless/RunSimulator.cs
 --- sts2-cli/src/Sts2Headless/RunSimulator.cs	2026-12-18 22:02:34.867565300 +0900
-+++ sts2-cli-search/src/Sts2Headless/RunSimulator.cs	2026-12-21 10:28:11.509518700 +0900
++++ sts2-cli-search/src/Sts2Headless/RunSimulator.cs	2026-12-21 19:06:37.372970400 +0900
 @@ -251,6 +251,9 @@
      /// returns to the main menu (RunManager.CleanUp), and this simulator's own per-run state.</summary>
      private void ResetForNextRun()
@@ -152,7 +154,24 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search
      public Dictionary<string, object?> SetDrawOrder(List<string> cardIds)
      {
          try
-@@ -1158,6 +1252,7 @@
+@@ -747,6 +841,16 @@
+                     _runState.ExtraFields.StartedWithNeow = false;
+                 Await(RunManager.Instance.EnterAct(_runState.CurrentActIndex, doTransition: false));
+                 _syncCtx.Pump();
++                // EnterAct (SetActInternal) put the "?" room odds back to base, so a "?" room entered from the
++                // save rolled another room type than the saved run did (sts2-rl-agent 12-21: search rebuilds)
++                if (save.SerializableOdds is { } odds)
++                {
++                    var u = _runState.Odds.UnknownMapPoint;
++                    u.MonsterOdds = odds.UnknownMapPointMonsterOddsValue;
++                    u.EliteOdds = odds.UnknownMapPointEliteOddsValue;
++                    u.TreasureOdds = odds.UnknownMapPointTreasureOddsValue;
++                    u.ShopOdds = odds.UnknownMapPointShopOddsValue;
++                }
+                 Log($"Entered Act {_runState.CurrentActIndex}");
+ 
+                 if (shouldResumeInitialNeow && _runState.Map?.StartingMapPoint != null)
+@@ -1158,6 +1262,7 @@
  
          // Call EnterMapCoord directly (same as what MoveToMapCoordAction does in TestMode)
          // This avoids the action executor which can swallow errors silently.
@@ -160,7 +179,7 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search
          Await(RunManager.Instance.EnterMapCoord(coord));
          _syncCtx.Pump();
          WaitForActionExecutor();
-@@ -1902,6 +1997,7 @@
+@@ -1902,6 +2007,7 @@
          _pendingRewards = null;
          WaitForActionExecutor();
          _syncCtx.Pump();

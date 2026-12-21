@@ -38,7 +38,7 @@ def worker(job):
     for j, seed in enumerate(seeds):
         env.reset(options={"run_seed": seed, "next_run_seed": seeds[j + 1] if j + 1 < len(seeds) else None})
         keep_room_saves(env)
-        before = dict(search.stats)
+        before, before_r = dict(search.stats), Counter(search.reasons)
         while True:
             e = env.entities()
             if len(e["cand_action"]) == 0:
@@ -58,7 +58,8 @@ def worker(job):
         p = (env._state or {}).get("player") or {}
         out.append({"seed": seed, "floor": int(info["floor"]), "won": bool(info["player_won"]),
                     "engine_error": info["engine_error"] or None, "deck": len(p.get("deck") or []),
-                    "search": {k: search.stats[k] - before[k] for k in search.stats}})
+                    "search": {k: search.stats[k] - before[k] for k in search.stats},
+                    "failed_copies": dict(search.reasons - before_r)})
     search.close()
     env.close()
     return out
@@ -84,11 +85,14 @@ if __name__ == "__main__":
     with mp.get_context("spawn").Pool(a.workers) as pool:
         res = sorted((r for rs in pool.map(worker, [(a.ckpt, seeds[i::a.workers], a, os.getcwd()) for i in range(a.workers)]) for r in rs),
                      key=lambda r: int(r["seed"]))
-    tot = Counter()
+    tot, why = Counter(), Counter()
     for r in res:
         tot.update(r["search"])
+        why.update(r.get("failed_copies") or {})
     m = lambda k: float(np.mean([r[k] for r in res]))
     json.dump({"ckpt": a.ckpt, "search": vars(a), "results": res}, open(a.out, "w"), indent=1)
     print(f"search {a.rooms} k={a.k} worlds={a.worlds}: {len(res)} runs, win {m('won'):.1%}, mean floor {m('floor'):.2f}, "
           f"engine errors {sum(bool(r['engine_error']) for r in res)}, decisions searched {tot['searched']} "
           f"(changed {tot['changed']}, skipped {tot['skipped']}, rebuild mismatches {tot['mismatch']})")
+    for k, v in why.most_common(8):
+        print(f"  failed copies: {v} x {k}")

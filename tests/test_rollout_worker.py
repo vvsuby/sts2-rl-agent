@@ -123,6 +123,32 @@ def test_no_saved_boss_state_takes_most_of_its_groups_restarts(monkeypatch, tmp_
     assert len(picks) >= 10 and max(picks.values()) < 0.3 * sum(picks.values())
 
 
+def test_restart_act_weights_pick_the_act_groups_in_proportion(monkeypatch, tmp_path):
+    """worker, --restart-by-act --restart-act-weights 1,1,4,1: the a3 saves get about 4 of every 5 restarts."""
+    from collections import Counter
+    for i in range(5):
+        for act in ("a1", "a3"):
+            (tmp_path / f"{i}_A10_{act}_f17.save").write_text("")
+    class Restarted(FakeEnv):
+        resets: list = []
+        boss_save_dir = str(tmp_path)
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Restarted)
+    parent, child = Pipe()
+    kw = {"boss_restart": 1.0, "restart_by_act": True, "restart_act_weights": "1,1,4,1"}
+    th = threading.Thread(target=worker, args=(child, kw, 1, 10_000_000), daemon=True)
+    th.start()
+    for _ in range(200):
+        assert parent.poll(10), "worker died"
+        parent.recv()
+        parent.send(5)
+    assert parent.poll(10), "worker died"
+    parent.recv()
+    parent.send(None)
+    th.join(5)
+    acts = Counter(os.path.basename(o["load_save"]).rsplit("_", 2)[1] for o in Restarted.resets if o and "load_save" in o)
+    assert sum(acts.values()) >= 150 and 0.7 < acts["a3"] / sum(acts.values()) < 0.9
+
+
 @pytest.mark.parametrize("strict", [False, True])
 def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(monkeypatch, strict):
     """train_entity.SharedCollector: workers write observations of different sizes into shared rows, sample
