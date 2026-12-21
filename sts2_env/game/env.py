@@ -435,6 +435,14 @@ class STS2GameEnv(gymnasium.Env):
                 self._client.close()
         if state is None:
             raise GameEngineError(f"could not start a {self.character_id} run: {error}")
+        if opts.get("start_cards") and not loaded:
+            # options={"start_cards": ["RUPTURE"]}: the run starts with these cards in its deck (the
+            # commitment-card probe, 12-21). Neow may still remove or transform them.
+            deck = [c["id"].split(".", 1)[-1] for c in (state.get("player") or {}).get("deck") or []]
+            r = self._client.request({"cmd": "set_player", "deck": deck + list(opts["start_cards"])})
+            if r.get("type") != "ok":
+                raise GameEngineError(f"set_player failed: {r}")
+            state = {**state, "player": r["player"]}
 
         self._step_count = 0
         self._episode_ended = self._is_over = self._won = self._timed_out = False
