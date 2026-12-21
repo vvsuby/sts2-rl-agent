@@ -1,0 +1,3918 @@
+{
+ "ckpt": "C:/Users/User/orca/workspaces/sts2_rl_agent/sts2-rl-agent/runs/long14/ppo_389639550.pt",
+ "search": {
+  "ckpt": "C:/Users/User/orca/workspaces/sts2_rl_agent/sts2-rl-agent/runs/long14/ppo_389639550.pt",
+  "n": 300,
+  "workers": 6,
+  "out": "C:/Users/User/orca/workspaces/sts2_rl_agent/sts2-rl-agent/results/eval/l14_ppo_389639550_search_dev300.json",
+  "rooms": "Boss",
+  "engines": 4,
+  "k": 3,
+  "worlds": 8,
+  "ascension": 10,
+  "rewards": "configs/rewards_invest_hp.json",
+  "first": 0
+ },
+ "results": [
+  {
+   "seed": "1000000",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 20,
+    "changed": 3,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000001",
+   "floor": 11,
+   "won": false,
+   "engine_error": null,
+   "deck": 17,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000002",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 165,
+    "changed": 24,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000003",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 143,
+    "changed": 33,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000004",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 20,
+    "changed": 4,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000005",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 91,
+    "changed": 19,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000006",
+   "floor": 38,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 108,
+    "changed": 17,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000007",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 72,
+    "changed": 22,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000008",
+   "floor": 12,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000009",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 90,
+    "changed": 11,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000010",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 91,
+    "changed": 21,
+    "skipped": 9,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000011",
+   "floor": 31,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 53,
+    "changed": 5,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000012",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 61,
+    "changed": 7,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000013",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 89,
+    "changed": 19,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000014",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 65,
+   "search": {
+    "searched": 165,
+    "changed": 39,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000015",
+   "floor": 51,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 106,
+    "changed": 19,
+    "skipped": 3,
+    "mismatch": 30
+   }
+  },
+  {
+   "seed": "1000016",
+   "floor": 31,
+   "won": false,
+   "engine_error": null,
+   "deck": 26,
+   "search": {
+    "searched": 36,
+    "changed": 6,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000017",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 54,
+    "changed": 16,
+    "skipped": 3,
+    "mismatch": 28
+   }
+  },
+  {
+   "seed": "1000018",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 71,
+   "search": {
+    "searched": 87,
+    "changed": 17,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000019",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 122,
+    "changed": 27,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000020",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 17,
+   "search": {
+    "searched": 36,
+    "changed": 9,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000021",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 120,
+    "changed": 28,
+    "skipped": 23,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000022",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 36,
+    "changed": 5,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000023",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 74,
+   "search": {
+    "searched": 36,
+    "changed": 9,
+    "skipped": 11,
+    "mismatch": 44
+   }
+  },
+  {
+   "seed": "1000024",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 14,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000025",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 107,
+    "changed": 21,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000026",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 103,
+    "changed": 15,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000027",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 98,
+    "changed": 15,
+    "skipped": 17,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000028",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 14,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000029",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 73,
+   "search": {
+    "searched": 80,
+    "changed": 15,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000030",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 113,
+    "changed": 24,
+    "skipped": 16,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000031",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 68,
+   "search": {
+    "searched": 77,
+    "changed": 15,
+    "skipped": 9,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000032",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 55,
+    "changed": 9,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000033",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 137,
+    "changed": 32,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000034",
+   "floor": 37,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 43,
+    "changed": 3,
+    "skipped": 0,
+    "mismatch": 20
+   }
+  },
+  {
+   "seed": "1000035",
+   "floor": 9,
+   "won": false,
+   "engine_error": null,
+   "deck": 16,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000036",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 100,
+    "changed": 17,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000037",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 122,
+    "changed": 27,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000038",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 15,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000039",
+   "floor": 24,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 34,
+    "changed": 5,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000040",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 21,
+   "search": {
+    "searched": 34,
+    "changed": 5,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000041",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 120,
+    "changed": 25,
+    "skipped": 0,
+    "mismatch": 40
+   }
+  },
+  {
+   "seed": "1000042",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 80,
+    "changed": 16,
+    "skipped": 15,
+    "mismatch": 16
+   }
+  },
+  {
+   "seed": "1000043",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 19,
+   "search": {
+    "searched": 28,
+    "changed": 2,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000044",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 41,
+   "search": {
+    "searched": 71,
+    "changed": 5,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000045",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 69,
+   "search": {
+    "searched": 78,
+    "changed": 20,
+    "skipped": 12,
+    "mismatch": 48
+   }
+  },
+  {
+   "seed": "1000046",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 143,
+    "changed": 31,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000047",
+   "floor": 35,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 48,
+    "changed": 9,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000048",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 64,
+   "search": {
+    "searched": 118,
+    "changed": 21,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000049",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 63,
+   "search": {
+    "searched": 121,
+    "changed": 25,
+    "skipped": 19,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000050",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 20,
+   "search": {
+    "searched": 39,
+    "changed": 8,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000051",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 19,
+   "search": {
+    "searched": 19,
+    "changed": 4,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000052",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 177,
+    "changed": 58,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000053",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 102,
+    "changed": 18,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000054",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 25,
+   "search": {
+    "searched": 76,
+    "changed": 10,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000055",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 59,
+    "changed": 12,
+    "skipped": 1,
+    "mismatch": 24
+   }
+  },
+  {
+   "seed": "1000056",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 51,
+    "changed": 15,
+    "skipped": 6,
+    "mismatch": 35
+   }
+  },
+  {
+   "seed": "1000057",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 14,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000058",
+   "floor": 31,
+   "won": false,
+   "engine_error": null,
+   "deck": 26,
+   "search": {
+    "searched": 21,
+    "changed": 4,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000059",
+   "floor": 11,
+   "won": false,
+   "engine_error": null,
+   "deck": 17,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000060",
+   "floor": 46,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 60,
+    "changed": 13,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000061",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 87,
+    "changed": 14,
+    "skipped": 22,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000062",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 43,
+   "search": {
+    "searched": 100,
+    "changed": 30,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000063",
+   "floor": 13,
+   "won": false,
+   "engine_error": null,
+   "deck": 21,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000064",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 85,
+    "changed": 18,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000065",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 59,
+    "changed": 20,
+    "skipped": 12,
+    "mismatch": 42
+   }
+  },
+  {
+   "seed": "1000066",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 101,
+    "changed": 16,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000067",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 143,
+    "changed": 15,
+    "skipped": 10,
+    "mismatch": 20
+   }
+  },
+  {
+   "seed": "1000068",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 146,
+    "changed": 39,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000069",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 57,
+    "changed": 9,
+    "skipped": 7,
+    "mismatch": 49
+   }
+  },
+  {
+   "seed": "1000070",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 40,
+   "search": {
+    "searched": 67,
+    "changed": 23,
+    "skipped": 8,
+    "mismatch": 2
+   }
+  },
+  {
+   "seed": "1000071",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 25,
+   "search": {
+    "searched": 83,
+    "changed": 9,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000072",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 57,
+    "changed": 13,
+    "skipped": 15,
+    "mismatch": 22
+   }
+  },
+  {
+   "seed": "1000073",
+   "floor": 50,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 41,
+    "changed": 10,
+    "skipped": 2,
+    "mismatch": 43
+   }
+  },
+  {
+   "seed": "1000074",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 63,
+   "search": {
+    "searched": 104,
+    "changed": 21,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000075",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 63,
+    "changed": 10,
+    "skipped": 10,
+    "mismatch": 39
+   }
+  },
+  {
+   "seed": "1000076",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 79,
+    "changed": 21,
+    "skipped": 10,
+    "mismatch": 6
+   }
+  },
+  {
+   "seed": "1000077",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 192,
+    "changed": 35,
+    "skipped": 9,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000078",
+   "floor": 43,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 74,
+    "changed": 9,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000079",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 105,
+    "changed": 28,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000080",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 46,
+    "changed": 11,
+    "skipped": 15,
+    "mismatch": 55
+   }
+  },
+  {
+   "seed": "1000081",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 16,
+   "search": {
+    "searched": 57,
+    "changed": 11,
+    "skipped": 20,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000082",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 71,
+    "changed": 18,
+    "skipped": 5,
+    "mismatch": 24
+   }
+  },
+  {
+   "seed": "1000083",
+   "floor": 38,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 74,
+    "changed": 18,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000084",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 41,
+    "changed": 10,
+    "skipped": 4,
+    "mismatch": 45
+   }
+  },
+  {
+   "seed": "1000085",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 78,
+    "changed": 20,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000086",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 139,
+    "changed": 45,
+    "skipped": 6,
+    "mismatch": 19
+   }
+  },
+  {
+   "seed": "1000087",
+   "floor": 31,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 27,
+    "changed": 4,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000088",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 105,
+    "changed": 20,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000089",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 58,
+    "changed": 16,
+    "skipped": 2,
+    "mismatch": 27
+   }
+  },
+  {
+   "seed": "1000090",
+   "floor": 51,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 165,
+    "changed": 22,
+    "skipped": 24,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000091",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 137,
+    "changed": 27,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000092",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 85,
+    "changed": 12,
+    "skipped": 7,
+    "mismatch": 30
+   }
+  },
+  {
+   "seed": "1000093",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 139,
+    "changed": 23,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000094",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 25,
+   "search": {
+    "searched": 120,
+    "changed": 21,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000095",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 56,
+    "changed": 15,
+    "skipped": 3,
+    "mismatch": 54
+   }
+  },
+  {
+   "seed": "1000096",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 21,
+   "search": {
+    "searched": 48,
+    "changed": 11,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000097",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 45,
+    "changed": 11,
+    "skipped": 2,
+    "mismatch": 25
+   }
+  },
+  {
+   "seed": "1000098",
+   "floor": 39,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 73,
+    "changed": 10,
+    "skipped": 1,
+    "mismatch": 22
+   }
+  },
+  {
+   "seed": "1000099",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 78,
+    "changed": 10,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000100",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 64,
+    "changed": 25,
+    "skipped": 11,
+    "mismatch": 36
+   }
+  },
+  {
+   "seed": "1000101",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 144,
+    "changed": 35,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000102",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 81,
+    "changed": 16,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000103",
+   "floor": 27,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 37,
+    "changed": 3,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000104",
+   "floor": 29,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 30,
+    "changed": 12,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000105",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 166,
+    "changed": 30,
+    "skipped": 3,
+    "mismatch": 31
+   }
+  },
+  {
+   "seed": "1000106",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 91,
+    "changed": 19,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000107",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 92,
+    "changed": 19,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000108",
+   "floor": 40,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 65,
+    "changed": 7,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000109",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 41,
+   "search": {
+    "searched": 124,
+    "changed": 22,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000110",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 169,
+    "changed": 33,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000111",
+   "floor": 23,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 41,
+    "changed": 4,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000112",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 115,
+    "changed": 22,
+    "skipped": 10,
+    "mismatch": 34
+   }
+  },
+  {
+   "seed": "1000113",
+   "floor": 45,
+   "won": false,
+   "engine_error": null,
+   "deck": 42,
+   "search": {
+    "searched": 64,
+    "changed": 19,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000114",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 69,
+   "search": {
+    "searched": 74,
+    "changed": 16,
+    "skipped": 8,
+    "mismatch": 23
+   }
+  },
+  {
+   "seed": "1000115",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 93,
+    "changed": 21,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000116",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 79,
+    "changed": 22,
+    "skipped": 11,
+    "mismatch": 29
+   }
+  },
+  {
+   "seed": "1000117",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 20,
+   "search": {
+    "searched": 48,
+    "changed": 4,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000118",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 26,
+   "search": {
+    "searched": 46,
+    "changed": 12,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000119",
+   "floor": 29,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 58,
+    "changed": 5,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000120",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 69,
+   "search": {
+    "searched": 97,
+    "changed": 22,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000121",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 77,
+    "changed": 12,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000122",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 16,
+   "search": {
+    "searched": 29,
+    "changed": 6,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000123",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 46,
+    "changed": 9,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000124",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 66,
+   "search": {
+    "searched": 64,
+    "changed": 16,
+    "skipped": 8,
+    "mismatch": 19
+   }
+  },
+  {
+   "seed": "1000125",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 64,
+   "search": {
+    "searched": 63,
+    "changed": 15,
+    "skipped": 9,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000126",
+   "floor": 51,
+   "won": true,
+   "engine_error": null,
+   "deck": 71,
+   "search": {
+    "searched": 65,
+    "changed": 20,
+    "skipped": 5,
+    "mismatch": 48
+   }
+  },
+  {
+   "seed": "1000127",
+   "floor": 8,
+   "won": false,
+   "engine_error": null,
+   "deck": 13,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000128",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 97,
+    "changed": 22,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000129",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 41,
+   "search": {
+    "searched": 121,
+    "changed": 20,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000130",
+   "floor": 15,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000131",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 124,
+    "changed": 26,
+    "skipped": 14,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000132",
+   "floor": 42,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 76,
+    "changed": 11,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000133",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 24,
+   "search": {
+    "searched": 60,
+    "changed": 11,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000134",
+   "floor": 31,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 38,
+    "changed": 6,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000135",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 45,
+    "changed": 7,
+    "skipped": 4,
+    "mismatch": 52
+   }
+  },
+  {
+   "seed": "1000136",
+   "floor": 28,
+   "won": false,
+   "engine_error": null,
+   "deck": 24,
+   "search": {
+    "searched": 63,
+    "changed": 12,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000137",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 141,
+    "changed": 23,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000138",
+   "floor": 24,
+   "won": false,
+   "engine_error": null,
+   "deck": 26,
+   "search": {
+    "searched": 34,
+    "changed": 4,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000139",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 16,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000140",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 40,
+    "changed": 13,
+    "skipped": 2,
+    "mismatch": 44
+   }
+  },
+  {
+   "seed": "1000141",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 72,
+   "search": {
+    "searched": 81,
+    "changed": 9,
+    "skipped": 8,
+    "mismatch": 20
+   }
+  },
+  {
+   "seed": "1000142",
+   "floor": 50,
+   "won": false,
+   "engine_error": null,
+   "deck": 67,
+   "search": {
+    "searched": 50,
+    "changed": 11,
+    "skipped": 19,
+    "mismatch": 33
+   }
+  },
+  {
+   "seed": "1000143",
+   "floor": 27,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 31,
+    "changed": 3,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000144",
+   "floor": 25,
+   "won": false,
+   "engine_error": null,
+   "deck": 24,
+   "search": {
+    "searched": 76,
+    "changed": 20,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000145",
+   "floor": 38,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 53,
+    "changed": 10,
+    "skipped": 4,
+    "mismatch": 22
+   }
+  },
+  {
+   "seed": "1000146",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 67,
+   "search": {
+    "searched": 123,
+    "changed": 30,
+    "skipped": 4,
+    "mismatch": 52
+   }
+  },
+  {
+   "seed": "1000147",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 42,
+   "search": {
+    "searched": 86,
+    "changed": 20,
+    "skipped": 17,
+    "mismatch": 15
+   }
+  },
+  {
+   "seed": "1000148",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 42,
+    "changed": 10,
+    "skipped": 7,
+    "mismatch": 40
+   }
+  },
+  {
+   "seed": "1000149",
+   "floor": 38,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 74,
+    "changed": 18,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000150",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 16,
+   "search": {
+    "searched": 53,
+    "changed": 9,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000151",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 54,
+    "changed": 11,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000152",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 100,
+    "changed": 20,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000153",
+   "floor": 28,
+   "won": false,
+   "engine_error": null,
+   "deck": 24,
+   "search": {
+    "searched": 28,
+    "changed": 3,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000154",
+   "floor": 51,
+   "won": true,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 70,
+    "changed": 20,
+    "skipped": 2,
+    "mismatch": 59
+   }
+  },
+  {
+   "seed": "1000155",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 59,
+    "changed": 17,
+    "skipped": 4,
+    "mismatch": 52
+   }
+  },
+  {
+   "seed": "1000156",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 102,
+    "changed": 24,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000157",
+   "floor": 24,
+   "won": false,
+   "engine_error": null,
+   "deck": 25,
+   "search": {
+    "searched": 27,
+    "changed": 2,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000158",
+   "floor": 24,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 24,
+    "changed": 3,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000159",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 81,
+    "changed": 23,
+    "skipped": 16,
+    "mismatch": 10
+   }
+  },
+  {
+   "seed": "1000160",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 97,
+    "changed": 20,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000161",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 54,
+    "changed": 13,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000162",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 56,
+    "changed": 5,
+    "skipped": 4,
+    "mismatch": 38
+   }
+  },
+  {
+   "seed": "1000163",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 40,
+   "search": {
+    "searched": 90,
+    "changed": 23,
+    "skipped": 2,
+    "mismatch": 31
+   }
+  },
+  {
+   "seed": "1000164",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 70,
+   "search": {
+    "searched": 75,
+    "changed": 25,
+    "skipped": 16,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000165",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 97,
+    "changed": 22,
+    "skipped": 4,
+    "mismatch": 59
+   }
+  },
+  {
+   "seed": "1000166",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 106,
+    "changed": 29,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000167",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 108,
+    "changed": 23,
+    "skipped": 17,
+    "mismatch": 38
+   }
+  },
+  {
+   "seed": "1000168",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 128,
+    "changed": 21,
+    "skipped": 15,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000169",
+   "floor": 37,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 66,
+    "changed": 6,
+    "skipped": 8,
+    "mismatch": 29
+   }
+  },
+  {
+   "seed": "1000170",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 18,
+   "search": {
+    "searched": 44,
+    "changed": 1,
+    "skipped": 12,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000171",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 142,
+    "changed": 38,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000172",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 118,
+    "changed": 24,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000173",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 71,
+   "search": {
+    "searched": 142,
+    "changed": 51,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000174",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 60,
+   "search": {
+    "searched": 103,
+    "changed": 25,
+    "skipped": 12,
+    "mismatch": 47
+   }
+  },
+  {
+   "seed": "1000175",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 70,
+    "changed": 14,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000176",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 26,
+   "search": {
+    "searched": 79,
+    "changed": 15,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000177",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 104,
+    "changed": 26,
+    "skipped": 24,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000178",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 97,
+    "changed": 18,
+    "skipped": 9,
+    "mismatch": 34
+   }
+  },
+  {
+   "seed": "1000179",
+   "floor": 42,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 82,
+    "changed": 23,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000180",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 69,
+   "search": {
+    "searched": 75,
+    "changed": 14,
+    "skipped": 6,
+    "mismatch": 38
+   }
+  },
+  {
+   "seed": "1000181",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 103,
+    "changed": 21,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000182",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 132,
+    "changed": 19,
+    "skipped": 10,
+    "mismatch": 21
+   }
+  },
+  {
+   "seed": "1000183",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 111,
+    "changed": 21,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000184",
+   "floor": 42,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 83,
+    "changed": 6,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000185",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 91,
+    "changed": 25,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000186",
+   "floor": 28,
+   "won": false,
+   "engine_error": null,
+   "deck": 26,
+   "search": {
+    "searched": 43,
+    "changed": 3,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000187",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 62,
+   "search": {
+    "searched": 122,
+    "changed": 32,
+    "skipped": 14,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000188",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 67,
+   "search": {
+    "searched": 235,
+    "changed": 26,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000189",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 17,
+   "search": {
+    "searched": 44,
+    "changed": 6,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000190",
+   "floor": 12,
+   "won": false,
+   "engine_error": null,
+   "deck": 18,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000191",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 43,
+   "search": {
+    "searched": 102,
+    "changed": 31,
+    "skipped": 4,
+    "mismatch": 24
+   }
+  },
+  {
+   "seed": "1000192",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 73,
+    "changed": 18,
+    "skipped": 12,
+    "mismatch": 30
+   }
+  },
+  {
+   "seed": "1000193",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 114,
+    "changed": 30,
+    "skipped": 11,
+    "mismatch": 20
+   }
+  },
+  {
+   "seed": "1000194",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 157,
+    "changed": 39,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000195",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 127,
+    "changed": 21,
+    "skipped": 14,
+    "mismatch": 21
+   }
+  },
+  {
+   "seed": "1000196",
+   "floor": 8,
+   "won": false,
+   "engine_error": null,
+   "deck": 13,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000197",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 87,
+    "changed": 27,
+    "skipped": 11,
+    "mismatch": 44
+   }
+  },
+  {
+   "seed": "1000198",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 177,
+    "changed": 40,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000199",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 20,
+   "search": {
+    "searched": 62,
+    "changed": 8,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000200",
+   "floor": 25,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 33,
+    "changed": 3,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000201",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 128,
+    "changed": 28,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000202",
+   "floor": 46,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 71,
+    "changed": 7,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000203",
+   "floor": 42,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 53,
+    "changed": 5,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000204",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 107,
+    "changed": 17,
+    "skipped": 15,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000205",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 48,
+    "changed": 12,
+    "skipped": 9,
+    "mismatch": 41
+   }
+  },
+  {
+   "seed": "1000206",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 57,
+    "changed": 11,
+    "skipped": 14,
+    "mismatch": 31
+   }
+  },
+  {
+   "seed": "1000207",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 65,
+    "changed": 15,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000208",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 25,
+   "search": {
+    "searched": 71,
+    "changed": 17,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000209",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 20,
+   "search": {
+    "searched": 77,
+    "changed": 15,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000210",
+   "floor": 51,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 90,
+    "changed": 18,
+    "skipped": 14,
+    "mismatch": 57
+   }
+  },
+  {
+   "seed": "1000211",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 75,
+    "changed": 8,
+    "skipped": 1,
+    "mismatch": 32
+   }
+  },
+  {
+   "seed": "1000212",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 125,
+    "changed": 25,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000213",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 145,
+    "changed": 28,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000214",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 127,
+    "changed": 24,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000215",
+   "floor": 51,
+   "won": false,
+   "engine_error": null,
+   "deck": 45,
+   "search": {
+    "searched": 62,
+    "changed": 12,
+    "skipped": 7,
+    "mismatch": 18
+   }
+  },
+  {
+   "seed": "1000216",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 18,
+   "search": {
+    "searched": 27,
+    "changed": 2,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000217",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 17,
+   "search": {
+    "searched": 42,
+    "changed": 6,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000218",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 84,
+    "changed": 13,
+    "skipped": 7,
+    "mismatch": 27
+   }
+  },
+  {
+   "seed": "1000219",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 27,
+   "search": {
+    "searched": 61,
+    "changed": 14,
+    "skipped": 5,
+    "mismatch": 39
+   }
+  },
+  {
+   "seed": "1000220",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 124,
+    "changed": 42,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000221",
+   "floor": 45,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 29,
+    "changed": 7,
+    "skipped": 0,
+    "mismatch": 30
+   }
+  },
+  {
+   "seed": "1000222",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 72,
+   "search": {
+    "searched": 74,
+    "changed": 14,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000223",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 69,
+    "changed": 18,
+    "skipped": 1,
+    "mismatch": 25
+   }
+  },
+  {
+   "seed": "1000224",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 113,
+    "changed": 26,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000225",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 96,
+    "changed": 19,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000226",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 87,
+    "changed": 21,
+    "skipped": 12,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000227",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 70,
+    "changed": 8,
+    "skipped": 5,
+    "mismatch": 15
+   }
+  },
+  {
+   "seed": "1000228",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 81,
+    "changed": 19,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000229",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 87,
+    "changed": 15,
+    "skipped": 2,
+    "mismatch": 31
+   }
+  },
+  {
+   "seed": "1000230",
+   "floor": 42,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 53,
+    "changed": 14,
+    "skipped": 5,
+    "mismatch": 18
+   }
+  },
+  {
+   "seed": "1000231",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 47,
+   "search": {
+    "searched": 82,
+    "changed": 25,
+    "skipped": 6,
+    "mismatch": 37
+   }
+  },
+  {
+   "seed": "1000232",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 93,
+    "changed": 17,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000233",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 108,
+    "changed": 25,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000234",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 42,
+   "search": {
+    "searched": 102,
+    "changed": 26,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000235",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 64,
+   "search": {
+    "searched": 137,
+    "changed": 18,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000236",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 23,
+   "search": {
+    "searched": 54,
+    "changed": 12,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000237",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 96,
+    "changed": 12,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000238",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 103,
+    "changed": 22,
+    "skipped": 12,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000239",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 19,
+   "search": {
+    "searched": 38,
+    "changed": 5,
+    "skipped": 3,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000240",
+   "floor": 46,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 63,
+    "changed": 13,
+    "skipped": 4,
+    "mismatch": 26
+   }
+  },
+  {
+   "seed": "1000241",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 15,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000242",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 93,
+    "changed": 18,
+    "skipped": 17,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000243",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 64,
+    "changed": 4,
+    "skipped": 8,
+    "mismatch": 39
+   }
+  },
+  {
+   "seed": "1000244",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 44,
+   "search": {
+    "searched": 94,
+    "changed": 17,
+    "skipped": 12,
+    "mismatch": 21
+   }
+  },
+  {
+   "seed": "1000245",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 46,
+   "search": {
+    "searched": 47,
+    "changed": 8,
+    "skipped": 6,
+    "mismatch": 59
+   }
+  },
+  {
+   "seed": "1000246",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 89,
+    "changed": 23,
+    "skipped": 12,
+    "mismatch": 1
+   }
+  },
+  {
+   "seed": "1000247",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 109,
+    "changed": 20,
+    "skipped": 21,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000248",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 104,
+    "changed": 24,
+    "skipped": 13,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000249",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 92,
+    "changed": 15,
+    "skipped": 16,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000250",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 45,
+   "search": {
+    "searched": 117,
+    "changed": 19,
+    "skipped": 12,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000251",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 73,
+   "search": {
+    "searched": 21,
+    "changed": 3,
+    "skipped": 7,
+    "mismatch": 86
+   }
+  },
+  {
+   "seed": "1000252",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 40,
+   "search": {
+    "searched": 78,
+    "changed": 29,
+    "skipped": 18,
+    "mismatch": 64
+   }
+  },
+  {
+   "seed": "1000253",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 12,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000254",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 66,
+   "search": {
+    "searched": 73,
+    "changed": 9,
+    "skipped": 22,
+    "mismatch": 54
+   }
+  },
+  {
+   "seed": "1000255",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 35,
+   "search": {
+    "searched": 137,
+    "changed": 40,
+    "skipped": 14,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000256",
+   "floor": 7,
+   "won": false,
+   "engine_error": null,
+   "deck": 14,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000257",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 107,
+    "changed": 18,
+    "skipped": 10,
+    "mismatch": 39
+   }
+  },
+  {
+   "seed": "1000258",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 100,
+    "changed": 33,
+    "skipped": 8,
+    "mismatch": 51
+   }
+  },
+  {
+   "seed": "1000259",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 119,
+    "changed": 31,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000260",
+   "floor": 8,
+   "won": false,
+   "engine_error": null,
+   "deck": 16,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000261",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 103,
+    "changed": 18,
+    "skipped": 5,
+    "mismatch": 24
+   }
+  },
+  {
+   "seed": "1000262",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 21,
+   "search": {
+    "searched": 53,
+    "changed": 4,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000263",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 116,
+    "changed": 30,
+    "skipped": 24,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000264",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 57,
+   "search": {
+    "searched": 84,
+    "changed": 17,
+    "skipped": 16,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000265",
+   "floor": 40,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 51,
+    "changed": 11,
+    "skipped": 6,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000266",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 18,
+   "search": {
+    "searched": 24,
+    "changed": 6,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000267",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 110,
+    "changed": 26,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000268",
+   "floor": 15,
+   "won": false,
+   "engine_error": null,
+   "deck": 16,
+   "search": {
+    "searched": 0,
+    "changed": 0,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000269",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 100,
+    "changed": 19,
+    "skipped": 6,
+    "mismatch": 58
+   }
+  },
+  {
+   "seed": "1000270",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 34,
+    "changed": 7,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000271",
+   "floor": 31,
+   "won": false,
+   "engine_error": null,
+   "deck": 26,
+   "search": {
+    "searched": 19,
+    "changed": 4,
+    "skipped": 0,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000272",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 137,
+    "changed": 27,
+    "skipped": 4,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000273",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 28,
+   "search": {
+    "searched": 46,
+    "changed": 11,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000274",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 69,
+   "search": {
+    "searched": 103,
+    "changed": 28,
+    "skipped": 16,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000275",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 43,
+   "search": {
+    "searched": 121,
+    "changed": 16,
+    "skipped": 9,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000276",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 29,
+   "search": {
+    "searched": 58,
+    "changed": 15,
+    "skipped": 8,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000277",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 38,
+   "search": {
+    "searched": 92,
+    "changed": 24,
+    "skipped": 10,
+    "mismatch": 60
+   }
+  },
+  {
+   "seed": "1000278",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 32,
+   "search": {
+    "searched": 145,
+    "changed": 38,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000279",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 34,
+   "search": {
+    "searched": 49,
+    "changed": 15,
+    "skipped": 13,
+    "mismatch": 47
+   }
+  },
+  {
+   "seed": "1000280",
+   "floor": 50,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 114,
+    "changed": 15,
+    "skipped": 23,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000281",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 70,
+   "search": {
+    "searched": 118,
+    "changed": 28,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000282",
+   "floor": 25,
+   "won": false,
+   "engine_error": null,
+   "deck": 22,
+   "search": {
+    "searched": 35,
+    "changed": 0,
+    "skipped": 10,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000283",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 80,
+    "changed": 12,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000284",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 137,
+    "changed": 20,
+    "skipped": 2,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000285",
+   "floor": 33,
+   "won": false,
+   "engine_error": null,
+   "deck": 31,
+   "search": {
+    "searched": 53,
+    "changed": 13,
+    "skipped": 12,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000286",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 68,
+   "search": {
+    "searched": 82,
+    "changed": 12,
+    "skipped": 1,
+    "mismatch": 24
+   }
+  },
+  {
+   "seed": "1000287",
+   "floor": 42,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 46,
+    "changed": 11,
+    "skipped": 11,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000288",
+   "floor": 24,
+   "won": false,
+   "engine_error": null,
+   "deck": 24,
+   "search": {
+    "searched": 35,
+    "changed": 9,
+    "skipped": 5,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000289",
+   "floor": 46,
+   "won": false,
+   "engine_error": null,
+   "deck": 33,
+   "search": {
+    "searched": 26,
+    "changed": 8,
+    "skipped": 3,
+    "mismatch": 21
+   }
+  },
+  {
+   "seed": "1000290",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 143,
+    "changed": 21,
+    "skipped": 17,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000291",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 63,
+   "search": {
+    "searched": 88,
+    "changed": 21,
+    "skipped": 11,
+    "mismatch": 4
+   }
+  },
+  {
+   "seed": "1000292",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 172,
+    "changed": 52,
+    "skipped": 9,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000293",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 62,
+   "search": {
+    "searched": 117,
+    "changed": 20,
+    "skipped": 2,
+    "mismatch": 21
+   }
+  },
+  {
+   "seed": "1000294",
+   "floor": 37,
+   "won": false,
+   "engine_error": null,
+   "deck": 30,
+   "search": {
+    "searched": 90,
+    "changed": 20,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000295",
+   "floor": 49,
+   "won": false,
+   "engine_error": null,
+   "deck": 36,
+   "search": {
+    "searched": 115,
+    "changed": 33,
+    "skipped": 7,
+    "mismatch": 43
+   }
+  },
+  {
+   "seed": "1000296",
+   "floor": 17,
+   "won": false,
+   "engine_error": null,
+   "deck": 20,
+   "search": {
+    "searched": 34,
+    "changed": 4,
+    "skipped": 1,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000297",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 39,
+   "search": {
+    "searched": 90,
+    "changed": 21,
+    "skipped": 14,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000298",
+   "floor": 48,
+   "won": false,
+   "engine_error": null,
+   "deck": 37,
+   "search": {
+    "searched": 89,
+    "changed": 19,
+    "skipped": 7,
+    "mismatch": 0
+   }
+  },
+  {
+   "seed": "1000299",
+   "floor": 49,
+   "won": true,
+   "engine_error": null,
+   "deck": 65,
+   "search": {
+    "searched": 157,
+    "changed": 39,
+    "skipped": 15,
+    "mismatch": 0
+   }
+  }
+ ]
+}
