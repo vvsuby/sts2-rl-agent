@@ -350,6 +350,7 @@ class STS2GameEnv(gymnasium.Env):
         prefetch_reset: bool = True,
         boss_save_dir: str | None = None,
         reuse_engine: bool = False,
+        flat_obs: bool = True,
     ):
         super().__init__()
         if boss_practice_mode:
@@ -390,6 +391,7 @@ class STS2GameEnv(gymnasium.Env):
         # One engine process for many runs (the game's own RunManager.CleanUp between them, sts2-cli patch):
         # skips ~1 s of process start per run; same seed and actions give the same run as a fresh process.
         self.reuse_engine = reuse_engine
+        self.flat_obs = flat_obs  # False: step() and reset() return None instead of the flat dict (train_entity reads entities())
         self._runs_in_process = 0
         self._spare = None
         self._state: dict | None = None
@@ -501,8 +503,10 @@ class STS2GameEnv(gymnasium.Env):
 
     # The engine process grows with play and gives nothing back: ~1 MB per run on 12-11, ~10 MB per run on
     # 12-18 (32 engines: 4.9 -> 13.5 GB in four minutes, free RAM at 0.3 GB before the 50th run). A fresh
-    # process takes 1.2 s, a reused one 0.04 s per run.
-    REUSE_MAX_RUNS = 12
+    # process takes 1.2 s, a reused one 0.04 s per run. The fast engine (patches/sts2-cli-fast.patch) does not grow
+    # (12-22: 129 MB after 180 runs, the older one 399 MB after 60), and .NET needs some 50 runs to compile the game's
+    # hot code well (CPU per command 1.84 -> 0.59 ms): with it, set STS2_REUSE_RUNS=500.
+    REUSE_MAX_RUNS = int(os.environ.get("STS2_REUSE_RUNS", 12))
 
     def _reuse(self, cmd: dict) -> dict | None:
         """Start the next run in the engine process the last one used (None: start a fresh process)."""
@@ -848,7 +852,9 @@ class STS2GameEnv(gymnasium.Env):
         s["route_here"] = here or _merge_routes([self._route.get((c.get("col"), c.get("row")))
                                                  for c in s.get("choices") or []] if d == "map_select" else [])
 
-    def _encode(self) -> dict[str, np.ndarray]:
+    def _encode(self) -> dict[str, np.ndarray] | None:
+        if not self.flat_obs:
+            return None
         game_map = None
         if self.include_map_lookahead and self._state.get("decision") == "map_select" and self._client.alive:
             try:

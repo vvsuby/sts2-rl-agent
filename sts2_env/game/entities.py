@@ -128,6 +128,7 @@ def stat_rows(name: str) -> tuple[int, int]:
             1 + zlib.crc32(("t|" + name).encode("utf-8")) % (STAT_VOCAB - 1))
 
 
+@lru_cache(maxsize=1 << 16)
 def _symlog(v) -> float:
     return float(np.sign(v) * np.log1p(abs(v)) / 3.0)
 
@@ -152,32 +153,51 @@ def _card_stats(c: dict) -> list[tuple[str, float]]:
 
 
 class _Tokens:
+    """The tokens as flat lists (position, value); arrays() makes the arrays in one go: four small arrays per token
+    were half of an observation's time (12-22)."""
+
     def __init__(self):
-        self.type, self.id, self.slot, self.num, self.num3 = [], [], [], [], []
-        self.id2, self.stat, self.stat_val, self.cut = [], [], [], 0
+        self.type, self.id, self.id2, self.slot, self.cut = [], [], [], [], 0
+        self.num, self.num3 = ([], []), ([], [])
+        self.stat_at, self.stat, self.stat_val = [], [], []
 
     def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0, v3: list[float] = (),
             stats: list[tuple[str, float]] = ()) -> int:
-        row = np.zeros(NUM_DIM, np.float32)
-        o, w = _OFF[kind], WIDTH[kind]
-        assert len(feats) <= w, (kind, len(feats))
-        row[o:o + len(feats)] = feats
+        i = len(self.type)
+        assert len(feats) <= WIDTH[kind], (kind, len(feats))
+        o = i * NUM_DIM + _OFF[kind]
+        self.num[0].extend(range(o, o + len(feats)))
+        self.num[1].extend(feats)
         assert len(v3) <= NUM3, (kind, len(v3))
-        row3 = np.zeros(NUM3, np.float32)
-        row3[:len(v3)] = v3
-        rows, vals = np.zeros(2 * STAT_SLOTS, np.int16), np.zeros(2 * STAT_SLOTS, np.float32)
-        for j, (name, value) in enumerate(stats[:STAT_SLOTS]):
-            rows[2 * j:2 * j + 2], vals[2 * j:2 * j + 2] = stat_rows(name), value
+        o = i * NUM3
+        self.num3[0].extend(range(o, o + len(v3)))
+        self.num3[1].extend(v3)
+        o = i * 2 * STAT_SLOTS
+        for name, value in stats[:STAT_SLOTS]:
+            self.stat_at += (o, o + 1)
+            self.stat += stat_rows(name)
+            self.stat_val += (value, value)
+            o += 2
         self.cut += max(0, len(stats) - STAT_SLOTS)  # pairs that did not fit (audit_actions.py counts them)
         self.type.append(T[kind])
         self.id.append(hid(key) if key else 0)
         self.id2.append(hid2(key) if key else 0)
         self.slot.append(slot)
-        self.num.append(row)
-        self.num3.append(row3)
-        self.stat.append(rows)
-        self.stat_val.append(vals)
-        return len(self.type) - 1
+        return i
+
+    def arrays(self, prefix: str = "") -> dict:
+        n = len(self.type)
+
+        def fill(width: int, dtype, at: list, values: list) -> np.ndarray:
+            out = np.zeros(n * width, dtype)
+            out[np.fromiter(at, np.intp, len(at))] = np.fromiter(values, dtype, len(values))
+            return out.reshape(n, width)
+
+        out = {"tok_type": np.asarray(self.type, np.int64), "tok_id": np.asarray(self.id, np.int64),
+               "tok_id2": np.asarray(self.id2, np.int32), "tok_num": fill(NUM_DIM, np.float32, *self.num),
+               "tok_num3": fill(NUM3, np.float32, *self.num3), "tok_stat": fill(2 * STAT_SLOTS, np.int16, self.stat_at, self.stat),
+               "tok_stat_val": fill(2 * STAT_SLOTS, np.float32, self.stat_at, self.stat_val)}
+        return {prefix + k: v for k, v in out.items()}
 
 
 def _upgrade_feats(c: dict) -> list[float]:
@@ -319,6 +339,30 @@ def _pin(v3, on: bool) -> list[float]:
     return (list(v3) + [0.0] * COMMIT)[:COMMIT] + [1.0] if on else v3
 
 
+def _same(c: dict) -> tuple:
+    """Copies of one card share this."""
+    return c.get("id"), bool(c.get("upgraded")), c.get("enchantment")
+
+
+def _deck_token(c: dict, n: int) -> tuple:
+    """(card, id key, features, upgrade features, stats) of the deck token of *n* copies of *c*."""
+    enchantment = c.get("enchantment")
+    return c, c.get("id") + (f"|{enchantment}" if enchantment else ""), _card_feats(c, count=n), _upgrade_feats(c), _card_stats(c)
+
+
+_last_deck: list = [None, {}]
+
+
+def _deck_tokens(deck: list[dict]) -> dict[tuple, tuple]:
+    """The deck's tokens by _same(), duplicates merged. A fight sends the same deck at every step: kept until it changes."""
+    if deck != _last_deck[0]:
+        merged: dict[tuple, list] = {}
+        for c in deck:
+            merged.setdefault(_same(c), [c, 0])[1] += 1
+        _last_deck[:] = deck, {key: _deck_token(c, n) for key, (c, n) in merged.items()}
+    return _last_deck[1]
+
+
 def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0,
                     commit: tuple[str, ...] = ()) -> dict:
     """Token arrays plus candidates (one per *legal* action, in sorted action order).
@@ -354,23 +398,21 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     for i, c in enumerate(state.get("hand") or []):
         hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_pin(_upgrade_feats(c), pinned(c)),
                                          stats=_card_stats(c))
-    same = lambda c: (c.get("id"), bool(c.get("upgraded")), c.get("enchantment"))  # copies of one card
-    merged: dict[tuple, list] = {}
-    for c in p.get("deck") or []:
-        merged.setdefault(same(c), [c, 0])[1] += 1
+    merged = _deck_tokens(p.get("deck") or [])
     # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
-    piles = [Counter(same(c) for c in state.get(k) or []) for k in PILES] if d == "combat_play" and PILES[0] in state else None
+    piles = [Counter(map(_same, state.get(k) or [])) for k in PILES] if d == "combat_play" and PILES[0] in state else None
     if piles is not None:
-        in_hand = Counter(same(c) for c in state.get("hand") or [])
-        for k in PILES:
-            for c in state.get(k) or []:
-                merged.setdefault(same(c), [c, 0])
-    for key, (c, n) in merged.items():
-        v3 = _upgrade_feats(c)
+        in_hand = Counter(map(_same, state.get("hand") or []))
+        merged = dict(merged)
+        for k, pile in zip(PILES, piles):
+            if any(key not in merged for key in pile):
+                for c in state[k]:
+                    if _same(c) not in merged:
+                        merged[_same(c)] = _deck_token(c, 0)
+    for key, (c, name, feats, v3, stats) in merged.items():
         if piles is not None:
             v3 = (v3 + [0.0] * PILE0)[:PILE0] + [_n(pile[key], 5) for pile in piles] + [_n(in_hand[key], 5), 1.0]
-        tk.add("deck", key[0] + (f"|{key[2]}" if key[2] else ""), _card_feats(c, count=n), v3=_pin(v3, pinned(c)),
-               stats=_card_stats(c))
+        tk.add("deck", name, feats, v3=_pin(v3, pinned(c)), stats=stats)
     held = {str(k[0] or "").split(".", 1)[-1] for k in merged}
     for name in commit:  # a committed card not in the deck yet: what to look for (its id; the rest is unknown here)
         if name not in held:
@@ -529,9 +571,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         tgt.append(t)
         action.append(a)
     out = {
-        "tok_type": np.asarray(tk.type, np.int64), "tok_id": np.asarray(tk.id, np.int64),
-        "tok_slot": np.asarray(tk.slot, np.int64), "tok_num": np.stack(tk.num), "tok_num3": np.stack(tk.num3),
-        "tok_id2": np.asarray(tk.id2, np.int32), "tok_stat": np.stack(tk.stat), "tok_stat_val": np.stack(tk.stat_val),
+        **tk.arrays(), "tok_slot": np.asarray(tk.slot, np.int64),
         "stat_cut": tk.cut,
         "explore": float(d in EXPLORE_DECISIONS),
         "cand_kind": np.asarray(kind, np.int64), "cand_src": np.asarray(src, np.int64),
@@ -543,8 +583,5 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         pt = _Tokens()
         for c in state["draw_order"][:PRIV_MAX]:
             pt.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c), stats=_card_stats(c))
-        out.update({"p_tok_type": np.asarray(pt.type, np.int64), "p_tok_id": np.asarray(pt.id, np.int64),
-                    "p_tok_id2": np.asarray(pt.id2, np.int32), "p_tok_num": np.stack(pt.num),
-                    "p_tok_num3": np.stack(pt.num3), "p_tok_stat": np.stack(pt.stat),
-                    "p_tok_stat_val": np.stack(pt.stat_val)})
+        out.update(pt.arrays("p_"))
     return out

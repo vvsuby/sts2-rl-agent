@@ -82,7 +82,7 @@ def worker(job):
     from sts2_env.game.env import STS2GameEnv
     model = load(ckpt).eval()
     fighter = load(combat_ckpt).eval() if combat_ckpt else model
-    env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True)
+    env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False)
     out = []
     start = [c for c in os.environ.get("STS2_START_CARDS", "").split(",") if c]  # e.g. RUPTURE: commitment-card probe
     commit = [c for c in os.environ.get("STS2_COMMIT", "").split(",") if c]  # the run's commitment (the policy sees it)

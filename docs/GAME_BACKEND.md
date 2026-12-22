@@ -131,6 +131,24 @@ always starts with Neow and cannot spawn a boss directly.
   preview: the cache left it unchanged), so `STS2GameEnv.REUSE_MAX_RUNS` starts a fresh process
   every 12 runs (1.2 s; a reused process starts a run in 0.04 s).
 
+### A faster copy (12-22)
+
+`patches/sts2-cli-fast.patch`, applied to a second copy of the patched engine and built with
+`-c Release`, gives the same answers at a fraction of the cost: 12,921 recorded commands (20 runs
+and 40 boss starts at Ascension 10) differ in nothing but line numbers inside one error's stack
+trace. A quarter of the engine's time was the game asking all 60-100 models in play, for every card
+of every answer, whether they change its cost, keywords or damage; now only the types that can are
+asked (`FastHooks.cs`). The export and the JSON took more than half of the rest.
+
+| CPU per command | engine as before | fast copy |
+|---|---|---|
+| first 20 runs of a process | 3.1 ms | 1.8 ms |
+| after 60 runs | 1.4 ms, 399 MB | 0.6 ms, 111 MB |
+
+The fast copy does not grow with play, so one process can serve many runs and keep the code .NET
+has compiled well. Train with `STS2_CLI_DIR=<the copy> STS2_LEAN=1 STS2_REUSE_RUNS=500`:
+`STS2_LEAN` leaves out rules texts the agent does not read. It holds `sts2-cli-priv.patch` as well.
+
 `scripts/audit_events.py` presses every unlocked option of every event, and
 `scripts/audit_encounters.py` fights every encounter at 999 HP; both report errors with the
 game frame that threw. 2026-12-10: 107 / 107 options and 88 / 88 encounters run (before the

@@ -185,7 +185,7 @@ def evaluate(a) -> None:
     """Fixed seed pool, one engine per worker; per-seed results go to --out (JSON)."""
     import multiprocessing as mp
     seeds = pool_seeds(a.pool, a.episodes, a.offset)
-    kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts, reuse_engine=a.reuse_engine)
+    kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts, reuse_engine=a.reuse_engine, flat_obs=False)
     w = max(1, min(a.workers, len(seeds)))
     jobs = [(a.ckpt, seeds[i::w], kw, not a.sample) for i in range(w)]
     t0 = time.time()
@@ -714,7 +714,7 @@ def _env_kwargs(a) -> dict:
     # about once in 1,900 runs the engine does not answer at all, and every other worker waits for
     # that one at the next cut (12-18: four 36 s stalls in 62 updates with the default 30 s)
     kw = dict(character_id=a.character, ascension_level=a.ascension, max_acts=a.acts,
-              reward_shaping=a.shaping, prefetch_reset=True, reuse_engine=a.reuse_engine, response_timeout=10.0)
+              reward_shaping=a.shaping, prefetch_reset=True, reuse_engine=a.reuse_engine, flat_obs=False, response_timeout=10.0)
     if getattr(a, "rewards", None):
         kw["rewards"] = json.loads(open(a.rewards).read() if os.path.isfile(a.rewards) else a.rewards)  # JSON or a file
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)

@@ -1,2 +1,3 @@
 patches/sts2-cli-search.patch -text
 patches/sts2-cli-priv.patch -text
+patches/sts2-cli-fast.patch -text
