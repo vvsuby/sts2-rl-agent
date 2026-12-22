@@ -92,6 +92,9 @@ class EntityPolicy(nn.Module):
             w = state.get(key)
             if w is not None and w.shape[1] < width:  # columns added later: zero weights, same outputs
                 state[key] = torch.cat([w, w.new_zeros(w.shape[0], width - w.shape[1])], 1)
+        held = state.get("alive_bias")
+        if held is not None and len(held) < len(self.alive_bias):  # options added to KEEP_ALIVE later start at 0
+            state["alive_bias"] = torch.cat([held, held.new_zeros(len(self.alive_bias) - len(held))])
         if self.hl_bins:
             for head in ("value", "value_ooc"):
                 w, b = state.get(head + ".2.weight"), state.get(head + ".2.bias")

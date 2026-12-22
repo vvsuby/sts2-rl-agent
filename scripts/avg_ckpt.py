@@ -16,6 +16,11 @@ out, paths = sys.argv[1], sys.argv[2:]
 cks = [torch.load(p, map_location="cpu", weights_only=False) for p in paths]
 keys = list(cks[-1]["state"])
 assert all(list(c["state"]) == keys for c in cks), "the checkpoints do not hold the same tensors"
+n = max(len(c["state"].get("alive_bias", ())) for c in cks)
+for c in cks:  # a run that went on after an option joined entities.KEEP_ALIVE: its offset was 0 before
+    if n:
+        v = c["state"]["alive_bias"]
+        c["state"]["alive_bias"] = torch.cat([v, v.new_zeros(n - len(v))])
 state = {}
 for k in keys:
     v = cks[-1]["state"][k]

@@ -1002,10 +1002,7 @@ def ppo(a) -> None:
             # offset rose (Elite: offset 0 -> 20 in 30 updates at p = 0.02, then p = 0.7 while it fell back; card
             # removal: to the cap within 120 updates, p = 0.0003 since). gap_<option> in the log is that start.
             if getattr(a, "floor", 0) > 0 and not warm:
-                for i, name in enumerate(KEEP_ALIVE, start=1):
-                    if "p_" + name in stats:
-                        model.alive_bias[i] = hold_open(float(model.alive_bias[i]), stats["p_" + name], a.floor, a.floor_gain)
-                    stats["bias_" + name] = float(model.alive_bias[i])
+                hold_all_open(model.alive_bias, stats, a)
             if a.overlap:
                 with col.lock:
                     if teach_phase(a, run.steps + len(data)) != 1:  # else the teacher plays on
@@ -1099,6 +1096,16 @@ def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: 
     (A loss term for the same purpose overshot: Adam's momentum carried 5% to 60% in two updates, 12-18.)"""
     step = gain * (np.log(floor) - np.log(max(p, 1e-9)))
     return float(min(max(bias + min(max(step, -max_step), max_step), 0.0), 20.0))
+
+
+def hold_all_open(offsets, stats: dict, a) -> None:
+    """After an update: move each KEEP_ALIVE option's offset by the probability it had (stats p_<option>) and log it.
+    --floor is for all of them but "commit", which has its own, much higher one: a committed card is to be taken."""
+    for i, name in enumerate(KEEP_ALIVE, start=1):
+        floor = getattr(a, "floor_commit", 0.0) if name == "commit" else a.floor
+        if floor > 0 and "p_" + name in stats:
+            offsets[i] = hold_open(float(offsets[i]), stats["p_" + name], floor, a.floor_gain)
+        stats["bias_" + name] = float(offsets[i])
 
 
 def teach_phase(a, steps: int) -> int:
@@ -1455,6 +1462,9 @@ def main() -> None:
             p.add_argument("--floor", type=float, default=0.0,
                            help="hold the mean probability of an Elite node, Smith and card removal (entities.KEEP_ALIVE) "
                                 "near this where they are offered and the policy gives less, e.g. 0.05 (hold_open); 0 = off")
+            p.add_argument("--floor-commit", type=float, default=0.0,
+                           help="with --floor and --commit-frac: the same for taking or buying a committed card the deck "
+                                "does not hold yet, e.g. 0.5; 0 = off")
             p.add_argument("--floor-gain", type=float, default=0.5)
             p.add_argument("--asc-curriculum", action="store_true",
                            help="fresh runs across ascensions, around the highest one still won often enough (Curriculum)")

@@ -73,7 +73,10 @@ COMMIT = 21
 # Options a policy trained only where they do not pay drops to a probability of ~0 and then never
 # tries again (long12, 12-18: an Elite node 0.01%, Smith 0 of 582, card removal 0.07%). Candidates
 # flagged here keep a small probability (train_entity --floor): cand_flag = 1 + index, 0 for the rest.
-KEEP_ALIVE = ["elite", "smith", "remove"]
+# "commit" = taking or buying a committed card the deck does not hold yet (train_entity --floor-commit; 12-22: after 10M
+# steps of commitment runs the cards the policy never takes anyway, CORRUPTION, DARK_EMBRACE, FEED ..., were still
+# taken 0 times: with nothing tried there is nothing to learn from).
+KEEP_ALIVE = ["elite", "smith", "remove", "commit"]
 KEEP_ALIVE_HP = 0.5  # an Elite node or a Smith is only held open with at least this share of HP
 CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
 TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
@@ -481,6 +484,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     node_type = {(c.get("col"), c.get("row")): c.get("type") for c in state.get("choices") or []} if d == "map_select" else {}
     rest_id = {o.get("index"): o.get("option_id") for o in state.get("options") or []} if d == "rest_site" else {}
     rest_offered = {rest_id.get((c.get("args") or {}).get("option_index")) for c in legal.values()}
+    wanted = {c.get("index", k) for k, c in enumerate(state.get("cards") or []) if pinned(c)
+              and str(c.get("id") or "").split(".", 1)[-1] not in held} if commit and d in ("card_reward", "shop") else ()
     for a in sorted(legal):
         cmd = legal[a]
         args = cmd.get("args") or {}
@@ -493,6 +498,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             alive = "smith"
         elif name == "remove_card":
             alive = "remove"
+        elif name in ("select_card_reward", "buy_card") and args.get("card_index") in wanted and len(legal) > 1:
+            alive = "commit"
         flag.append(1 + KEEP_ALIVE.index(alive) if alive else 0)
         if name == "play_card":
             s = hand.get(args.get("card_index"), -1)

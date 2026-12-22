@@ -412,6 +412,66 @@ def test_keep_alive_flags_mark_elite_smith_and_removal():
     assert flags(s).count(remove) == 1 and collate([encode_entities(s, legal_actions(s))])["cand_flag"].max() == remove
 
 
+def test_a_committed_card_is_held_open_where_it_can_be_taken_until_the_deck_has_it():
+    """KEEP_ALIVE "commit": taking (reward) or buying (shop) a committed card the deck does not hold yet, beside
+    another choice. Nothing without a commitment, for another card, for a second copy, or outside rewards and shops."""
+    from sts2_env.game.entities import KEEP_ALIVE
+    mark = 1 + KEEP_ALIVE.index("commit")
+    bare = lambda c: c["id"].split(".", 1)[-1]
+
+    def flagged(s, commit):
+        legal = legal_actions(s)
+        e = encode_entities(s, legal, commit=commit)
+        return [legal[int(a)] for a, f in zip(e["cand_action"], e["cand_flag"]) if f == mark]
+
+    r = json.loads(json.dumps(STATES["card_reward"]))
+    names = [bare(c) for c in r["cards"]]
+    k = names.index("ANGER")
+    assert [(c["action"], c["args"]["card_index"]) for c in flagged(r, ("ANGER", "RUPTURE"))] == [("select_card_reward", k)]
+    assert not flagged(r, ()) and not flagged(r, ("RUPTURE",))
+    r["player"] = {**(r.get("player") or {}), "deck": [{"id": "CARD.ANGER"}]}
+    assert not flagged(r, ("ANGER",))  # held already
+    s = json.loads(json.dumps(STATES["shop"]))
+    s["player"] = {**(s.get("player") or {}), "gold": 999}
+    want = s["cards"][0]
+    want["id"] = "CARD.BULLY"  # the engine sends it; this sample is from before
+    got = flagged(s, (bare(want),))
+    assert got and {c["action"] for c in got} == {"buy_card"} and want["index"] in {c["args"]["card_index"] for c in got}
+    f = _fight()
+    assert not flagged(f, tuple(bare(c) for c in f["hand"]))
+
+
+def test_offsets_of_options_added_later_start_at_zero():
+    """A checkpoint from before an option joined KEEP_ALIVE has a shorter alive_bias: its offsets stay, the new ones are 0."""
+    m = EntityPolicy(d=32, layers=1, heads=2)
+    old = m.state_dict()
+    old["alive_bias"] = torch.tensor([0.0, 1.0, 2.0, 20.0])
+    n = EntityPolicy(d=32, layers=1, heads=2)
+    n.load_state_dict(old)
+    assert n.alive_bias.tolist() == [0.0, 1.0, 2.0, 20.0] + [0.0] * (len(m.alive_bias) - 4)
+    n.load_state_dict(n.state_dict())  # and one of today's size loads as it is
+    assert n.alive_bias.tolist()[:4] == [0.0, 1.0, 2.0, 20.0]
+
+
+def test_a_committed_card_has_a_floor_of_its_own():
+    """--floor-commit moves the "commit" offset only, --floor the others only; an option nobody was offered stays."""
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, "scripts")
+    from sts2_env.game.entities import KEEP_ALIVE
+    from train_entity import hold_all_open
+    c, e, r = (1 + KEEP_ALIVE.index(k) for k in ("commit", "elite", "remove"))
+    a = SimpleNamespace(floor=0.05, floor_commit=0.5, floor_gain=0.5)
+    bias, stats = torch.zeros(1 + len(KEEP_ALIVE)), {"p_elite": 0.2, "p_commit": 0.2}
+    bias[r] = 3.0
+    hold_all_open(bias, stats, a)
+    assert bias[c] > 0.4 and bias[e] == 0 and bias[r] == 3.0  # 0.2 is above 0.05 and below 0.5
+    assert stats["bias_commit"] == float(bias[c]) and stats["bias_remove"] == 3.0
+    a.floor_commit, was = 0.0, float(bias[c])
+    hold_all_open(bias, {"p_commit": 0.0}, a)
+    assert float(bias[c]) == was  # off: the offset is left alone
+
+
 def test_hold_open_brings_a_dropped_option_back_to_the_floor_and_gives_way():
     """--floor: the logit offset of a KEEP_ALIVE option climbs until the option is tried about the floor of
     the time, without overshoot and with no reward; it touches no other candidate and sinks to 0 again

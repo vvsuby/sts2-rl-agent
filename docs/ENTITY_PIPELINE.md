@@ -143,6 +143,9 @@ them are in `results/diag/20261218/README.md`:
   zero (0.01%, 0 of 582, 0.07%) and could never be tried again. A logit offset per
   option is steered after each update so its mean probability stays near the floor
   and returns to 0 as the policy's own logits rise (`hold_open`).
+- `--floor-commit 0.5` (with `--floor` and `--commit-frac`): the same offset for taking or buying a committed card the
+  deck does not hold yet. After 10M steps of commitment runs without it, cards the policy never takes anyway
+  (CORRUPTION, DARK_EMBRACE, FEED) were still never taken, so nothing could be learned about them (2026-12-22).
 - `--rewards configs/rewards_invest.json` (from long14): the floor alone did not hold.
   In long13 the learner kept pushing Smith and elites down until their offsets reached
   the cap, and Ascension 10 lost 1.7 floors in 5M steps. The advantage looks about six
