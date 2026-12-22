@@ -910,6 +910,38 @@ def half_precision(dev: str):
     return torch.autocast(dev, torch.bfloat16, cache_enabled=False)
 
 
+class AdamMuon:
+    """Muon (torch.optim.Muon: each step's momentum matrix made orthogonal, so no few directions take it all) for the
+    encoder's weight matrices, Adam for the rest; one optimizer to the trainer. AlphaDefect trained the Ironclad this way
+    from scratch (Muon at twice Adam's learning rate); match_rms_adamw: steps as long as Adam's at the same rate."""
+
+    def __init__(self, model, lr: float, muon_lr: float):
+        train = [(n, q) for n, q in model.named_parameters() if q.requires_grad]
+        hidden = [q for n, q in train if n.startswith("enc.") and q.ndim == 2]
+        rest = [q for n, q in train if not (n.startswith("enc.") and q.ndim == 2)]
+        self.parts = [torch.optim.AdamW(rest, lr=lr, weight_decay=0.0),
+                      torch.optim.Muon(hidden, lr=muon_lr, weight_decay=0.0, adjust_lr_fn="match_rms_adamw")]
+
+    @property
+    def param_groups(self) -> list[dict]:
+        return [g for o in self.parts for g in o.param_groups]
+
+    def zero_grad(self) -> None:
+        for o in self.parts:
+            o.zero_grad()
+
+    def step(self) -> None:
+        for o in self.parts:
+            o.step()
+
+    def state_dict(self) -> list[dict]:
+        return [o.state_dict() for o in self.parts]
+
+    def load_state_dict(self, state: list[dict]) -> None:
+        for o, x in zip(self.parts, state, strict=True):
+            o.load_state_dict(x)
+
+
 def ppo(a) -> None:
     # The learner's CPU work is small tensors; with the default thread count each of its two threads kept a
     # team of OpenMP workers spinning: 15.7 cores for nothing (12-18, 32 engines; same steps per second with 1).
@@ -928,7 +960,8 @@ def ppo(a) -> None:
         model.cand_num.requires_grad_(False)
     if not a.obs_v3:  # observation v3 stays unused unless asked for (its layer stays 0): older runs resume unchanged
         model.num3.requires_grad_(False)
-    opt = torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=a.lr, weight_decay=0.0)
+    opt = (AdamMuon(model, a.lr, a.muon) if a.muon else
+           torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=a.lr, weight_decay=0.0))
     run = Run(a, model, opt, "ppo")
     if a.reset_value:  # e.g. a critic fit to the WaterfallGiant ~2e6 rewards (fixed in cae953b): start it over
         for m in model.value:
@@ -1438,6 +1471,9 @@ def main() -> None:
         p.add_argument("--save-every", type=int, default=50, help="keep a numbered checkpoint every N updates")
         if name == "ppo":
             p.add_argument("--lr", type=float, default=1e-4)
+            p.add_argument("--muon", type=float, default=0.0,
+                           help="learning rate of Muon for the encoder's weight matrices (AdamMuon), e.g. 6e-4 beside "
+                                "--lr 3e-4; 0 = Adam for all. For a run from scratch, without --kl-target")
             p.add_argument("--gamma", type=float, default=0.999)
             p.add_argument("--lam", type=float, default=0.95)
             p.add_argument("--ooc-chain", action="store_true",

@@ -969,3 +969,37 @@ def test_commitment_pays_once_per_card_and_fight(tmp_path):
     assert env._commit_n == Counter(fights=2, paid=3)
     env.reward_shaping, env._engine_error = False, None
     assert env._commit_pay("ANGER", True) == 0.0
+
+
+def test_adam_and_muon_are_one_optimizer_to_the_trainer(tmp_path):
+    import copy
+    import sys
+    sys.path.insert(0, "scripts")
+    from train_entity import AdamMuon
+    torch.manual_seed(0)
+    model = EntityPolicy(**SIZES["student"])
+    opt = AdamMuon(model, 3e-4, 6e-4)
+    assert [g["lr"] for g in opt.param_groups] == [3e-4, 6e-4]
+    held = [id(q) for g in opt.param_groups for q in g["params"]]
+    assert sorted(held) == sorted(id(q) for q in model.parameters())  # each parameter once
+    batch = collate([encode_entities(s, legal_actions(s)) for s in STATES.values()])
+
+    def step(m, o):
+        logits, value = m(batch)
+        o.zero_grad()
+        (value.sum() + logits[batch["cand_mask"]].square().mean()).backward()
+        o.step()
+    before = copy.deepcopy(model.state_dict())
+    step(model, opt)
+    moved = {n: (q - before[n]).square().mean().sqrt().item() for n, q in model.named_parameters()}
+    assert 0.3 < moved["enc.layers.0.linear1.weight"] / (0.2 * 6e-4) < 1.2  # Muon: 0.2 of its rate (less: a few samples, low rank)
+    assert moved["value.0.weight"] > 0 and moved["num.weight"] > 0
+    torch.save({"state": model.state_dict(), "opt": opt.state_dict()}, tmp_path / "ck.pt")
+    ck = torch.load(tmp_path / "ck.pt", weights_only=False)
+    twin = EntityPolicy(**SIZES["student"])
+    twin.load_state_dict(ck["state"])
+    opt2 = AdamMuon(twin, 3e-4, 6e-4)
+    opt2.load_state_dict(ck["opt"])
+    step(model, opt)
+    step(twin, opt2)
+    assert all(torch.equal(a, b) for a, b in zip(model.parameters(), twin.parameters()))
