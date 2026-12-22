@@ -135,6 +135,26 @@ def test_a_new_network_learns_the_teachers_play():
     assert "kl_anchor" not in ppo  # faded out: the teacher is not even asked
 
 
+def test_the_log_says_how_much_of_the_returns_the_critic_foresaw():
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+
+    import torch
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import EntityPolicy
+    from sts2_env.game.env import legal_actions
+    shop = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))["shop"]
+    e = encode_entities(shop, legal_actions(shop))
+    # return = value + advantage; fights: the critic always said 0, the rest: it was right each time but for one half of it
+    data = [{"obs": e, "k": 0, "logp": -1.0, "ooc": ooc, "ret": r, "adv": r if not ooc else r / 2}
+            for ooc in (False, True) for r in (-2.0, 1.0, 3.0)]
+    model = EntityPolicy(d=32, layers=1, heads=2)
+    a = NS(epochs=1, minibatch=8, clip=0.2, vf_coef=0.5, ent_coef=0.0)
+    r = train_entity._ppo_update(model, torch.optim.AdamW(model.parameters(), lr=0.0), data, a, "cpu", None)
+    assert abs(r["ev_combat"]) < 1e-5 and abs(r["ev_ooc"] - 0.75) < 1e-5
+
+
 def test_half_precision_steps_use_the_weights_they_just_moved():
     """autocast keeps the bf16 copies of the weights until its block ends, and ppo() runs a whole update in one block:
     from 12-11 to 12-22 every step of an update after the first was computed with the weights from before the update."""

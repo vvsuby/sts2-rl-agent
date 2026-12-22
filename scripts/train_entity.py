@@ -1163,13 +1163,16 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     pull = anchor_coef(a, steps) if anchor is not None and not value_only else 0.0
     adv = torch.tensor([t["adv"] for t in data])
     grp = torch.tensor([t.get("ooc", False) for t in data])
-    for g in (grp, ~grp) if grp.any() else (~grp,):  # --ooc-chain: the two chains are normalized apart
+    ret = torch.tensor([t["ret"] for t in data], dtype=torch.float32)
+    ev = {}  # how much of the returns' variance the critic that played foresaw: 1 = all of it, 0 = no better than their mean
+    for name, g in (("ev_ooc", grp), ("ev_combat", ~grp)):  # --ooc-chain: the two chains are normalized apart
         if g.sum() > 1:
+            ev[name] = 1 - float(adv[g].var() / (ret[g].var() + 1e-8))
             adv[g] = (adv[g] - adv[g].mean()) / (adv[g].std() + 1e-8)
     adv = adv.to(dev)
     k_all = torch.tensor([t["k"] for t in data], device=dev)  # built once, indexed per piece
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
-    ret_all = torch.tensor([t["ret"] for t in data], dtype=torch.float32, device=dev)
+    ret_all = ret.to(dev)
     aux_coef = getattr(a, "aux_boss", 0.0)
     hl = bool(getattr(model, "hl_bins", 0))
     priv = bool(getattr(model, "priv", False))
@@ -1284,7 +1287,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
             opt.step()
             n += 1
-    res = {k: float(v) / n for k, v in out.items()}
+    res = {**ev, **{k: float(v) / n for k, v in out.items()}}
     res["steps_taken"] = n - int(stop)
     res["kl_combat"], res["kl_ooc"] = (kl2[0] / kl2[1].clamp(min=1)).tolist()
     alive, gap = alive.tolist(), gap.tolist()
