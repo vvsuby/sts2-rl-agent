@@ -215,15 +215,20 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
     out["tok_mask"][len(samples):, 0] = True
     for i, s in enumerate(samples):
         n, c = len(s["tok_type"]), len(s["cand_kind"])
-        for k in ("tok_type", "tok_id", "tok_slot", "tok_num"):
+        for k in ("tok_type", "tok_id", "tok_slot"):
             out[k][i, :n] = s[k]
+        if isinstance(s["tok_num"], tuple):  # rollout_worker.pack: (flat index, value) of all that is not 0
+            for k in ("tok_num", "tok_num3"):
+                out[k][i].reshape(-1)[s[k][0]] = s[k][1]
+        else:
+            out["tok_num"][i, :n] = s["tok_num"]
+            if "tok_num3" in s:
+                out["tok_num3"][i, :n, :s["tok_num3"].shape[1]] = s["tok_num3"]  # older samples: fewer columns
         out["tok_mask"][i, :n] = True
         for k in ("cand_kind", "cand_src", "cand_tgt"):
             out[k][i, :c] = s[k]
         if "cand_num" in s:  # samples saved before the field existed stay zero
             out["cand_num"][i, :c, :s["cand_num"].shape[1]] = s["cand_num"]  # older samples: fewer columns
-        if "tok_num3" in s:
-            out["tok_num3"][i, :n, :s["tok_num3"].shape[1]] = s["tok_num3"]  # older samples: fewer columns
         if "tok_stat" in s:  # samples from before observation v4 keep zeros: the same as no stats, no second id
             out["tok_id2"][i, :n], out["tok_stat"][i, :n], out["tok_stat_val"][i, :n] = s["tok_id2"], s["tok_stat"], s["tok_stat_val"]
         if "cand_flag" in s:

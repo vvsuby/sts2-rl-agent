@@ -64,6 +64,17 @@ def put(S: dict, row: int, e: dict) -> None:
     S["state"][row] = 1
 
 
+def pack(e: dict) -> dict:
+    """The observation as a trajectory keeps it: the two big arrays, 83% of its 28 KB and 97% zeros, as (flat index,
+    value) of their other entries. entity_model.collate() reads both forms. A rollout of 65,536 took 1.8 GB (12-22)."""
+    out = dict(e)
+    for k in ("tok_num", "tok_num3"):
+        x = e[k].ravel()
+        at = np.flatnonzero(x)
+        out[k] = (at.astype(np.int32), x[at])
+    return out
+
+
 def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
     """Sample a candidate from softmax(logits), a share eps of it uniform (entity_model.mixed_log_softmax):
     (index, its log-probability)."""
@@ -123,7 +134,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         took = time.perf_counter() - t
         spent["end" if done else "step"] += took
         spent["longest"] = max(spent["longest"], took)
-        traj.append({"obs": e, "k": k, "logp": logp, "value": value, "reward": r, "done": done})
+        traj.append({"obs": pack(e), "k": k, "logp": logp, "value": value, "reward": r, "done": done})
         if ep:
             traj[-1]["ep"] = ep
         e = nxt

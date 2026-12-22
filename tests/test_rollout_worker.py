@@ -216,6 +216,22 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
         assert tr and tr[0]["value"] == last[i]
 
 
+def test_a_packed_observation_makes_the_same_batch():
+    import json
+    from pathlib import Path
+
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import collate
+    from sts2_env.game.rollout_worker import pack
+    states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))
+    obs = [encode_entities(s, env_mod.legal_actions(s)) for s in states.values()]
+    raw, packed = collate(obs, shape=(0, 64, 32)), collate([pack(e) for e in obs], shape=(0, 64, 32))
+    assert raw.keys() == packed.keys() and all((raw[k] == packed[k]).all() for k in raw)
+    assert raw["tok_num"].any() and raw["tok_num3"].any()
+    size = lambda e: sum(x.nbytes for v in e.values() for x in (v if isinstance(v, tuple) else (v,)) if hasattr(x, "nbytes"))
+    assert sum(size(pack(e)) for e in obs) < 0.4 * sum(size(e) for e in obs)
+
+
 def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
     """One worker's steps take 0.8 s now and then: the cut goes on without it after the grace period,
     and what it played comes with the next cut, in order and with nothing lost."""
