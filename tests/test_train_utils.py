@@ -84,6 +84,50 @@ def test_health_sees_silent_units_and_a_moved_policy():
     assert all(v == v for v in h2.values())  # no NaN: a place without decisions is left out
 
 
+def test_teaching_phases_and_the_fading_anchor():
+    from types import SimpleNamespace as NS
+    a = NS(teach=100, anchor_coef=0.1, anchor_decay=200, lr=5e-5, teach_lr=3e-4)
+    phase = train_entity.teach_phase
+    assert [phase(a, s) for s in (0, 49, 50, 99, 100, 10 ** 9)] == [1, 1, 2, 2, 0, 0]  # teacher plays, pupil plays, PPO
+    assert phase(NS(), 0) == 0  # a run without --teach
+    coef = train_entity.anchor_coef
+    assert coef(a, 0) == coef(a, 99) == 1.0  # imitation only
+    assert [round(coef(a, s), 6) for s in (100, 200, 300, 10 ** 9)] == [0.1, 0.05, 0.0, 0.0]
+    assert coef(NS(anchor_coef=0.03), 10 ** 9) == 0.03  # without --anchor-decay it holds, as before
+
+
+def test_a_new_network_learns_the_teachers_play():
+    import json
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+    import torch
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import EntityPolicy
+    from sts2_env.game.env import legal_actions
+    states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8")).values()
+    data = [{"obs": encode_entities(s, legal_actions(s)), "k": 0, "logp": -9.0, "adv": float(i % 3), "ret": 1.5, "boss": 1.0}
+            for i, s in enumerate(states) if legal_actions(s)] * 4
+    torch.manual_seed(0)
+    np.random.seed(0)
+    teacher = EntityPolicy(d=32, layers=1, heads=2).eval()
+    with torch.no_grad():
+        teacher.score[2].weight.mul_(20)  # a teacher with opinions
+        teacher.alive_bias[1:] = 5.0      # offsets included: the pupil learns what the teacher plays
+    pupil = EntityPolicy(d=32, layers=1, heads=2)
+    opt = torch.optim.AdamW(pupil.parameters(), lr=3e-3, weight_decay=0.0)
+    a = NS(epochs=1, teach_epochs=30, minibatch=64, clip=0.2, vf_coef=0.5, ent_coef=0.01, ent_coef_ooc=0.02, aux_boss=0.1,
+           anchor_combat=True, kl_stop=0.02, explore_eps=0.0, teach=100, anchor_coef=0.1, anchor_decay=200)
+    first = train_entity._ppo_update(pupil, opt, data, a, "cpu", teacher, steps=0)
+    second = train_entity._ppo_update(pupil, opt, data, a, "cpu", teacher, steps=50)
+    assert first["steps_taken"] >= 30  # --kl-stop does not end imitation (the acting policy is the teacher)
+    assert second["kl_anchor"] < 0.3 * first["kl_anchor"] and second["vf"] < 0.5 * first["vf"]
+    assert second["same_anchor"] > 0.8
+    ppo = train_entity._ppo_update(pupil, opt, data, a, "cpu", teacher, steps=400)
+    assert "kl_anchor" not in ppo  # faded out: the teacher is not even asked
+
+
 def test_half_precision_steps_use_the_weights_they_just_moved():
     """autocast keeps the bf16 copies of the weights until its block ends, and ppo() runs a whole update in one block:
     from 12-11 to 12-22 every step of an update after the first was computed with the weights from before the update."""

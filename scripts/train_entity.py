@@ -906,7 +906,9 @@ def ppo(a) -> None:
         os.environ["STS2_PRIVILEGED"] = "1"
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
-    anchor = load(ref, dev).eval() if ref and a.anchor_coef > 0 else None
+    anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach) else None
+    if a.teach and not (a.overlap and anchor):
+        raise SystemExit("--teach needs --overlap (the teacher plays in the actor's place) and --anchor, the teacher")
     if a.freeze_cand_values:  # control run: the per-candidate engine values stay unused (weights stay 0)
         model.cand_num.requires_grad_(False)
     if not a.obs_v3:  # observation v3 stays unused unless asked for (its layer stays 0): older runs resume unchanged
@@ -926,6 +928,8 @@ def ppo(a) -> None:
     # --overlap: an actor copy of the model plays all the time while the learner updates (SharedCollector);
     # it takes the new weights after each update, and PPO's ratio uses the log-probabilities it played with.
     actor = copy.deepcopy(model).eval() if a.overlap else model
+    if teach_phase(a, run.steps) == 1:
+        actor.load_state_dict(anchor.state_dict())
     if a.overlap:
         import sys
         # the acting thread gives the interpreter away ~20 times per forward (GPU copies, waits); at the
@@ -961,7 +965,7 @@ def ppo(a) -> None:
 
     def update(data):
         with amp:  # --amp: bf16 learner, ~2x faster; logits differ from fp32 by < 0.05, gradient cosine 0.9997
-            out = _ppo_update(model, opt, data, a, dev, anchor, value_only=run.upd < a.value_warmup)
+            out = _ppo_update(model, opt, data, a, dev, anchor, value_only=run.upd < a.value_warmup, steps=run.steps)
         if dev == "cuda":  # pieces of many shapes fragment the allocator's cache (2 -> 12 GB reserved for 3 GB
             torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
         return out
@@ -985,9 +989,13 @@ def ppo(a) -> None:
             priv = _priv_values(model, trajs, dev, amp) if getattr(a, "priv_critic", False) else {}
             data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
-            stats = {**update(data), **priv}
+            teach = teach_phase(a, run.steps)
+            if teach:  # straight down from --teach-lr to --lr, after five updates of warm-up
+                for g in opt.param_groups:
+                    g["lr"] = (a.lr + (a.teach_lr - a.lr) * (1 - run.steps / a.teach)) * min(1.0, (run.upd + 1) / 5)
+            stats = {**update(data), **priv, **({"teach": teach} if teach else {})}
             update_s = time.time() - t
-            warm = run.upd < a.value_warmup
+            warm = run.upd < a.value_warmup or teach  # nothing steers the offsets or the learning rate yet
             # Before the actor takes the weights: it plays the next rollout with the offsets the next update reads.
             # One step behind (until 12-19) a rising offset started each played flagged choice at a ratio above the
             # clip, where only a negative advantage has a gradient: the policy's own logit fell as fast as the
@@ -1000,7 +1008,8 @@ def ppo(a) -> None:
                     stats["bias_" + name] = float(model.alive_bias[i])
             if a.overlap:
                 with col.lock:
-                    actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
+                    if teach_phase(a, run.steps + len(data)) != 1:  # else the teacher plays on
+                        actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
                 col.hold = False
                 stats["wait_collect_s"] = wait_s  # the learner waiting for the rollout
                 f = max(count["fwd"], 1)
@@ -1019,7 +1028,7 @@ def ppo(a) -> None:
                     g["lr"] = adapt_lr(g["lr"], ema, a.kl_target, a.kl_gain, a.lr_min, a.lr_max)
             stats["lr"] = opt.param_groups[0]["lr"]
             if getattr(a, "restart_learn", 0) and run.upd % 10 == 0:
-                stats["saves_scored"] = score_boss_saves(model, os.path.join(a.out, "boss_saves"), dev)
+                stats["saves_scored"] = score_boss_saves(anchor if teach else model, os.path.join(a.out, "boss_saves"), dev)
             if cur is not None:
                 stats.update(cur.update(col.episodes[seen:]))
             if start is not None and run.upd % a.save_every == 0:
@@ -1039,7 +1048,7 @@ def health(model, data: list[dict], dev, start, n: int = 512) -> dict:
     """Does the network still learn, and does the policy get anywhere? On n decisions of this rollout:
     dorm_<place>: share of hidden units whose mean |activation| is at most 0.1 of their layer's mean (Sokar et al.
     2023), in the layers' MLPs (l0..) and the heads; srank: directions that hold 99% of the global feature's singular
-    values; res: length of the last layer's residual stream; w_rms: size of the weights; kl_start, same_start: distance
+    values; res: length of the last layer's residual stream; w_rms: size of the layers' weights; kl_start, same_start: distance
     from the policy *start* (this launch's first one), which stays flat when the policy circles.
     (12-22: 63-81% of the units of layers 1-5 and 94% of the value heads' had been silent since the first 5.5M steps
     of PPO on 12-11, and nothing in the log showed it.)"""
@@ -1076,7 +1085,7 @@ def health(model, data: list[dict], dev, start, n: int = 512) -> dict:
             out["dorm_" + k] = (m <= 0.1 * m.mean()).float().mean().item()
     sv = torch.linalg.svdvals(torch.cat(g))
     out["srank"] = int((torch.cumsum(sv, 0) / sv.sum() < 0.99).sum()) + 1
-    w = [q for q in model.parameters() if q.dim() > 1]
+    w = [q for q in model.enc.parameters() if q.dim() > 1]
     out["w_rms"] = float((sum((q.detach().float() ** 2).sum() for q in w) / sum(q.numel() for q in w)).sqrt())
     return {**out, "res": res, "kl_start": kl / len(ids), "same_start": same / len(ids)}
 
@@ -1090,6 +1099,26 @@ def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: 
     (A loss term for the same purpose overshot: Adam's momentum carried 5% to 60% in two updates, 12-18.)"""
     step = gain * (np.log(floor) - np.log(max(p, 1e-9)))
     return float(min(max(bias + min(max(step, -max_step), max_step), 0.0), 20.0))
+
+
+def teach_phase(a, steps: int) -> int:
+    """--teach: a new network takes over from --anchor, its teacher. 1 = the teacher plays and the pupil learns its
+    choices and what they earn; 2 = the pupil plays and still only imitates (its own mistakes lead it to places the
+    teacher does not visit); 0 = PPO, as without --teach."""
+    n = getattr(a, "teach", 0)
+    return 0 if steps >= n else 1 if steps < n / 2 else 2
+
+
+def anchor_coef(a, steps: int) -> float:
+    """Weight of the KL to --anchor: 1, the only policy loss, while teaching; then --anchor-coef, which --anchor-decay
+    takes to 0 in a straight line. (Kickstarting, Schmitt et al. 2018, table 2: a constant weight held the pupil at
+    its teacher's level, one that fell to 0 took it half as far again; here the constant 0.03 halved the policy's way
+    in 40M steps, 12-22.)"""
+    since = steps - getattr(a, "teach", 0)
+    if since < 0:
+        return 1.0
+    fade = getattr(a, "anchor_decay", 0)
+    return a.anchor_coef * (max(0.0, 1 - since / fade) if fade else 1.0)
 
 
 def adapt_lr(lr: float, kl: float, target: float, gain: float = 0.5, lo: float = 1e-6, hi: float = 1e-3,
@@ -1121,8 +1150,10 @@ def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:
     return out + [cur] if cur else out
 
 
-def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> dict:
+def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, steps: int = 0) -> dict:
     model.train()
+    teach = teach_phase(a, steps)
+    pull = anchor_coef(a, steps) if anchor is not None and not value_only else 0.0
     adv = torch.tensor([t["adv"] for t in data])
     grp = torch.tensor([t.get("ooc", False) for t in data])
     for g in (grp, ~grp) if grp.any() else (~grp,):  # --ooc-chain: the two chains are normalized apart
@@ -1145,7 +1176,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
     out: dict = defaultdict(lambda: torch.zeros((), device=dev))
     n = 0
     stop = False
-    for _ in range(a.epochs):
+    for _ in range(a.teach_epochs if teach else a.epochs):
         if stop:
             break
         order = np.random.permutation(len(data))
@@ -1190,7 +1221,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                     hot = F.one_hot(flag, alive.shape[1]).float()
                     alive[0] += (own.unsqueeze(-1) * hot).sum((0, 1))
                     alive[1] += hot.sum((0, 1))
-                if value_only:  # --value-warmup: fit the critic to new rewards before it steers the policy
+                if value_only or teach:  # --value-warmup: fit the critic to new rewards before it steers the policy
                     loss = a.vf_coef * vloss
                 if aux_coef:
                     y = boss_all[sel]
@@ -1200,13 +1231,15 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                     loss = loss + aux_coef * aux
                     out["aux_boss"] += w * aux.detach()
                     out["aux_boss_acc"] += w * ((((bl > 0).float() == y).float() * known).sum() / known.sum().clamp(min=1)).detach()
-                if anchor is not None and not value_only:
+                if pull:
                     with torch.no_grad():
                         ref = torch.log_softmax(anchor(b)[0], -1)
                     kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1)
-                    kl = ((kl * combat).sum() / combat.sum().clamp(min=1) if getattr(a, "anchor_combat", False) else kl.mean())
-                    loss = loss + a.anchor_coef * kl
+                    fights = getattr(a, "anchor_combat", False) and not teach
+                    kl = (kl * combat).sum() / combat.sum().clamp(min=1) if fights else kl.mean()
+                    loss = loss + pull * kl
                     out["kl_anchor"] += w * kl.detach()
+                    out["same_anchor"] += w * (ref.argmax(-1) == logits.argmax(-1)).float().mean()
                 (w * loss).backward()
                 with torch.no_grad():
                     out["pg"] += w * pg
@@ -1228,7 +1261,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False) -> d
                     mb_kl += w * kl_piece
                     out["approx_kl"] += w * kl_piece
                     out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean()
-            if getattr(a, "kl_stop", 0) and float(mb_kl) > a.kl_stop:  # the policy already moved this far: no more steps
+            if getattr(a, "kl_stop", 0) and not teach and float(mb_kl) > a.kl_stop:  # the policy already moved this far: no more steps
                 stop = True
                 n += 1  # its stats are in out: count it for the averages, not in steps_taken
                 break
@@ -1361,6 +1394,13 @@ def main() -> None:
                            help="weight of the auxiliary 'beats this act's boss' prediction (shared trunk)")
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")
             p.add_argument("--anchor", default=None, help="checkpoint --anchor-coef pulls toward (default: --init)")
+            p.add_argument("--anchor-decay", type=float, default=0,
+                           help="steps (after --teach) over which --anchor-coef falls to 0 in a straight line; 0 = it stays")
+            p.add_argument("--teach", type=float, default=0,
+                           help="the run's first N steps only imitate --anchor, on all decisions: it plays the first "
+                                "half, the pupil the second (teach_phase). For a new network: fork_run.py --fresh")
+            p.add_argument("--teach-epochs", type=int, default=3)
+            p.add_argument("--teach-lr", type=float, default=3e-4, help="falls to --lr over --teach")
             p.add_argument("--anchor-combat", action="store_true",
                            help="--anchor-coef on the decisions inside a fight only: the rest is free to leave the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")

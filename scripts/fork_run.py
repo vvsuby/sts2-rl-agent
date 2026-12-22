@@ -16,7 +16,12 @@ Adam starts over for their last layers only. Train it with the same --hl-bins / 
     python scripts/fork_run.py runs/long14 runs/p2_priv runs/long14/ppo_389639550.pt --priv
 
 adds the privileged critic's layers (EntityPolicy priv; their residual starts at zero, so the values start as
-the plain critic's) with Adam's moments at zero for them only. Train it with --priv-critic."""
+the plain critic's) with Adam's moments at zero for them only. Train it with --priv-critic.
+
+    python scripts/fork_run.py runs/p2_noanc runs/p6_fresh --fresh
+
+starts a new network of the same shape (random weights, no moments) that keeps only the source run's curriculum and
+boss saves. Train it with --teach and --anchor <the teacher>."""
 import os
 import shutil
 import sys
@@ -24,6 +29,9 @@ import sys
 import torch
 
 args = sys.argv[1:]
+fresh = "--fresh" in args
+if fresh:
+    args.remove("--fresh")
 hl = {}
 if "--hl-bins" in args:
     i = args.index("--hl-bins")
@@ -44,6 +52,12 @@ if weights:
     w = torch.load(weights, map_location="cpu", weights_only=False)
     assert w["config"] == ck["config"], "the checkpoint is of another model size"
     ck["state"] = w["state"]
+if fresh:
+    from sts2_env.game.entity_model import EntityPolicy
+    model = EntityPolicy(**ck["config"], **hl)
+    ck["state"], ck["config"], hl = model.state_dict(), model.config, {}
+    ck.pop("opt", None)
+    ck["meta"]["state"].pop("kl_ema", None)  # how far the old network moved per update says nothing about this one
 if hl:
     from sts2_env.game.entity_model import EntityPolicy
     model = EntityPolicy(**ck["config"], **hl)
@@ -63,7 +77,7 @@ if hl:
 m = ck["meta"]
 ck["meta"] = {**m, "steps": 0, "update": 0, "episodes": 0,
               "forked_from": {"run": os.path.basename(src), "at_steps": m.get("steps"),
-                              "weights": os.path.basename(weights) if weights else "last.pt"}}
+                              "weights": "a new network" if fresh else os.path.basename(weights) if weights else "last.pt"}}
 torch.save(ck, os.path.join(out, "last.pt"))
 shutil.copytree(os.path.join(src, "boss_saves"), os.path.join(out, "boss_saves"))
 asc = (m.get("state") or {}).get("asc", {})
