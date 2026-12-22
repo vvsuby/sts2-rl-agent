@@ -25,7 +25,7 @@ from sts2_env.game.client import GameClient
 
 logger = logging.getLogger(__name__)
 _NOT_COPIED = ("_client", "_spare")  # engine processes stay with their env
-_SAME = ("player", "hand", "enemies", "energy", "round", "decision")  # rebuilt fight must match the real one here
+_SAME = ("player", "hand", "enemies", "energy", "round", "decision", "cards")  # rebuilt fight must match the real one here
 # Decisions whose outcome was rolled beforehand and cannot be rolled anew in a copy: the encounters and events behind the
 # map's rooms, what lies under the sphere. Neither is the ancient after an act's boss: nothing is searched in its room.
 _ROLLED = ("map_select", "crystal_sphere")
