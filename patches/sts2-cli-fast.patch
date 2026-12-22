@@ -1,21 +1,30 @@
-The same engine at half the cost (12-22), on top of sts2-cli fec723a + patches/sts2-cli-fec723a.patch; it holds
-patches/sts2-cli-priv.patch as well (off without STS2_PRIVILEGED=1).
+The same engine at a quarter of the cost (12-22, 12-23), on top of sts2-cli fec723a + patches/sts2-cli-fec723a.patch; it
+holds patches/sts2-cli-priv.patch as well (off without STS2_PRIVILEGED=1).
 - FastHooks.cs: the game asks every model in play (60-100 of them) whether it changes a card's cost, keywords, damage,
   block or playability, for each card of each export; only the types that override those methods are asked now, in the
   same order. The combat's creature lists are made once per change, the autosave into TestMode's memory is left out.
-- Program.cs writes the answer without JsonSerializer's converters; looked-up texts are kept (RunSimulator.cs).
+- FastHooks.cs (12-23): the walks over all listeners leave out the models that override no hook at all; the search for
+  equal pieces of map paths makes each piece once per start instead of once per path through it.
+- Program.cs writes the answer without JsonSerializer's converters; looked-up texts are kept (RunSimulator.cs), and
+  since 12-23 the text of each card and relic beside what it was made from.
+- STS2_DELTA=1 (12-23; game/client.py sets it): draw, discard and exhaust pile, deck and relics go out as 0 when they are
+  the same as in the last answer that had them.
 - STS2_LEAN=1 leaves out the rules texts of cards, relics, potions and powers (the agent does not read them; the texts
   of event options stay). STS2_FAST=0 turns FastHooks off, to compare.
+- A card that comes back to the hand (Particle Wall) no longer counts as "could not be played" (12-23).
 Check (12-22): 12,921 recorded commands (20 runs and 40 boss starts at Ascension 10, 5% of the actions picked blindly)
 give the same answers but for one line number inside an error's stack trace; 3.27 -> 1.58 ms a command, median 1.92 -> 0.75.
+Check (12-23): the same for these and 3,564 more; 0.689 -> 0.355 ms of CPU a command in a warm process; 60 dev games of
+one model (scripts/audit_actions.py, 26,941 decisions) equal; 25 of 25 games of the engine's own test complete.
 Build Release: "C:/Program Files/dotnet/dotnet.exe" build src/Sts2Headless/Sts2Headless.csproj -c Release (and no Debug
 build beside it: the client takes the first one it finds).
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-fast.patch   then build.
 
 diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-fast/src/Sts2Headless/FastHooks.cs
 --- sts2-cli/src/Sts2Headless/FastHooks.cs	1970-01-01 09:00:00.000000000 +0900
-+++ sts2-cli-fast/src/Sts2Headless/FastHooks.cs	2026-12-22 22:48:25.863313100 +0900
-@@ -0,0 +1,291 @@
++++ sts2-cli-fast/src/Sts2Headless/FastHooks.cs	2026-12-23 00:52:54.990324600 +0900
+@@ -0,0 +1,384 @@
++using System.Reflection;
 +using HarmonyLib;
 +using MegaCrit.Sts2.Core.Combat;
 +using MegaCrit.Sts2.Core.Entities.Cards;
@@ -23,6 +32,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +using MegaCrit.Sts2.Core.Entities.Players;
 +using MegaCrit.Sts2.Core.Helpers;
 +using MegaCrit.Sts2.Core.Hooks;
++using MegaCrit.Sts2.Core.Map;
 +using MegaCrit.Sts2.Core.Models;
 +using MegaCrit.Sts2.Core.Rooms;
 +using MegaCrit.Sts2.Core.Runs;
@@ -36,14 +46,15 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +/// (each card of each pile, relic, power: 60-100 of them), up to five times per question, and an export asks for
 +/// every card: a quarter of the engine's time (12-22, sampled). Only a dozen types override those methods.
 +/// The patches here ask the same models in the same order, leaving out those whose type has only the empty base
-+/// method; the answers are the same. Everything else in the game still walks the full list.
++/// method; the answers are the same. Every other question of the game walks the list without the models that override
++/// no question at all (12-23): most cards and monsters.
 +/// (Mods could add listeners of their own to the full list; the engine loads none.) STS2_FAST=0 turns this file off,
 +/// to compare.
 +/// </summary>
 +internal static class FastHooks
 +{
 +    private const int Cost = 1, CostLate = 2, Keywords = 4, Additive = 8, Multiplicative = 16, Cap = 32,
-+        BlockAdditive = 64, BlockMultiplicative = 128, Play = 256;
++        BlockAdditive = 64, BlockMultiplicative = 128, Play = 256, These = 511, Any = 512;
 +
 +    private static readonly (string Method, int Bit)[] Methods =
 +    {
@@ -53,6 +64,10 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +        ("ModifyBlockAdditive", BlockAdditive), ("ModifyBlockMultiplicative", BlockMultiplicative),
 +        ("ShouldPlay", Play),
 +    };
++
++    // AbstractModel's virtual members that are no questions.
++    private static readonly HashSet<string> NoQuestion = new()
++        { "get_IsMock", "get_PreviewOutsideOfCombat", "get_ShouldReceiveCombatHooks", "CompareTo", "DeepCloneFields", "AfterCloned" };
 +
 +    // Game code may run on a pool thread for a moment: one table per thread instead of a lock per lookup.
 +    [ThreadStatic] private static Dictionary<Type, int>? _bits;
@@ -64,6 +79,8 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +        if (bits.TryGetValue(t, out var b)) return b;
 +        foreach (var (method, bit) in Methods)
 +            if (t.GetMethod(method)!.DeclaringType != typeof(AbstractModel)) b |= bit;
++        if (t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Any(m => m.IsVirtual
++            && m.DeclaringType != typeof(AbstractModel) && m.GetBaseDefinition().DeclaringType == typeof(AbstractModel) && !NoQuestion.Contains(m.Name))) b |= Any;
 +        return bits[t] = b;
 +    }
 +
@@ -88,11 +105,12 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +    public static void Thaw() => _still = null;
 +
 +    /// <summary>CombatState.IterateHookListeners' list, in its order, without the models that would only return their input.</summary>
-+    private static List<AbstractModel> Combat(CombatState cs)
++    private static List<AbstractModel> Combat(CombatState cs) => _still == cs ? _stillCombat! : List(cs, These);
++
++    private static List<AbstractModel> List(CombatState cs, int which)
 +    {
-+        if (_still == cs) return _stillCombat!;
-+        var list = new List<AbstractModel>();
-+        void Add(AbstractModel m) { if (Bits(m) != 0) list.Add(m); }
++        var list = new List<AbstractModel>(64);
++        void Add(AbstractModel m) { if ((Bits(m) & which) != 0) list.Add(m); }
 +        void AddCreature(Creature c)
 +        {
 +            foreach (var p in c.Powers) Add(p);
@@ -120,20 +138,100 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +    }
 +
 +    /// <summary>What RunState.IterateHookListeners(a combat) lists before the combat's own: the decks.</summary>
-+    private static List<AbstractModel> Deck(RunState rs)
++    private static List<AbstractModel> Deck(RunState rs) => _still != null && _still.RunState == rs ? _stillRun! : List(rs, These);
++
++    private static List<AbstractModel> List(RunState rs, int which)
 +    {
-+        if (_still != null && _still.RunState == rs) return _stillRun!;
-+        var list = new List<AbstractModel>();
++        var list = new List<AbstractModel>(32);
 +        foreach (var player in rs.Players)
 +        {
 +            if (!player.IsActiveForHooks) continue;
 +            foreach (var card in player.Deck.Cards)
 +            {
-+                if (Bits(card) != 0) list.Add(card);
-+                if (card.Enchantment != null && Bits(card.Enchantment) != 0) list.Add(card.Enchantment);
++                if ((Bits(card) & which) != 0) list.Add(card);
++                if (card.Enchantment != null && (Bits(card.Enchantment) & which) != 0) list.Add(card.Enchantment);
 +            }
 +        }
 +        return list;
++    }
++
++    // The game's two walks, for every question not patched below. Like the game's, they make the list at the first step
++    // and test at each step whether the model is still there.
++    private static IEnumerable<AbstractModel> Asked(CombatState cs)
++    {
++        foreach (var m in List(cs, Any)) if (_inCombat(cs, m)) yield return m;
++    }
++
++    private static IEnumerable<AbstractModel> Asked(RunState rs, ICombatState? combat)
++    {
++        var list = List(rs, Any);
++        void Add(AbstractModel m) { if ((Bits(m) & Any) != 0) list.Add(m); }
++        if (combat == null)
++        {
++            foreach (var player in rs.Players)
++            {
++                if (!player.IsActiveForHooks) continue;
++                foreach (var r in player.Relics) if (!r.IsMelted) Add(r);
++                foreach (var p in player.Potions) Add(p);
++            }
++            foreach (var m in rs.Modifiers) Add(m);
++            foreach (var b in rs.BadgeModels) Add(b);
++            Add(rs.MultiplayerScalingModel!);
++        }
++        foreach (var m in list) if (_inRun(m)) yield return m;
++        if (combat != null) foreach (var m in combat.IterateHookListeners()) yield return m;
++    }
++
++    public static bool CombatWalkPrefix(CombatState __instance, ref IEnumerable<AbstractModel> __result) { __result = Asked(__instance); return false; }
++    public static bool RunWalkPrefix(RunState __instance, ICombatState? childCombatState, ref IEnumerable<AbstractModel> __result) { __result = Asked(__instance, childCombatState); return false; }
++
++    /// <summary>MapPathPruning.FindMatchingSegments, the same list. The game writes down every path to the boss, cuts each
++    /// into all its pieces and gives every piece a text key, up to 50 times per map: a fifth of the engine's time (12-23,
++    /// sampled). A piece it meets again changes nothing (it overlaps itself), so here each is made once: from each possible
++    /// start, in the order of the children, which is the order the paths first bring them in.</summary>
++    public static bool SegmentsPrefix(MapPoint startingMapPoint, ref List<List<MapPoint[]>> __result)
++    {
++        var leads = new Dictionary<MapPoint, bool>();  // every point a path meets: does it reach the boss? (dead ends are in no path)
++        bool Leads(MapPoint p)
++        {
++            if (leads.TryGetValue(p, out var yes)) return yes;
++            yes = p.PointType == MapPointType.Boss;
++            if (!yes) foreach (var c in p.Children) yes |= Leads(c);
++            return leads[p] = yes;
++        }
++        Leads(startingMapPoint);
++        // the key names a start in row 0 by its row alone: one such point, the first, or the game's own way
++        if (leads.Keys.Any(p => p.coord.row == 0 && p != startingMapPoint)) return true;
++        var path = new MapPoint[leads.Count];
++        var same = new List<(string Key, List<MapPoint[]> Pieces)>();
++        foreach (var (start, yes) in leads)
++        {
++            if (!yes || start.PointType == MapPointType.Boss || start.Children.Count <= 1 && start.coord.row != 0) continue;
++            var found = new Dictionary<(MapPoint End, UInt128 Types), List<MapPoint[]>>();
++            void Walk(MapPoint p, int at, UInt128 types)  // types: 4 bits a point behind a leading 1; 31 points fit, a map has 17 rows
++            {
++                path[at] = p;
++                types = types << 4 | (uint)p.PointType;
++                if (at >= 2 && p.parents.Count >= 2)
++                {
++                    if (!found.TryGetValue((p, types), out var pieces)) found[(p, types)] = pieces = new(1);
++                    bool meets = false;
++                    foreach (var other in pieces)
++                        for (int i = 1; i < at && !meets; i++) meets = other[i] == path[i];
++                    if (!meets) pieces.Add(path[..(at + 1)]);
++                }
++                if (p.PointType == MapPointType.Boss) return;
++                foreach (var c in p.Children) if (leads[c]) Walk(c, at + 1, types);
++            }
++            Walk(start, 0, 1);
++            foreach (var ((end, _), pieces) in found)
++                if (pieces.Count > 1)
++                    same.Add(((start.coord.row == 0 ? "0" : $"{start.coord.col},{start.coord.row}") + $"-{end.coord.col},{end.coord.row}-"
++                        + string.Join(",", pieces[0].Select(p => (int)p.PointType)), pieces));
++        }
++        same.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
++        __result = same.Select(x => x.Pieces).ToList();
++        return false;
 +    }
 +
 +    // Three lists made with LINQ at every access, and every walk over the listeners asks for them: the same
@@ -185,6 +283,9 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +        Patch(typeof(CombatState), "get_Creatures", nameof(CreaturesPrefix));
 +        Patch(typeof(CombatState), "get_PlayerCreatures", nameof(PlayerCreaturesPrefix));
 +        Patch(typeof(CombatState), "get_Players", nameof(PlayersPrefix));
++        Patch(typeof(CombatState), "IterateHookListeners", nameof(CombatWalkPrefix));
++        Patch(typeof(RunState), "IterateHookListeners", nameof(RunWalkPrefix));
++        Patch(typeof(MapPathPruning), "FindMatchingSegments", nameof(SegmentsPrefix));
 +        Patch(typeof(StringHelper), "Slugify", nameof(SlugifyPrefix));
 +        harmony.Patch(AccessTools.Method(typeof(StringHelper), "Slugify"), postfix: new HarmonyMethod(typeof(FastHooks), nameof(SlugifyPostfix)));
 +        // The autosave of every room and won fight: into TestMode's in-memory store, and nothing reads it there.
@@ -309,14 +410,29 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +}
 diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/Program.cs sts2-cli-fast/src/Sts2Headless/Program.cs
 --- sts2-cli/src/Sts2Headless/Program.cs	2026-12-18 22:02:34.889123800 +0900
-+++ sts2-cli-fast/src/Sts2Headless/Program.cs	2026-12-22 22:41:13.144424600 +0900
-@@ -254,9 +254,50 @@
++++ sts2-cli-fast/src/Sts2Headless/Program.cs	2026-12-23 00:55:13.995959300 +0900
+@@ -254,9 +254,79 @@
          }
      }
  
 +    private static readonly Stream Out = Console.OpenStandardOutput();
 +    private static readonly System.Buffers.ArrayBufferWriter<byte> Line = new(1 << 16);
-+    private static readonly Utf8JsonWriter Json = new(Line);
++    private static readonly Utf8JsonWriter Answer = new(Line);
++
++    // STS2_DELTA=1 (the agent's client sets it): a list of the player's things that is the same as in the last answer that
++    // had it goes out as 0. Told apart here, where answers leave: a state that is made and not sent does not count.
++    private static readonly bool Delta = Environment.GetEnvironmentVariable("STS2_DELTA") == "1";
++    private static readonly Dictionary<string, List<Text>> Sent = new();
++
++    /// <summary>A value of an answer as the text it is written as.</summary>
++    internal static byte[] ToJson(object value)
++    {
++        var buffer = new System.Buffers.ArrayBufferWriter<byte>(512);
++        using var json = new Utf8JsonWriter(buffer);
++        Write(json, value);
++        json.Flush();
++        return buffer.WrittenSpan.ToArray();
++    }
 +
 +    // The same text as JsonSerializer.Serialize(data, JsonOpts), without looking up a converter for every value and
 +    // without the way through a string (12-22: 14% of the engine's time); a description left out (STS2_LEAN) is not
@@ -326,9 +442,9 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/Program.cs sts2-cli-fa
 -        Console.Out.WriteLine(JsonSerializer.Serialize(data, JsonOpts));
 -        Console.Out.Flush();
 +        Line.ResetWrittenCount();
-+        Json.Reset(Line);
-+        Write(data);
-+        Json.Flush();
++        Answer.Reset(Line);
++        Write(Answer, data);
++        Answer.Flush();
 +        Line.GetSpan(1)[0] = (byte)'\n';
 +        Line.Advance(1);
 +        Console.Out.Flush();  // what the game printed comes first, on lines of its own
@@ -336,36 +452,50 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/Program.cs sts2-cli-fa
 +        Out.Flush();
 +    }
 +
-+    static void Write(object? value)
++    static void Write(Utf8JsonWriter json, object? value)
 +    {
 +        switch (value)
 +        {
-+            case null: Json.WriteNullValue(); break;
-+            case string s: Json.WriteStringValue(s); break;
-+            case int i: Json.WriteNumberValue(i); break;
-+            case bool b: Json.WriteBooleanValue(b); break;
++            case null: json.WriteNullValue(); break;
++            case string s: json.WriteStringValue(s); break;
++            case int i: json.WriteNumberValue(i); break;
++            case bool b: json.WriteBooleanValue(b); break;
++            case Text t: json.WriteRawValue(t.Json, skipInputValidation: true); break;
++            case Texts l:
++                if (Delta && Sent.TryGetValue(l.Key, out var last) && last.SequenceEqual(l.Items)) { json.WriteNumberValue(0); break; }
++                Sent[l.Key] = l.Items;
++                json.WriteStartArray();
++                foreach (var t in l.Items) json.WriteRawValue(t.Json, skipInputValidation: true);
++                json.WriteEndArray();
++                break;
 +            case Dictionary<string, object?> d:
-+                Json.WriteStartObject();
++                json.WriteStartObject();
 +                foreach (var (key, v) in d)
 +                {
 +                    if (v == null && RunSimulator.Lean && key == "description") continue;
-+                    Json.WritePropertyName(key);
-+                    Write(v);
++                    json.WritePropertyName(key);
++                    Write(json, v);
 +                }
-+                Json.WriteEndObject();
++                json.WriteEndObject();
 +                break;
 +            case IEnumerable<object?> list:
-+                Json.WriteStartArray();
-+                foreach (var v in list) Write(v);
-+                Json.WriteEndArray();
++                json.WriteStartArray();
++                foreach (var v in list) Write(json, v);
++                json.WriteEndArray();
 +                break;
-+            default: JsonSerializer.Serialize(Json, value, value.GetType(), JsonOpts); break;
++            default: JsonSerializer.Serialize(json, value, value.GetType(), JsonOpts); break;
 +        }
      }
  }
++
++/// <summary>A piece of an answer that is text already. Two are the same only if they are the same object.</summary>
++internal sealed class Text(byte[] json) { public readonly byte[] Json = json; }
++
++/// <summary>A list of such pieces and the name it goes out under.</summary>
++internal sealed class Texts(string key, List<Text> items) { public readonly string Key = key; public readonly List<Text> Items = items; }
 diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-fast/src/Sts2Headless/RunSimulator.cs
 --- sts2-cli/src/Sts2Headless/RunSimulator.cs	2026-12-18 22:02:34.867565300 +0900
-+++ sts2-cli-fast/src/Sts2Headless/RunSimulator.cs	2026-12-22 23:05:29.647365200 +0900
++++ sts2-cli-fast/src/Sts2Headless/RunSimulator.cs	2026-12-23 01:16:38.566626000 +0900
 @@ -142,6 +142,16 @@
      /// <summary>Return localized string for JSON output based on Lang setting.</summary>
      public string Bilingual(string table, string key)
@@ -383,7 +513,43 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
          if (Lang == "zh")
          {
              var zh = _zhs.GetValueOrDefault(table)?.GetValueOrDefault(key);
-@@ -1986,7 +1996,7 @@
+@@ -300,6 +310,7 @@
+             for (var i = 0; actIds != null && i < Math.Min(actIds.Length, acts.Count); i++)
+                 acts[i] = ModelDb.ActsByIndex[i].FirstOrDefault(a => a.Id.Entry == actIds[i])
+                     ?? throw new ArgumentException($"Unknown act {actIds[i]} at index {i}");
++            _deckTexts.Clear(); _pileTexts.Clear();
+             _runState = RunState.CreateForTest(
+                 players: new[] { player },
+                 acts: acts,
+@@ -713,6 +724,7 @@
+             var save = readResult.SaveData;
+             Log($"Save loaded: seed={save.SerializableRng?.Seed}, act={save.CurrentActIndex}, ascension={save.Ascension}");
+ 
++            _deckTexts.Clear(); _pileTexts.Clear();
+             _runState = RunState.FromSerializable(save);
+             if (_runState == null)
+                 return Error("Failed to create RunState from save");
+@@ -1225,14 +1237,17 @@
+         Log($"Playing card {card.GetType().Name} (index {cardIndex}) targeting {(target != null ? target.Monster?.GetType().Name ?? "creature" : "none")}");
+ 
+         var handCountBefore = hand.Count;
++        var eventsBefore = CombatManager.Instance.History.Entries.Count();
+ 
+         var playAction = new PlayCardAction(card, target);
+         RunManager.Instance.ActionQueueSet.EnqueueWithoutSynchronizing(playAction);
+         WaitForActionExecutor();
+ 
+-        // Check if card play had no effect (hand unchanged, same card still at same index)
++        // Check if card play had no effect (hand unchanged, same card still at same index). A card that comes back to
++        // the hand (Particle Wall) stands there too, but its play is in the combat's history.
+         var handAfter = pcs.Hand.Cards;
+-        if (handAfter.Count == handCountBefore && cardIndex < handAfter.Count && handAfter[cardIndex] == card)
++        if (handAfter.Count == handCountBefore && cardIndex < handAfter.Count && handAfter[cardIndex] == card
++            && CombatManager.Instance.History.Entries.Count() == eventsBefore)
+         {
+             return Error($"Card could not be played (still in hand after action): {card.GetType().Name} [{card.Id}]");
+         }
+@@ -1986,7 +2001,7 @@
                          ["cost"] = card.EnergyCost?.GetResolved() ?? 0,
                          ["type"] = card.Type.ToString(),
                          ["rarity"] = card.Rarity.ToString(),
@@ -392,7 +558,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                          ["stats"] = stats.Count > 0 ? stats : null,
                          ["keywords"] = bkws?.Count > 0 ? bkws : null,
                      };
-@@ -2021,7 +2031,7 @@
+@@ -2021,7 +2036,7 @@
                      ["cost"] = cr.Card.EnergyCost?.GetResolved() ?? 0,
                      ["type"] = cr.Card.Type.ToString(),
                      ["rarity"] = cr.Card.Rarity.ToString(),
@@ -401,7 +567,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["stats"] = stats.Count > 0 ? stats : null,
                      ["keywords"] = rrkws?.Count > 0 ? rrkws : null,
                      ["after_upgrade"] = GetUpgradedInfo(cr.Card),
-@@ -2059,7 +2069,7 @@
+@@ -2059,7 +2074,7 @@
                      ["rarity"] = card.Rarity.ToString(),
                      ["upgraded"] = card.IsUpgraded,
                      ["stats"] = stats.Count > 0 ? stats : null,
@@ -410,7 +576,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["keywords"] = selkws?.Count > 0 ? selkws : null,
                      ["after_upgrade"] = GetUpgradedInfo(card),
                  };
-@@ -2276,6 +2286,19 @@
+@@ -2276,6 +2291,19 @@
  
      private Dictionary<string, object?> CombatPlayState(Player player)
      {
@@ -430,7 +596,43 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
          var pcs = player.PlayerCombatState;
          var combatState = CombatManager.Instance.DebugOnlyGetState();
  
-@@ -2385,7 +2408,7 @@
+@@ -2295,7 +2323,7 @@
+             // block reflects Frail, calculateddamage reflects current Block, etc. ClearPreview
+             // resets PreviewValue to BaseValue, and only damage/block/calculated vars override it,
+             // so reading PreviewValue uniformly is safe. Issues #65 #69 #70 #71 #74 #75.
+-            var stats = new Dictionary<string, object?>();
++            var stats = new Dictionary<string, object?>(8);
+             try
+             {
+                 c.DynamicVars.ClearPreview();
+@@ -2332,7 +2360,7 @@
+                         c.UpdateDynamicVarPreview(
+                             MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.MultiCreatureTargeting,
+                             tgt, c.DynamicVars);
+-                        var tstats = new Dictionary<string, object?>();
++                        var tstats = new Dictionary<string, object?>(8);
+                         foreach (var dv in c.DynamicVars.Values)
+                             tstats[dv.Name.ToLowerInvariant()] = (int)dv.PreviewValue;
+ 
+@@ -2353,7 +2381,7 @@
+                             && tgt.Powers.Any(p => p?.Id.Entry == "VULNERABLE_POWER"))
+                             repeat = 2;
+ 
+-                        var row = new Dictionary<string, object?>
++                        var row = new Dictionary<string, object?>(5)
+                         {
+                             ["target_index"] = ti,
+                             ["name"] = _loc.Monster(tgt.Monster?.Id.Entry ?? "UNKNOWN"),
+@@ -2373,7 +2401,7 @@
+ 
+             // Use CurrentStarCost (combat-modified) for UI/can_play; BaseStarCost ignores temporary reductions.
+             var starCost = c.CurrentStarCost;
+-            var cardInfo = new Dictionary<string, object?>
++            var cardInfo = new Dictionary<string, object?>(17)
+             {
+                 ["index"] = i,
+                 ["id"] = c.Id.ToString(),
+@@ -2385,7 +2413,7 @@
                  ["can_play"] = c.CanPlay(out _, out _),
                  ["target_type"] = c.TargetType.ToString(),
                  ["stats"] = stats.Count > 0 ? stats : null,
@@ -439,7 +641,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              };
              if (starCost > 0)
              {
-@@ -2429,7 +2452,7 @@
+@@ -2429,7 +2457,7 @@
                  var ePowers = e.Powers?.Select(pw => new Dictionary<string, object?>
                  {
                      ["name"] = _loc.Power(pw.Id.Entry),
@@ -448,7 +650,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["amount"] = pw.Amount,
                  }).ToList();
  
-@@ -2463,7 +2486,7 @@
+@@ -2463,7 +2491,7 @@
          var playerPowers = player.Creature?.Powers?.Select(pw => new Dictionary<string, object?>
          {
              ["name"] = _loc.Power(pw.Id.Entry),
@@ -457,15 +659,22 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              ["amount"] = pw.Amount,
          }).ToList();
  
-@@ -2486,6 +2509,7 @@
-             ["discard_pile"] = PileCards(pcs?.DiscardPile),
-             ["exhaust_pile"] = PileCards(pcs?.ExhaustPile),
+@@ -2482,10 +2510,11 @@
+             ["player_powers"] = playerPowers?.Count > 0 ? playerPowers : null,
+             ["draw_pile_count"] = pcs?.DrawPile?.Cards?.Count ?? 0,
+             ["discard_pile_count"] = pcs?.DiscardPile?.Cards?.Count ?? 0,
+-            ["draw_pile"] = PileCards(pcs?.DrawPile),
+-            ["discard_pile"] = PileCards(pcs?.DiscardPile),
+-            ["exhaust_pile"] = PileCards(pcs?.ExhaustPile),
++            ["draw_pile"] = PileCards("draw_pile", pcs?.DrawPile),
++            ["discard_pile"] = PileCards("discard_pile", pcs?.DiscardPile),
++            ["exhaust_pile"] = PileCards("exhaust_pile", pcs?.ExhaustPile),
          };
-+        if (Privileged) result["draw_order"] = PileCards(pcs?.DrawPile, inOrder: true, max: 10);
++        if (Privileged) result["draw_order"] = PileCards("draw_order", pcs?.DrawPile, inOrder: true, max: 10);
  
          // Character-specific mechanics
          try
-@@ -2668,7 +2692,7 @@
+@@ -2668,7 +2697,7 @@
                  ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
                  ["type"] = c.Type.ToString(),
                  ["rarity"] = c.Rarity.ToString(),
@@ -474,7 +683,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                  ["stats"] = stats.Count > 0 ? stats : null,
                  ["keywords"] = crkws?.Count > 0 ? crkws : null,
                  ["after_upgrade"] = GetUpgradedInfo(c),
-@@ -2944,7 +2968,7 @@
+@@ -2944,7 +2973,7 @@
                      ["type"] = card?.Type.ToString() ?? "?",
                      ["rarity"] = card?.Rarity.ToString() ?? "?",
                      ["card_cost"] = cardCost,
@@ -483,7 +692,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["stats"] = stats.Count > 0 ? stats : null,
                      ["keywords"] = shopkws?.Count > 0 ? shopkws : null,
                      ["after_upgrade"] = card != null ? GetUpgradedInfo(card) : null,
-@@ -2959,7 +2983,7 @@
+@@ -2959,7 +2988,7 @@
              ["index"] = i,
              ["id"] = e.Model?.Id.ToString(),
              ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
@@ -492,7 +701,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              ["cost"] = e.Cost,
              ["is_stocked"] = e.IsStocked,
          }).ToList();
-@@ -2969,7 +2993,7 @@
+@@ -2969,7 +2998,7 @@
              ["index"] = i,
              ["id"] = e.Model?.Id.ToString(),
              ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
@@ -501,7 +710,25 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              ["cost"] = e.Cost,
              ["is_stocked"] = e.IsStocked,
          }).ToList();
-@@ -3277,7 +3301,7 @@
+@@ -3237,13 +3266,14 @@
+     // What a card becomes with one more upgrade depends on its id, its upgrade level and its keywords only.
+     // Until 12-18 every export cloned every card of the deck and hand for it (some 35 clones per step);
+     // the engine process grew ~10 MB per run.
+-    private readonly Dictionary<string, Dictionary<string, object?>?> _upgradedInfo = new();
++    private readonly Dictionary<(Type, int, int), Dictionary<string, object?>?> _upgradedInfo = new();
+ 
+     private Dictionary<string, object?>? GetUpgradedInfo(CardModel card)
+     {
+         if (!card.IsUpgradable) return null;
+-        var kws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).OrderBy(k => k) ?? Enumerable.Empty<string>();
+-        var key = $"{card.Id}|{card.CurrentUpgradeLevel}|{string.Join(",", kws)}";
++        int kws = 0;
++        if (card.Keywords != null) foreach (var k in card.Keywords) kws |= 1 << (int)k;
++        var key = (card.GetType(), card.CurrentUpgradeLevel, kws);
+         if (!_upgradedInfo.TryGetValue(key, out var info))
+             _upgradedInfo[key] = info = ComputeUpgradedInfo(card);
+         return info;
+@@ -3277,7 +3307,7 @@
              {
                  ["cost"] = clone.EnergyCost?.GetResolved() ?? 0,
                  ["stats"] = stats.Count > 0 ? stats : null,
@@ -510,44 +737,203 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                  ["added_keywords"] = addedKws.Count > 0 ? addedKws : null,
                  ["removed_keywords"] = removedKws.Count > 0 ? removedKws : null,
              };
-@@ -3288,12 +3312,18 @@
+@@ -3288,33 +3318,152 @@
      // A pile as the player sees it on opening it: its cards, sorted by id so the draw order is not given
      // away (the game sorts the draw pile it shows as well). Each with enough to tell it from the deck's
      // copies and to describe one the deck does not hold (a status card, a card made during the fight).
 -    private List<Dictionary<string, object?>> PileCards(CardPile? pile)
+-    {
+-        var cards = new List<Dictionary<string, object?>>();
+-        if (pile?.Cards == null) return cards;
+-        foreach (var c in pile.Cards)
 +    // sts2-rl-agent privileged critic (train_entity --priv-critic): with STS2_PRIVILEGED=1 a fight's state also
 +    // carries the top of the draw pile in draw order ("draw_order"); the agent's critic reads it while training,
 +    // its policy never does. Unset, the state is as before.
 +    private static readonly bool Privileged = Environment.GetEnvironmentVariable("STS2_PRIVILEGED") == "1";
 +
-+    private List<Dictionary<string, object?>> PileCards(CardPile? pile, bool inOrder = false, int max = int.MaxValue)
-     {
-         var cards = new List<Dictionary<string, object?>>();
-         if (pile?.Cards == null) return cards;
-         foreach (var c in pile.Cards)
++    private Texts PileCards(string key, CardPile? pile, bool inOrder = false, int max = int.MaxValue)
++    {
++        var cards = new List<CardModel>();
++        if (pile?.Cards != null)
++            foreach (var c in pile.Cards)
++            {
++                if (cards.Count >= max) break;
++                if (c != null) cards.Add(c);
++            }
++        // in order: Cards[0] is drawn next (CardPileCmd.Draw)
++        IEnumerable<CardModel> shown = inOrder ? cards : cards.OrderBy(c => c.Id.ToString(), StringComparer.Ordinal).ThenBy(c => c.IsUpgraded);
++        return new Texts(key, shown.Select(c => TextOf(_pileTexts, c, PileCard)).ToList());
++    }
++
++    private Dictionary<string, object?> PileCard(AbstractModel model)
++    {
++        var c = (CardModel)model;
++        var stats = new Dictionary<string, object?>();
++        try { foreach (var dv in c.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++        var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
++        var card = new Dictionary<string, object?>
++        {
++            ["id"] = c.Id.ToString(),
++            ["upgraded"] = c.IsUpgraded,
++            ["type"] = c.Type.ToString(),
++            ["rarity"] = c.Rarity.ToString(),
++            ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
++            ["stats"] = stats.Count > 0 ? stats : null,
++            ["keywords"] = kws?.Count > 0 ? kws : null,
++        };
++        if (c.Enchantment != null)
++            card["enchantment"] = _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title");
++        return card;
++    }
++
++    private Dictionary<string, object?> DeckCard(AbstractModel model)
++    {
++        var c = (CardModel)model;
++        var dstats = new Dictionary<string, object?>();
++        try { foreach (var dv in c.DynamicVars.Values) dstats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++        var dkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
++        var dcard = new Dictionary<string, object?>
++        {
++            ["id"] = c.Id.ToString(),
++            ["name"] = _loc.Card(c.Id.Entry),
++            ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
++            ["type"] = c.Type.ToString(),
++            ["rarity"] = c.Rarity.ToString(),
++            ["upgraded"] = c.IsUpgraded,
++            ["description"] = Desc("cards", c.Id.Entry),
++            ["stats"] = dstats.Count > 0 ? dstats : null,
++            ["keywords"] = dkws?.Count > 0 ? dkws : null,
++            ["after_upgrade"] = GetUpgradedInfo(c),
++        };
++        // Enchantment/affliction metadata, matching the combat hand export so clients
++        // can see e.g. Slither applied to a deck card after an event (#76).
++        if (c.Enchantment != null)
          {
-+            if (cards.Count >= max) break;
-             if (c == null) continue;
-             var stats = new Dictionary<string, object?>();
-             try { foreach (var dv in c.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
-@@ -3312,6 +3342,7 @@
-                 card["enchantment"] = _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title");
-             cards.Add(card);
+-            if (c == null) continue;
+-            var stats = new Dictionary<string, object?>();
+-            try { foreach (var dv in c.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
+-            var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+-            var card = new Dictionary<string, object?>
+-            {
+-                ["id"] = c.Id.ToString(),
+-                ["upgraded"] = c.IsUpgraded,
+-                ["type"] = c.Type.ToString(),
+-                ["rarity"] = c.Rarity.ToString(),
+-                ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
+-                ["stats"] = stats.Count > 0 ? stats : null,
+-                ["keywords"] = kws?.Count > 0 ? kws : null,
+-            };
+-            if (c.Enchantment != null)
+-                card["enchantment"] = _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title");
+-            cards.Add(card);
++            dcard["enchantment"] = _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title");
++            try { if (c.Enchantment.Amount != 0) dcard["enchantment_amount"] = c.Enchantment.Amount; } catch { }
++        }
++        if (c.Affliction != null)
++        {
++            dcard["affliction"] = _loc.Bilingual("afflictions", c.Affliction.Id.Entry + ".title");
++            try { if (c.Affliction.Amount != 0) dcard["affliction_amount"] = c.Affliction.Amount; } catch { }
          }
-+        if (inOrder) return cards;  // Cards[0] is drawn next (CardPileCmd.Draw)
-         return cards.OrderBy(d => (string)d["id"]!, StringComparer.Ordinal).ThenBy(d => (bool)d["upgraded"]!).ToList();
+-        return cards.OrderBy(d => (string)d["id"]!, StringComparer.Ordinal).ThenBy(d => (bool)d["upgraded"]!).ToList();
++        return dcard;
++    }
++
++    private static Dictionary<string, object?> RelicInfo(AbstractModel model)
++    {
++        var r = (RelicModel)model;
++        var vars = new Dictionary<string, object?>();
++        try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
++        return new Dictionary<string, object?>
++        {
++            ["id"] = r.Id.ToString(),
++            ["name"] = _loc.Relic(r.Id.Entry),
++            ["description"] = Desc("relics", r.Id.Entry),
++            ["vars"] = vars.Count > 0 ? vars : null,
++        };
++    }
++
++    // The deck, the piles and the relics go out with every answer and hardly ever change (12-23: 80% of an answer, 90% of
++    // that as in the answer before): the text of each is kept beside what it was made from, and made anew when that differs.
++    private sealed class Written { public int[] State = []; public object?[] Parts = []; public Text? Json; }
++    private readonly Dictionary<AbstractModel, Written> _deckTexts = new(ReferenceEqualityComparer.Instance), _pileTexts = new(ReferenceEqualityComparer.Instance);
++
++    // (Not generic over the model: a constraint "where T : AbstractModel" is loaded with this class, before Main has said
++    // where the game's library is.)
++    private Text TextOf(Dictionary<AbstractModel, Written> kept, AbstractModel model, Func<AbstractModel, Dictionary<string, object?>> make)
++    {
++        const int Most = 64;
++        Span<int> state = stackalloc int[Most];
++        var parts = _parts;
++        parts.Clear();
++        int n = 0;
++        MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVarSet? vars = null;
++        if (model is CardModel c)
++        {
++            state[n++] = c.EnergyCost?.GetResolved() ?? 0;
++            state[n++] = c.CurrentUpgradeLevel;
++            state[n++] = (c.IsUpgraded ? 1 : 0) + (c.IsUpgradable ? 2 : 0);
++            state[n++] = (int)c.Type;
++            state[n++] = (int)c.Rarity;
++            long keywords = 0;  // in their order, 4 bits each: there are 8 kinds
++            if (c.Keywords != null) foreach (var k in c.Keywords) keywords = keywords << 4 | (long)k + 1;
++            state[n++] = (int)keywords;
++            state[n++] = (int)(keywords >> 32);
++            parts.Add(c.Enchantment);
++            parts.Add(c.Affliction);
++            try { state[n] = c.Enchantment?.Amount ?? 0; } catch { }
++            n++;
++            try { state[n] = c.Affliction?.Amount ?? 0; } catch { }
++            n++;
++            try { vars = c.DynamicVars; } catch { }
++        }
++        else if (model is RelicModel r) try { vars = r.DynamicVars; } catch { }
++        if (vars != null)
++        {
++            if (vars.Count > Most - n) return new Text(Program.ToJson(make(model)));
++            foreach (var dv in vars.Values)
++            {
++                state[n++] = (int)dv.BaseValue;
++                parts.Add(dv.Name);
++            }
++        }
++        if (!kept.TryGetValue(model, out var w)) kept[model] = w = new Written();
++        else if (state[..n].SequenceEqual(w.State) && parts.Count == w.Parts.Length)
++        {
++            int i = 0;
++            while (i < w.Parts.Length && (ReferenceEquals(parts[i], w.Parts[i]) || parts[i] is string name && name.Equals(w.Parts[i]))) i++;
++            if (i == w.Parts.Length) return w.Json!;
++        }
++        w.State = state[..n].ToArray();
++        w.Parts = parts.ToArray();
++        return w.Json = new Text(Program.ToJson(make(model)));
      }
  
-@@ -3332,7 +3363,7 @@
-                 {
-                     ["id"] = r.Id.ToString(),
-                     ["name"] = _loc.Relic(r.Id.Entry),
++    private readonly List<object?> _parts = new();
++
+     private Dictionary<string, object?> PlayerSummary(Player player)
+     {
+         return new Dictionary<string, object?>
+@@ -3324,18 +3473,7 @@
+             ["max_hp"] = player.Creature?.MaxHp ?? 0,
+             ["block"] = player.Creature?.Block ?? 0,
+             ["gold"] = player.Gold,
+-            ["relics"] = player.Relics?.Select(r =>
+-            {
+-                var vars = new Dictionary<string, object?>();
+-                try { foreach (var dv in r.DynamicVars.Values) vars[dv.Name] = (int)dv.BaseValue; } catch { }
+-                return new Dictionary<string, object?>
+-                {
+-                    ["id"] = r.Id.ToString(),
+-                    ["name"] = _loc.Relic(r.Id.Entry),
 -                    ["description"] = _loc.Bilingual("relics", r.Id.Entry + ".description"),
-+                    ["description"] = Desc("relics", r.Id.Entry),
-                     ["vars"] = vars.Count > 0 ? vars : null,
-                 };
-             }).ToList(),
-@@ -3346,7 +3377,7 @@
+-                    ["vars"] = vars.Count > 0 ? vars : null,
+-                };
+-            }).ToList(),
++            ["relics"] = player.Relics == null ? null : new Texts("relics", player.Relics.Select(r => TextOf(_deckTexts, r, RelicInfo)).ToList()),
+             ["potions"] = player.Potions?.Select((p, i) =>
+             {
+                 if (p == null) return null;
+@@ -3346,44 +3484,13 @@
                      ["index"] = i,
                      ["id"] = p.Id.ToString(),
                      ["name"] = _loc.Potion(p.Id.Entry),
@@ -556,16 +942,45 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["vars"] = pvars.Count > 0 ? pvars : null,
                      ["target_type"] = p.TargetType.ToString(),
                  };
-@@ -3365,7 +3396,7 @@
-                     ["type"] = c.Type.ToString(),
-                     ["rarity"] = c.Rarity.ToString(),
-                     ["upgraded"] = c.IsUpgraded,
+             }).Where(x => x != null).ToList(),
+             ["deck_size"] = player.Deck?.Cards?.Count(c => c != null) ?? 0,
+-            ["deck"] = player.Deck?.Cards?.Where(c => c != null).Select(c =>
+-            {
+-                var dstats = new Dictionary<string, object?>();
+-                try { foreach (var dv in c.DynamicVars.Values) dstats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
+-                var dkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+-                var dcard = new Dictionary<string, object?>
+-                {
+-                    ["id"] = c.Id.ToString(),
+-                    ["name"] = _loc.Card(c.Id.Entry),
+-                    ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
+-                    ["type"] = c.Type.ToString(),
+-                    ["rarity"] = c.Rarity.ToString(),
+-                    ["upgraded"] = c.IsUpgraded,
 -                    ["description"] = _loc.Bilingual("cards", c.Id.Entry + ".description"),
-+                    ["description"] = Desc("cards", c.Id.Entry),
-                     ["stats"] = dstats.Count > 0 ? dstats : null,
-                     ["keywords"] = dkws?.Count > 0 ? dkws : null,
-                     ["after_upgrade"] = GetUpgradedInfo(c),
-@@ -3479,6 +3510,7 @@
+-                    ["stats"] = dstats.Count > 0 ? dstats : null,
+-                    ["keywords"] = dkws?.Count > 0 ? dkws : null,
+-                    ["after_upgrade"] = GetUpgradedInfo(c),
+-                };
+-                // Enchantment/affliction metadata, matching the combat hand export so clients
+-                // can see e.g. Slither applied to a deck card after an event (#76).
+-                if (c.Enchantment != null)
+-                {
+-                    dcard["enchantment"] = _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title");
+-                    try { if (c.Enchantment.Amount != 0) dcard["enchantment_amount"] = c.Enchantment.Amount; } catch { }
+-                }
+-                if (c.Affliction != null)
+-                {
+-                    dcard["affliction"] = _loc.Bilingual("afflictions", c.Affliction.Id.Entry + ".title");
+-                    try { if (c.Affliction.Amount != 0) dcard["affliction_amount"] = c.Affliction.Amount; } catch { }
+-                }
+-                return dcard;
+-            }).ToList(),
++            ["deck"] = player.Deck?.Cards == null ? null : new Texts("deck", player.Deck.Cards.Where(c => c != null).Select(c => TextOf(_deckTexts, c, DeckCard)).ToList()),
+         };
+     }
+ 
+@@ -3479,6 +3586,7 @@
          // TestMode skips some real-game code that draws RNG or picks rewards; restore it
          // so recorded runs replay exactly.
          PatchRealGame();
