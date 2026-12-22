@@ -354,7 +354,10 @@ class Collector:
             p.join(timeout=30)
 
 
-SMALL = (64, 32)  # tokens, candidates: 97% of the observations fit (12-18, 5,400 decisions)
+# tokens, candidates: 99.8% of the observations fit (12-22, 6,131 decisions of 16 runs). With (64, 32), set on 12-18 when
+# 97% fitted, 83% still did (half of act 3 did not: bigger decks): nearly every round of the acting loop ran two forwards.
+# One of 12 rows padded to 96 takes 1.46 ms; 10 rows at 64 and 2 at 96 took 1.25 + 0.82, and a batch each to build.
+SMALL = (96, 32)
 
 
 class _All:
