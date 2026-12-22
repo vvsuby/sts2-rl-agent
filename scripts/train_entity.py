@@ -727,6 +727,24 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None):
     return data
 
 
+def _critic_credit(critic, trajs, last, obs, amp, credit) -> tuple[list, dict]:
+    """--critic: *credit* (one of the two above) by the values of another, frozen network; the model's own value learns its own
+    returns as ever. The bootstrap at a cut is the actor's value, moved by how far the two were apart one step earlier."""
+    data = credit(trajs, last)
+    own = [(t["value"], t["ret"]) for t in data]
+    v = np.zeros(len(data))
+    with torch.no_grad(), amp:
+        for part in chunks(np.arange(len(data)), obs.n_tok):
+            v[part] = critic(obs.batch(part))[1].float().cpu().numpy()
+    for t, x in zip(data, v):
+        t["value"] = float(x)
+    ends = np.cumsum([len(tr) for tr in trajs.values()]) - 1
+    data = credit(trajs, {i: last[i] + v[j] - own[j][0] for i, j in zip(trajs, ends)})
+    for t, (x, ret) in zip(data, own):
+        t["value"], t["ret"] = x, ret
+    return data, {"critic_dv": float(np.mean([abs(x - y) for x, (y, _) in zip(v, own)]))}
+
+
 def _env_kwargs(a) -> dict:
     # response_timeout: a request takes milliseconds, 2-3 s at the very most (the engine's own waits);
     # about once in 1,900 runs the engine does not answer at all, and every other worker waits for
@@ -964,6 +982,7 @@ def ppo(a) -> None:
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach) else None
+    critic = load(a.critic, dev).eval() if getattr(a, "critic", None) else None
     if a.teach and not (a.overlap and anchor):
         raise SystemExit("--teach needs --overlap (the teacher plays in the actor's place) and --anchor, the teacher")
     if a.freeze_cand_values:  # control run: the per-candidate engine values stay unused (weights stay 0)
@@ -1053,13 +1072,14 @@ def ppo(a) -> None:
             if getattr(a, "aux_boss", 0):
                 _boss_labels(trajs)
             priv = _priv_values(model, trajs, obs, amp) if getattr(a, "priv_critic", False) else {}
-            data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc, a.lam_pick) if getattr(a, "ooc_chain", False)
-                    else _gae(trajs, last, a.gamma, a.lam))
+            credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick)) if getattr(a, "ooc_chain", False)
+                      else (lambda tr, end: _gae(tr, end, a.gamma, a.lam)))
+            data, judged = _critic_credit(critic, trajs, last, obs, amp, credit) if critic else (credit(trajs, last), {})
             teach = teach_phase(a, run.steps)
             if teach:  # straight down from --teach-lr to --lr, after five updates of warm-up
                 for g in opt.param_groups:
                     g["lr"] = (a.lr + (a.teach_lr - a.lr) * (1 - run.steps / a.teach)) * min(1.0, (run.upd + 1) / 5)
-            stats = {**update(data, obs), **priv, **({"teach": teach} if teach else {})}
+            stats = {**update(data, obs), **priv, **judged, **({"teach": teach} if teach else {})}
             update_s = time.time() - t
             warm = run.upd < a.value_warmup or teach  # nothing steers the offsets or the learning rate yet
             # Before the actor takes the weights: it plays the next rollout with the offsets the next update reads.
@@ -1531,6 +1551,9 @@ def main() -> None:
             p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
             p.add_argument("--lam-pick", type=float, default=None,
                            help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
+            p.add_argument("--critic", default=None,
+                           help="a checkpoint whose values judge the policy's choices (advantages) instead of the model's own: a new "
+                                "network with an old one's judgement (the idea of THOR, Sun, Bagnell & Boots 2018)")
             p.add_argument("--pick-all", action="store_true",
                            help="--pick-gain: the policy also learns from what the head expects of every candidate, not only the "
                                 "one played (expected policy gradient; the played one adds only what the head did not foresee)")

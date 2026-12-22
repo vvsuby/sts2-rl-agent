@@ -317,6 +317,35 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     assert abs(tr[4]["adv"] - (-1.0 - 0.6)) < 1e-6 and abs(tr[4]["ret"] - (-1.0)) < 1e-6
 
 
+def test_critic_judges_the_choices_and_the_own_value_learns_its_own_returns():
+    """--critic: advantages as if the frozen network's values had been the actor's, value targets as without it."""
+    import contextlib
+    import copy
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from scripts.train_entity import _critic_credit, _gae_two_chains
+
+    def step(combat, reward, value, done=False):
+        return {"combat": combat, "reward": reward, "value": value, "done": done}
+    trajs = {3: [step(False, 0.0, 0.5), step(True, 0.1, 0.4), step(True, 0.2, 0.6), step(False, 0.0, 0.7)],
+             5: [step(True, 1.0, 0.1, done=True), step(False, 0.3, 0.2)]}
+    last = {3: 0.9, 5: 0.3}
+    credit = lambda tr, end: _gae_two_chains(tr, end, 1.0, 0.9, 0.9, 0.0)  # noqa: E731
+    theirs = np.array([1.0, 2.0, 1.5, 1.2, 0.8, -0.4])
+    want_ret = [t["ret"] for t in credit(copy.deepcopy(trajs), last)]
+    judged = copy.deepcopy(trajs)
+    for t, v in zip([t for tr in judged.values() for t in tr], theirs):
+        t["value"] = v
+    want_adv = [t["adv"] for t in credit(judged, {3: 0.9 + 1.2 - 0.7, 5: 0.3 - 0.4 - 0.2})]
+    obs = SimpleNamespace(batch=lambda part: part, n_tok=np.full(6, 10))
+    critic = lambda part: (None, torch.tensor(theirs[part]))  # noqa: E731
+    data, log = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit)
+    assert [t["adv"] for t in data] == pytest.approx(want_adv) and [t["ret"] for t in data] == pytest.approx(want_ret)
+    assert [t["value"] for t in data] == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2] and log["critic_dv"] == pytest.approx(np.mean([0.5, 1.6, 0.9, 0.5, 0.7, 0.6]))
+
+
 def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_difference():
     """--pick-gain: every pick at a shop is followed by a value 0.3 higher, at a card reward by 0.2 lower (the value's own
     disagreement between two screens), two picks by 0.1 more. The head learns it all; the advantage left is the 0.1."""
