@@ -635,18 +635,25 @@ def _gae(trajs, last_values, gamma, lam):
     return out
 
 
+_BOSS_OBS: dict[str, dict] = {}  # save -> its decision: 3,000 files read again took 25 s of every 10th update (12-22)
+
+
 @torch.no_grad()
 def score_boss_saves(model, folder: str, dev) -> int:
     """--restart-learn: boss_head's win estimate for each save's decision -> <folder>/learn.json."""
     import pickle
-    names, obs = [], []
-    for f in os.listdir(folder):
-        if f.endswith(".obs") and os.path.exists(os.path.join(folder, f[:-4] + ".save")):
+    files = set(os.listdir(folder))
+    names = [f for f in files if f.endswith(".save") and f[:-5] + ".obs" in files]
+    for f in _BOSS_OBS.keys() - names:
+        del _BOSS_OBS[f]
+    for f in names:
+        if f not in _BOSS_OBS:
             try:
-                obs.append(pickle.load(open(os.path.join(folder, f), "rb")))
-                names.append(f[:-4] + ".save")
+                with open(os.path.join(folder, f[:-5] + ".obs"), "rb") as h:
+                    _BOSS_OBS[f] = pickle.load(h)
             except (OSError, EOFError, pickle.UnpicklingError):  # being written or trimmed
                 pass
+    names, obs = list(_BOSS_OBS), list(_BOSS_OBS.values())
     was = model.training
     model.eval()
     p = []
@@ -976,6 +983,8 @@ def ppo(a) -> None:
             t = time.time()
             trajs = data = None  # the last rollout (2 GB at --rollout 65536) goes before the next one arrives, not after
             if a.overlap:  # the engines play on: labels, advantages, the update and the checkpoint happen meanwhile
+                # --alternate stops them for the update, but not while teaching: who imitates may learn from older play
+                col.strict = a.alternate and not teach_phase(a, run.steps)
                 trajs, last, count = col.cut()
                 wait_s, collect_s, cut_t = time.time() - t, time.time() - cut_t, time.time()
                 failed = [t["ep"] for tr in trajs.values() for t in tr if "ep" in t and t["ep"].get("engine_error")]
