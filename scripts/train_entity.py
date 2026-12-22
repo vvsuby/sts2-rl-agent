@@ -693,16 +693,21 @@ def _boss_labels(trajs) -> None:
             t["boss"] = -1.0 if cur is None or t["act"] is None else float(cur[0] or cur[1] > t["act"])
 
 
-def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc):
+def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None):
     """--ooc-chain (AlphaDefect's two advantage chains): combat steps keep the per-step GAE; an
     out-of-combat decision (map, rest site, card pick, shop, event) is credited along the sequence of
     out-of-combat decisions only, with everything earned until the next one (the fights in between)
     folded into it. Per step, lam = 0.95 forgets a path or rest choice within the next fight; per
-    out-of-combat decision it reaches about an act ahead. Steps get t["ooc"] for separate normalizing."""
+    out-of-combat decision it reaches about an act ahead. Steps get t["ooc"] for separate normalizing.
+
+    lam_pick (--lam-pick): another lambda for these decisions' advantages, the value targets keep lam_ooc. At 0 a pick is
+    judged by the value of the state right behind it, without the luck of the fights that follow: greedy play improved
+    that way (search outside fights, 12-23) won 336 of 1,800 runs against 237."""
+    lam_pick = lam_ooc if lam_pick is None else lam_pick
     data = _gae(trajs, last_values, gamma, lam)
     for i, tr in trajs.items():
         ooc = [j for j, t in enumerate(tr) if not t["combat"]]
-        adv, nxt_v, nonterm = 0.0, last_values[i], 1.0
+        adv, pick, nxt_v = 0.0, 0.0, last_values[i]
         end = len(tr)  # steps [j, end) belong to decision j
         for j in reversed(ooc):
             ret, disc, nt = 0.0, 1.0, 1.0
@@ -713,10 +718,11 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc):
                     nt = 0.0
                     break
             if nt == 0.0:  # the episode ended before the next out-of-combat decision
-                adv = 0.0
+                adv = pick = 0.0
             delta = ret + disc * nxt_v * nt - tr[j]["value"]
             adv = delta + disc * lam_ooc * nt * adv
-            tr[j]["adv"], tr[j]["ret"], tr[j]["ooc"] = adv, adv + tr[j]["value"], True
+            pick = delta + disc * lam_pick * nt * pick
+            tr[j]["adv"], tr[j]["ret"], tr[j]["ooc"] = pick, adv + tr[j]["value"], True
             nxt_v, end = tr[j]["value"], j
     return data
 
@@ -1043,7 +1049,7 @@ def ppo(a) -> None:
             if getattr(a, "aux_boss", 0):
                 _boss_labels(trajs)
             priv = _priv_values(model, trajs, obs, amp) if getattr(a, "priv_critic", False) else {}
-            data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
+            data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc, a.lam_pick) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
             teach = teach_phase(a, run.steps)
             if teach:  # straight down from --teach-lr to --lr, after five updates of warm-up
@@ -1479,6 +1485,8 @@ def main() -> None:
             p.add_argument("--ooc-chain", action="store_true",
                            help="credit out-of-combat decisions along their own sequence (see _gae_two_chains)")
             p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
+            p.add_argument("--lam-pick", type=float, default=None,
+                           help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
             p.add_argument("--clip", type=float, default=0.2)
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--ent-coef-ooc", type=float, default=None,

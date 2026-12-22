@@ -311,6 +311,10 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     assert tr[4]["ooc"] and abs(tr[4]["ret"] - (-1.0)) < 1e-6  # rest site: the run ended, no bootstrap
     assert abs(tr[0]["ret"] - (1.0 - 1.0)) < 1e-6  # map pick sees the fight AND what followed (lam_ooc 1)
     assert "ooc" not in tr[1]  # combat steps keep the per-step chain
+    # --lam-pick 0: a pick is judged by what came until the next one and the value there; the value targets stay
+    _gae_two_chains({0: tr}, {0: 9.0}, gamma=1.0, lam=0.95, lam_ooc=1.0, lam_pick=0.0)
+    assert abs(tr[0]["adv"] - (1.0 + 0.6 - 0.2)) < 1e-6 and abs(tr[0]["ret"]) < 1e-6
+    assert abs(tr[4]["adv"] - (-1.0 - 0.6)) < 1e-6 and abs(tr[4]["ret"] - (-1.0)) < 1e-6
 
 
 def test_boss_labels_per_act_and_unfinished_tail():
