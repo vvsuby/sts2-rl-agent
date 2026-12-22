@@ -115,12 +115,19 @@ def test_a_new_network_learns_the_teachers_play():
     with torch.no_grad():
         teacher.score[2].weight.mul_(20)  # a teacher with opinions
         teacher.alive_bias[1:] = 5.0      # offsets included: the pupil learns what the teacher plays
+        teacher.value[-1].bias.fill_(-2.0)
+        teacher.value_ooc[-1].bias.fill_(-2.0)
     pupil = EntityPolicy(d=32, layers=1, heads=2)
     opt = torch.optim.AdamW(pupil.parameters(), lr=3e-3, weight_decay=0.0)
     a = NS(epochs=1, teach_epochs=30, minibatch=64, clip=0.2, vf_coef=0.5, ent_coef=0.01, ent_coef_ooc=0.02, aux_boss=0.1,
            anchor_combat=True, kl_stop=0.02, explore_eps=0.0, teach=100, anchor_coef=0.1, anchor_decay=200)
+    b = train_entity.collate([t["obs"] for t in data])
     first = train_entity._ppo_update(pupil, opt, data, a, "cpu", teacher, steps=0)
+    with torch.no_grad():  # while the teacher plays: its opinion of a place, not the few outcomes (1.5) seen so far
+        assert (pupil.eval()(b)[1] - teacher(b)[1]).abs().mean() < 0.5
     second = train_entity._ppo_update(pupil, opt, data, a, "cpu", teacher, steps=50)
+    with torch.no_grad():  # while the pupil plays: what its own runs earned
+        assert (pupil.eval()(b)[1] - 1.5).abs().mean() < 0.5
     assert first["steps_taken"] >= 30  # --kl-stop does not end imitation (the acting policy is the teacher)
     assert second["kl_anchor"] < 0.3 * first["kl_anchor"] and second["vf"] < 0.5 * first["vf"]
     assert second["same_anchor"] > 0.8

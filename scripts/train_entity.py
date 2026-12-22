@@ -1103,8 +1103,8 @@ def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: 
 
 def teach_phase(a, steps: int) -> int:
     """--teach: a new network takes over from --anchor, its teacher. 1 = the teacher plays and the pupil learns its
-    choices and what they earn; 2 = the pupil plays and still only imitates (its own mistakes lead it to places the
-    teacher does not visit); 0 = PPO, as without --teach."""
+    choices and its critic's values; 2 = the pupil plays, still only imitates (its own mistakes lead it to places the
+    teacher does not visit) and its critic learns what its own runs earn; 0 = PPO, as without --teach."""
     n = getattr(a, "teach", 0)
     return 0 if steps >= n else 1 if steps < n / 2 else 2
 
@@ -1199,8 +1199,15 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 ratio = torch.exp(log_ratio)
                 A = adv[sel]
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
+                goal = ret_all[sel]  # what the critic learns
+                if pull:
+                    with torch.no_grad():
+                        ref, ref_v = anchor(b)[:2]
+                    ref = torch.log_softmax(ref, -1)
+                    if teach == 1:  # the teacher's opinion: a rollout holds the outcomes of some 100 runs only
+                        goal = ref_v
                 vf = F.mse_loss(value, ret_all[sel])
-                vloss = hl_loss(res_m[i_vl], ret_all[sel], model.hl_edges) if hl else vf  # --hl-bins: cross-entropy
+                vloss = hl_loss(res_m[i_vl], goal, model.hl_edges) if hl else F.mse_loss(value, goal)  # --hl-bins: cross-entropy
                 if priv:  # the plain heads (the actor's value; play without the draw order) learn the same returns
                     v0, vl0 = res_m[i_vl + hl], res_m[i_vl + hl + 1]
                     vf0 = F.mse_loss(v0, ret_all[sel])
@@ -1232,8 +1239,6 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     out["aux_boss"] += w * aux.detach()
                     out["aux_boss_acc"] += w * ((((bl > 0).float() == y).float() * known).sum() / known.sum().clamp(min=1)).detach()
                 if pull:
-                    with torch.no_grad():
-                        ref = torch.log_softmax(anchor(b)[0], -1)
                     kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1)
                     fights = getattr(a, "anchor_combat", False) and not teach
                     kl = (kl * combat).sum() / combat.sum().clamp(min=1) if fights else kl.mean()
