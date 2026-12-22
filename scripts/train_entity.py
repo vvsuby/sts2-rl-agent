@@ -421,7 +421,8 @@ class SharedCollector:
         self.cutting = False           # ... and has not yet heard from every worker:
         self.unsent = np.zeros(n, bool)  # these
         self.owed = [0] * n            # hand-overs a worker was not waited for at earlier cuts
-        self.grace = 0.3               # seconds without a hand-over after which a cut goes on without the rest
+        self.coming = set()            # workers that have announced a hand-over and not finished it
+        self.grace = 0.3               # seconds a cut waits for the rest once one worker has handed over
         self.hold = False              # no forwards for now (train_entity --alternate)
         self.strict = False            # --alternate: a cut answers only the workers it still waits for
         self.version = 0               # of the acting weights: the learner raises it when it swaps them
@@ -523,7 +524,7 @@ class SharedCollector:
         the value of the observation each worker goes on from, the observations of all these steps in the same
         order (rollout_worker.flatten of each hand-over), the acting thread's counts).
         A worker in a long step (a run starting: 0.3 s, sometimes 2.5; an engine that does not answer:
-        10 s) is not waited for once *grace* seconds have passed since the last hand-over: what it
+        10 s) is not waited for beyond *grace* seconds after the first worker has handed over: what it
         played comes with the next cut, in front of that cut's own (self.owed counts the hand-overs it
         still owes). Until 12-18 every cut waited for the slowest step, 2.5 s of an 18 s cycle."""
         from multiprocessing.connection import wait
@@ -539,11 +540,12 @@ class SharedCollector:
         got = Counter()
         left = dict(enumerate(self.conns))  # workers that have not sent everything yet
         where, slowest = Counter(), 0.0
-        heard, first = time.time(), None  # the last hand-over; the first one of this cut
+        heard, first = time.time(), None  # the last message; the first complete hand-over of this cut
         while left:
-            # Counted from the last one, not the first: that left 30 of 40 workers "late" with their steps already
-            # in the pipes (long14, updates 277-285: they came a cut later, KL 0.27).
-            if first is not None and time.time() - heard > self.grace:
+            # late = has not even announced its hand-over by now. One that is on its way is not late: 56 workers packing
+            # theirs at once take longer than the grace, and a cut that leaves them behind gets the steps of the one before
+            # (long14, updates 277-285: KL 0.27; p6_fresh, 301-304).
+            if first is not None and time.time() - first > self.grace and not self.coming.intersection(left):
                 break
             if self.error is not None:
                 raise RuntimeError("the acting thread stopped") from self.error
@@ -558,8 +560,14 @@ class SharedCollector:
                     f"acting threads alive: {[t.is_alive() for t in self.threads]}, the first at:" + chr(10)
                     + ("".join(traceback.format_stack(frame)) if frame is not None else "(no frame)"))
             for c in wait(list(left.values()), timeout=1.0 if first is None else 0.05):
+                heard = time.time()
                 i = self.conns.index(c)
-                steps, flat, last[i], spent = c.recv()
+                msg = c.recv()
+                if msg is None:
+                    self.coming.add(i)
+                    continue
+                self.coming.discard(i)
+                steps, flat, last[i], spent = msg
                 trajs[i] += steps
                 obs[i] += [flat] if steps else []
                 for k, v in spent.items():
@@ -569,7 +577,7 @@ class SharedCollector:
                 if got[i] == need[i]:
                     self.unsent[i] = False
                     del left[i]
-                first = heard = time.time()
+                    first = first or time.time()
         self.owed = [need[i] - got[i] for i in range(n)]
         if max(self.owed) >= 10:  # not slow: gone (its engine or its process); the run starts over with all of them
             raise RuntimeError(f"workers {[i for i in range(n) if self.owed[i] >= 10]} have not handed over for 10 cuts")

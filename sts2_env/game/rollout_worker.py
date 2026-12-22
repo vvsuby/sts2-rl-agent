@@ -152,8 +152,9 @@ def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
 def play_shared(conn, e: dict, step, shared, rng) -> None:
     """The worker's loop with shared rows: ask the acting model through the row, sample here, keep the
     trajectory here. When the learner raises the epoch, everything played so far goes to it through the pipe, from a
-    thread of its own (the engine may play on meanwhile): (the steps without their observations, flatten() of those, value
-    of the observation the next hand-over starts with: the bootstrap value of what was sent, seconds spent where)."""
+    thread of its own (the engine may play on meanwhile): first None = it is coming, then (the steps without their
+    observations, flatten() of those, value of the observation the next hand-over starts with: the bootstrap value of what
+    was sent, seconds spent where)."""
     import multiprocessing as mp
     import queue
     import threading
@@ -164,6 +165,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
     def sender():
         while True:
             traj, value, spent = out.get()
+            conn.send(None)
             conn.send((traj, flatten([t.pop("obs") for t in traj]) if traj else None, value, spent))
 
     threading.Thread(target=sender, daemon=True).start()

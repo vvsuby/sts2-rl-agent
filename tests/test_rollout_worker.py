@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import sts2_env.game.env as env_mod
+import sts2_env.game.rollout_worker as worker_mod
 from sts2_env.game.rollout_worker import worker
 
 
@@ -186,13 +187,16 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
             return None, float(a), end, False, {"floor": 3, "player_won": False, "engine_error": False, "act": 1}
 
     monkeypatch.setattr(env_mod, "STS2GameEnv", Canned)
+    pack_all = worker_mod.flatten
+    monkeypatch.setattr(worker_mod, "flatten", lambda obs: time.sleep(0.3 * len(obs) / 40) or pack_all(obs))  # 0.1 s for each worker's 13
     torch.manual_seed(0)
     model = EntityPolicy(**SIZES["student"]).eval()
     col = SharedCollector(3, {}, 0, 0.0, model, n_steps=40,
                           spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start(), threads=2)
-    col.strict = strict
+    col.strict, col.grace = strict, 0.01  # packing takes longer than the grace: announced, so waited for
     try:
         trajs, last, obs, count = col.cut()
+        assert count["late"] == 0
         if strict:  # train_entity --alternate: after a cut the engines wait until the learner lets them go
             time.sleep(0.05)
             served = col.served
