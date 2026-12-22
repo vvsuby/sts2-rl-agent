@@ -763,11 +763,13 @@ class STS2GameEnv(gymnasium.Env):
         before = self._state
         if (before or {}).get("decision") != "card_select":
             self._purpose = select_purpose(before or {}, cmd)
-            self._opener = None  # the card whose play opens a selection in combat (Armaments, True Grit ...)
-            if cmd.get("action") == "play_card":
-                i = (cmd.get("args") or {}).get("card_index")
-                self._opener = next((c.get("id") for j, c in enumerate((before or {}).get("hand") or [])
-                                     if c.get("index", j) == i), None)
+            # what opens a selection in combat: the card played (Armaments, True Grit ...) or the potion drunk (Gambler's
+            # Brew discards the chosen cards and draws anew, Ashwater exhausts them: the choices look the same)
+            of = {"play_card": ((before or {}).get("hand"), "card_index"),
+                  "use_potion": (((before or {}).get("player") or {}).get("potions"), "potion_index")}
+            things, arg = of.get(cmd.get("action"), (None, None))
+            i = (cmd.get("args") or {}).get(arg)
+            self._opener = next((c.get("id") for j, c in enumerate(things or []) if c.get("index", j) == i), None)
         if cmd.get("action") == "select_map_node":
             self._pos = ((cmd.get("args") or {}).get("col"), (cmd.get("args") or {}).get("row"))
         resp = self._client.request(cmd)

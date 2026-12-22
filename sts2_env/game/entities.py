@@ -432,7 +432,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     boss2 = (ctx.get("second_boss") or {}).get("id")  # Ascension 10: the last act's second boss
     if boss2:
         tk.add("option", f"boss:{boss2}", [0, 0, 1, 1])
-    if d == "card_select" and state.get("select_opener"):  # the played card that asks (its own card id)
+    if d == "card_select" and state.get("select_opener"):  # the played card or potion that asks (its own id)
         tk.add("option", state["select_opener"], [0, 0, 1, 0])
 
     hand = {}
@@ -441,7 +441,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                                          stats=_card_stats(c))
     deck, made = _keep("deck", (commit, p.get("deck") or []), _deck_tokens)
     others = {}  # cards that only the piles hold
-    if d == "combat_play" and PILES[0] in state:
+    if PILES[0] in state:
         # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
         piles = [_keep(k, state.get(k) or [], lambda cards: Counter(map(_same, cards))) for k in PILES]
         in_hand = Counter(map(_same, state.get("hand") or []))
@@ -623,7 +623,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         "cand_num": np.asarray(cnum, np.float32).reshape(-1, CAND_DIM),
         "cand_flag": np.asarray(flag, np.int64),
     }
-    if d == "combat_play" and state.get("draw_order"):  # PRIV_MAX: for the critic only
+    if state.get("draw_order"):  # PRIV_MAX: for the critic only
         pt = _Tokens()
         for c in state["draw_order"][:PRIV_MAX]:
             pt.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c), stats=_card_stats(c))

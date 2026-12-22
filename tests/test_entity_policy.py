@@ -356,6 +356,37 @@ def test_combat_card_select_shows_the_card_that_opened_it():
     assert n1 == n0 + 1
 
 
+def test_a_card_choice_in_a_fight_shows_the_fight_and_is_one_of_its_decisions():
+    from sts2_env.game.entity_model import in_fight
+    from sts2_env.game.rollout_worker import is_combat
+    fight = STATES["combat_multi"]
+    choice = {"decision": "card_select", "cards": [{"index": 0, "id": "CARD.BASH"}], "min_select": 0, "max_select": 1,
+              "player": fight["player"], "context": fight["context"]}
+    blind, seeing = (encode_entities(s, legal_actions(s)) for s in (choice, {**fight, **choice}))
+    assert (seeing["tok_type"] == T["enemy"]).sum() == 2 and (seeing["tok_type"] == T["hand"]).sum() == len(fight["hand"])
+    assert (is_combat(blind), is_combat(seeing)) == (False, True)
+    b = collate([blind, seeing])
+    assert in_fight(b).tolist() == [False, True]
+    m = EntityPolicy().eval()
+    with torch.no_grad():
+        before = m(b)[1]
+        m.value[-1].bias += 5.0  # the fights' value head
+        assert (m(b)[1] - before).round().tolist() == [0.0, 5.0]
+
+
+def test_a_choice_names_the_card_or_the_potion_that_opened_it():
+    from sts2_env.game.env import STS2GameEnv
+    env = object.__new__(STS2GameEnv)
+    env._state = {"decision": "combat_play", "hand": [{"index": 0, "id": "CARD.STRIKE"}, {"index": 1, "id": "CARD.HEADBUTT"}],
+                  "player": {"potions": [{"index": 2, "id": "POTION.GAMBLERS_BREW"}]}}
+    env._client = type("Engine", (), {"request": lambda self, cmd: {"decision": "card_select"}})()
+    env._auto_resolve, env._set_state = lambda r: r, lambda s: None
+    for action, args, asks in (("play_card", {"card_index": 1}, "CARD.HEADBUTT"), ("use_potion", {"potion_index": 2}, "POTION.GAMBLERS_BREW"),
+                               ("end_turn", {}, None)):
+        env._send({"action": action, "args": args})
+        assert env._opener == asks
+
+
 def test_boss_saves_scored_by_boss_head(tmp_path):
     import pickle
     import sys

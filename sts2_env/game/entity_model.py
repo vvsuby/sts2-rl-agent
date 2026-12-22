@@ -144,7 +144,7 @@ class EntityPolicy(nn.Module):
                            g.unsqueeze(1).expand(-1, C, -1)], -1)
         held = self.alive_bias[b["cand_flag"]] if b.get("bias") is None else b["bias"].gather(1, b["cand_flag"])
         logits = (self.score(feats).squeeze(-1) + held).masked_fill(~b["cand_mask"], -1e9)
-        combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
+        combat = in_fight(b)
 
         def heads(x):  # (value [B], value logits [B, hl_bins] or None)
             if self.hl_bins:  # in float32: the logits of a converted scalar head are large (hl_from_scalar)
@@ -165,6 +165,13 @@ class EntityPolicy(nn.Module):
         out = (logits, value) + ((self.boss_head(g).squeeze(-1),) if aux else ())
         out = out + (vl,) if dist else out
         return out + heads(g) if plain else out
+
+
+def in_fight(b: dict[str, torch.Tensor]) -> torch.Tensor:
+    """[B]: decisions inside a fight (rollout_worker.is_combat): an end-turn or play-card candidate, or the enemies in view.
+    A choice of a card in a fight shows them since the engine of 12-23; before, it was blind to the fight, went to the
+    out-of-combat value head, and that head was off by 1.4 (a run won pays 4) in act 3."""
+    return ((b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1) | (b["tok_mask"] & (b["tok_type"] == TYPES.index("enemy"))).any(-1))
 
 
 HL_INIT_SD = 1.0  # width of the normal curve a scalar critic's value becomes (hl_from_scalar)

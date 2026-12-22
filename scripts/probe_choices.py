@@ -24,6 +24,7 @@ def worker(job):
     from train_entity import load
     from sts2_env.game.entity_model import collate
     from sts2_env.game.env import STS2GameEnv
+    from sts2_env.game.rollout_worker import is_combat
     model = load(ckpt).eval()
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, reward_shaping=True,
                       rewards=json.load(open(os.path.join(repo, "configs", "rewards_clear_first.json"))))
@@ -46,7 +47,7 @@ def worker(job):
                 k = int(p.argmax())
                 action = int(e["cand_action"][k])
                 rec["v"] = float(value[0])
-                rec["combat"] = bool((e["cand_kind"] <= 1).any())
+                rec["combat"] = is_combat(e)
                 rec["pmax"] = float(p.max())
                 # distinct candidates: same kind, same source token content, same target
                 key = lambda i: (int(e["cand_kind"][i]),

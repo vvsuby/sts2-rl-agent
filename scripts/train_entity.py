@@ -36,7 +36,7 @@ import torch
 import torch.nn.functional as F
 
 from sts2_env.game.entities import KEEP_ALIVE, NUMS
-from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, mixed_log_softmax,
+from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, in_fight, mixed_log_softmax,
                                         n_params)
 from sts2_env.game.rollout_worker import flatten, is_combat
 
@@ -1090,7 +1090,7 @@ def health(model, obs: Flat, start, n: int = 512) -> dict:
             ref = torch.log_softmax(start(b)[0].float(), -1)
             kl += torch.where(b["cand_mask"], ref.exp() * (ref - now), torch.zeros_like(now)).sum().item()
             same += (ref.argmax(-1) == now.argmax(-1)).sum().item()
-            combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
+            combat = in_fight(b)
             where = {"score": b["cand_mask"], "value": combat, "value_ooc": ~combat}
             for k in spots:
                 h = seen[k][where.get(k, b["tok_mask"])]
@@ -1266,9 +1266,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 p = logp_all.exp()
                 ent_s = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1)
                 ent = ent_s.mean()
-                # combat = an end-turn or play-card candidate; out of combat (rewards, map, shop, events) a choice
+                # out of combat (rewards, map, shop, events) a choice
                 # pays off floors later, so it may get its own entropy bonus (--ent-coef-ooc)
-                combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
+                combat = in_fight(b)
                 ooc = getattr(a, "ent_coef_ooc", None)
                 coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
                 loss = pg + a.vf_coef * vloss - (coef * ent_s).mean()

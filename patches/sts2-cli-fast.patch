@@ -12,17 +12,21 @@ holds patches/sts2-cli-priv.patch as well (off without STS2_PRIVILEGED=1).
 - STS2_LEAN=1 leaves out the rules texts of cards, relics, potions and powers (the agent does not read them; the texts
   of event options stay). STS2_FAST=0 turns FastHooks off, to compare.
 - A card that comes back to the hand (Particle Wall) no longer counts as "could not be played" (12-23).
+- A choice of a card inside a fight (Headbutt, Armaments, the cards of a potion, the opening hand) comes with the fight:
+  round, energy, hand, enemies, powers, piles (12-23). Before, the agent chose without seeing any of them.
 Check (12-22): 12,921 recorded commands (20 runs and 40 boss starts at Ascension 10, 5% of the actions picked blindly)
 give the same answers but for one line number inside an error's stack trace; 3.27 -> 1.58 ms a command, median 1.92 -> 0.75.
 Check (12-23): the same for these and 3,564 more; 0.689 -> 0.355 ms of CPU a command in a warm process; 60 dev games of
 one model (scripts/audit_actions.py, 26,941 decisions) equal; 25 of 25 games of the engine's own test complete.
+Check (12-23, choices with the fight): the same 16,485 commands, 213 choices inside fights carry it, every other answer is
+unchanged; 25 of 25 games of the engine's own test complete.
 Build Release: "C:/Program Files/dotnet/dotnet.exe" build src/Sts2Headless/Sts2Headless.csproj -c Release (and no Debug
 build beside it: the client takes the first one it finds).
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-fast.patch   then build.
 
 diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-fast/src/Sts2Headless/FastHooks.cs
 --- sts2-cli/src/Sts2Headless/FastHooks.cs	1970-01-01 09:00:00.000000000 +0900
-+++ sts2-cli-fast/src/Sts2Headless/FastHooks.cs	2026-12-23 00:52:54.990324600 +0900
++++ sts2-cli-fast/src/Sts2Headless/FastHooks.cs	2026-12-23 00:52:54.000000000 +0900
 @@ -0,0 +1,384 @@
 +using System.Reflection;
 +using HarmonyLib;
@@ -410,7 +414,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/FastHooks.cs sts2-cli-
 +}
 diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/Program.cs sts2-cli-fast/src/Sts2Headless/Program.cs
 --- sts2-cli/src/Sts2Headless/Program.cs	2026-12-18 22:02:34.889123800 +0900
-+++ sts2-cli-fast/src/Sts2Headless/Program.cs	2026-12-23 00:55:13.995959300 +0900
++++ sts2-cli-fast/src/Sts2Headless/Program.cs	2026-12-23 00:55:13.000000000 +0900
 @@ -254,9 +254,79 @@
          }
      }
@@ -495,7 +499,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/Program.cs sts2-cli-fa
 +internal sealed class Texts(string key, List<Text> items) { public readonly string Key = key; public readonly List<Text> Items = items; }
 diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-fast/src/Sts2Headless/RunSimulator.cs
 --- sts2-cli/src/Sts2Headless/RunSimulator.cs	2026-12-18 22:02:34.867565300 +0900
-+++ sts2-cli-fast/src/Sts2Headless/RunSimulator.cs	2026-12-23 01:16:38.566626000 +0900
++++ sts2-cli-fast/src/Sts2Headless/RunSimulator.cs	2026-12-23 04:18:24.200454000 +0900
 @@ -142,6 +142,16 @@
      /// <summary>Return localized string for JSON output based on Lang setting.</summary>
      public string Bilingual(string table, string key)
@@ -567,7 +571,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["stats"] = stats.Count > 0 ? stats : null,
                      ["keywords"] = rrkws?.Count > 0 ? rrkws : null,
                      ["after_upgrade"] = GetUpgradedInfo(cr.Card),
-@@ -2059,7 +2074,7 @@
+@@ -2059,13 +2074,13 @@
                      ["rarity"] = card.Rarity.ToString(),
                      ["upgraded"] = card.IsUpgraded,
                      ["stats"] = stats.Count > 0 ? stats : null,
@@ -576,7 +580,27 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["keywords"] = selkws?.Count > 0 ? selkws : null,
                      ["after_upgrade"] = GetUpgradedInfo(card),
                  };
-@@ -2276,6 +2291,19 @@
+             }).ToList();
+ 
+-            return new Dictionary<string, object?>
++            var select = new Dictionary<string, object?>
+             {
+                 ["type"] = "decision",
+                 ["decision"] = "card_select",
+@@ -2075,6 +2090,12 @@
+                 ["max_select"] = _cardSelector.PendingMaxSelect,
+                 ["player"] = PlayerSummary(player),
+             };
++            // A choice inside a fight (the cards of a potion, Headbutt, the opening hand): the fight comes with it (round,
++            // energy, hand, enemies, powers, piles). Until 12-23 the agent chose without seeing any of them.
++            if (_runState.CurrentRoom is CombatRoom && CombatManager.Instance.IsInProgress)
++                foreach (var (key, value) in CombatPlayState(player))
++                    select.TryAdd(key, value);
++            return select;
+         }
+ 
+         // Check if there's a pending card reward
+@@ -2276,6 +2297,19 @@
  
      private Dictionary<string, object?> CombatPlayState(Player player)
      {
@@ -596,7 +620,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
          var pcs = player.PlayerCombatState;
          var combatState = CombatManager.Instance.DebugOnlyGetState();
  
-@@ -2295,7 +2323,7 @@
+@@ -2295,7 +2329,7 @@
              // block reflects Frail, calculateddamage reflects current Block, etc. ClearPreview
              // resets PreviewValue to BaseValue, and only damage/block/calculated vars override it,
              // so reading PreviewValue uniformly is safe. Issues #65 #69 #70 #71 #74 #75.
@@ -605,7 +629,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              try
              {
                  c.DynamicVars.ClearPreview();
-@@ -2332,7 +2360,7 @@
+@@ -2332,7 +2366,7 @@
                          c.UpdateDynamicVarPreview(
                              MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.MultiCreatureTargeting,
                              tgt, c.DynamicVars);
@@ -614,7 +638,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                          foreach (var dv in c.DynamicVars.Values)
                              tstats[dv.Name.ToLowerInvariant()] = (int)dv.PreviewValue;
  
-@@ -2353,7 +2381,7 @@
+@@ -2353,7 +2387,7 @@
                              && tgt.Powers.Any(p => p?.Id.Entry == "VULNERABLE_POWER"))
                              repeat = 2;
  
@@ -623,7 +647,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                          {
                              ["target_index"] = ti,
                              ["name"] = _loc.Monster(tgt.Monster?.Id.Entry ?? "UNKNOWN"),
-@@ -2373,7 +2401,7 @@
+@@ -2373,7 +2407,7 @@
  
              // Use CurrentStarCost (combat-modified) for UI/can_play; BaseStarCost ignores temporary reductions.
              var starCost = c.CurrentStarCost;
@@ -632,7 +656,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              {
                  ["index"] = i,
                  ["id"] = c.Id.ToString(),
-@@ -2385,7 +2413,7 @@
+@@ -2385,7 +2419,7 @@
                  ["can_play"] = c.CanPlay(out _, out _),
                  ["target_type"] = c.TargetType.ToString(),
                  ["stats"] = stats.Count > 0 ? stats : null,
@@ -641,7 +665,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              };
              if (starCost > 0)
              {
-@@ -2429,7 +2457,7 @@
+@@ -2429,7 +2463,7 @@
                  var ePowers = e.Powers?.Select(pw => new Dictionary<string, object?>
                  {
                      ["name"] = _loc.Power(pw.Id.Entry),
@@ -650,7 +674,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["amount"] = pw.Amount,
                  }).ToList();
  
-@@ -2463,7 +2491,7 @@
+@@ -2463,7 +2497,7 @@
          var playerPowers = player.Creature?.Powers?.Select(pw => new Dictionary<string, object?>
          {
              ["name"] = _loc.Power(pw.Id.Entry),
@@ -659,7 +683,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              ["amount"] = pw.Amount,
          }).ToList();
  
-@@ -2482,10 +2510,11 @@
+@@ -2482,10 +2516,11 @@
              ["player_powers"] = playerPowers?.Count > 0 ? playerPowers : null,
              ["draw_pile_count"] = pcs?.DrawPile?.Cards?.Count ?? 0,
              ["discard_pile_count"] = pcs?.DiscardPile?.Cards?.Count ?? 0,
@@ -674,7 +698,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
  
          // Character-specific mechanics
          try
-@@ -2668,7 +2697,7 @@
+@@ -2668,7 +2703,7 @@
                  ["cost"] = c.EnergyCost?.GetResolved() ?? 0,
                  ["type"] = c.Type.ToString(),
                  ["rarity"] = c.Rarity.ToString(),
@@ -683,7 +707,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                  ["stats"] = stats.Count > 0 ? stats : null,
                  ["keywords"] = crkws?.Count > 0 ? crkws : null,
                  ["after_upgrade"] = GetUpgradedInfo(c),
-@@ -2944,7 +2973,7 @@
+@@ -2944,7 +2979,7 @@
                      ["type"] = card?.Type.ToString() ?? "?",
                      ["rarity"] = card?.Rarity.ToString() ?? "?",
                      ["card_cost"] = cardCost,
@@ -692,7 +716,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                      ["stats"] = stats.Count > 0 ? stats : null,
                      ["keywords"] = shopkws?.Count > 0 ? shopkws : null,
                      ["after_upgrade"] = card != null ? GetUpgradedInfo(card) : null,
-@@ -2959,7 +2988,7 @@
+@@ -2959,7 +2994,7 @@
              ["index"] = i,
              ["id"] = e.Model?.Id.ToString(),
              ["name"] = _loc.Relic(e.Model?.Id.Entry ?? "?"),
@@ -701,7 +725,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              ["cost"] = e.Cost,
              ["is_stocked"] = e.IsStocked,
          }).ToList();
-@@ -2969,7 +2998,7 @@
+@@ -2969,7 +3004,7 @@
              ["index"] = i,
              ["id"] = e.Model?.Id.ToString(),
              ["name"] = _loc.Potion(e.Model?.Id.Entry ?? "?"),
@@ -710,7 +734,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              ["cost"] = e.Cost,
              ["is_stocked"] = e.IsStocked,
          }).ToList();
-@@ -3237,13 +3266,14 @@
+@@ -3237,13 +3272,14 @@
      // What a card becomes with one more upgrade depends on its id, its upgrade level and its keywords only.
      // Until 12-18 every export cloned every card of the deck and hand for it (some 35 clones per step);
      // the engine process grew ~10 MB per run.
@@ -728,7 +752,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
          if (!_upgradedInfo.TryGetValue(key, out var info))
              _upgradedInfo[key] = info = ComputeUpgradedInfo(card);
          return info;
-@@ -3277,7 +3307,7 @@
+@@ -3277,7 +3313,7 @@
              {
                  ["cost"] = clone.EnergyCost?.GetResolved() ?? 0,
                  ["stats"] = stats.Count > 0 ? stats : null,
@@ -737,7 +761,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
                  ["added_keywords"] = addedKws.Count > 0 ? addedKws : null,
                  ["removed_keywords"] = removedKws.Count > 0 ? removedKws : null,
              };
-@@ -3288,33 +3318,152 @@
+@@ -3288,33 +3324,152 @@
      // A pile as the player sees it on opening it: its cards, sorted by id so the draw order is not given
      // away (the game sorts the draw pile it shows as well). Each with enough to tell it from the deck's
      // copies and to describe one the deck does not hold (a status card, a card made during the fight).
@@ -913,7 +937,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
      private Dictionary<string, object?> PlayerSummary(Player player)
      {
          return new Dictionary<string, object?>
-@@ -3324,18 +3473,7 @@
+@@ -3324,18 +3479,7 @@
              ["max_hp"] = player.Creature?.MaxHp ?? 0,
              ["block"] = player.Creature?.Block ?? 0,
              ["gold"] = player.Gold,
@@ -933,7 +957,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
              ["potions"] = player.Potions?.Select((p, i) =>
              {
                  if (p == null) return null;
-@@ -3346,44 +3484,13 @@
+@@ -3346,44 +3490,13 @@
                      ["index"] = i,
                      ["id"] = p.Id.ToString(),
                      ["name"] = _loc.Potion(p.Id.Entry),
@@ -980,7 +1004,7 @@ diff -ruN -x bin -x obj -x .git sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-c
          };
      }
  
-@@ -3479,6 +3586,7 @@
+@@ -3479,6 +3592,7 @@
          // TestMode skips some real-game code that draws RNG or picks rewards; restore it
          // so recorded runs replay exactly.
          PatchRealGame();

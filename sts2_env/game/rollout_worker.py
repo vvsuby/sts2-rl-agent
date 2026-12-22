@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, STAT_SLOTS
+from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, STAT_SLOTS, T as TYPE
 
 BOSS_SAVES_KEPT = 3000  # newest saves kept in the folder (~70 KB each)
 T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest shapes GraphedPolicy has graphs for
@@ -132,8 +132,9 @@ def flatten(obs: list[dict]) -> dict:
 
 
 def is_combat(e: dict) -> bool:
-    """A combat decision offers an end-turn or play-card candidate (cand_kind 0/1)."""
-    return bool((e["cand_kind"] <= 1).any())
+    """A decision inside a fight (entity_model.in_fight): it offers an end-turn or play-card candidate (cand_kind 0/1) or
+    has the enemies in view (the choice of a card in a fight, from the engine of 12-23 on)."""
+    return bool((e["cand_kind"] <= 1).any() or (e["tok_type"] == TYPE["enemy"]).any())
 
 
 def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
