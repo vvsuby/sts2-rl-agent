@@ -781,6 +781,9 @@ class Curriculum:
                 "asc_win_top": rate(ASCENSIONS - 1)}
 
 
+KEEP_EPISODES = 4000  # finished runs kept in memory: the log looks back 200 of each kind, about 130 end per update
+
+
 class Run:
     """A run folder: model + optimizer from last.pt on --resume, meta.jsonl, log.jsonl,
     TensorBoard events, and a clean stop (checkpoint kept) when free RAM runs low."""
@@ -868,6 +871,9 @@ class Run:
                 pass
             print("STOP file found: checkpoint saved, continue with --resume", flush=True)
             return False
+        drop = max(0, len(col.episodes) - KEEP_EPISODES)  # 160,000 runs with their decks took 0.6 GB by the end of a
+        del col.episodes[:drop]                           # 40M-step branch (12-22)
+        self.episodes += drop
         if row["free_gb"] < self.a.min_free_gb:
             print(f"STOP: {row['free_gb']:.1f} GB RAM free < --min-free-gb {self.a.min_free_gb}; "
                   f"checkpoint saved, continue with --resume", flush=True)
@@ -929,6 +935,7 @@ def ppo(a) -> None:
         psutil.Process().nice({"above": psutil.ABOVE_NORMAL_PRIORITY_CLASS, "high": psutil.HIGH_PRIORITY_CLASS}[a.priority])
     print(f"PPO {n_params(model):,} parameters, {a.envs} engines, {dev}", flush=True)
     seen = 0  # episodes the curriculum has counted
+    start = copy.deepcopy(model).eval() if a.save_every else None  # what health() measures the policy's way from
 
     def rollout():
         t = time.time()
@@ -1004,15 +1011,64 @@ def ppo(a) -> None:
             if getattr(a, "restart_learn", 0) and run.upd % 10 == 0:
                 stats["saves_scored"] = score_boss_saves(model, os.path.join(a.out, "boss_saves"), dev)
             if cur is not None:
-                new, seen = col.episodes[seen:], len(col.episodes)
-                stats.update(cur.update(new))
+                stats.update(cur.update(col.episodes[seen:]))
+            if start is not None and run.upd % a.save_every == 0:
+                stats.update(health(model, data, dev, start))
             if not run.end_update(len(data), col, **stats):
                 break
+            seen = len(col.episodes)  # after end_update: it drops the oldest
         if run.done():
             print("DONE: --steps reached", flush=True)
     finally:
         col.close()
         run.close()
+
+
+@torch.no_grad()
+def health(model, data: list[dict], dev, start, n: int = 512) -> dict:
+    """Does the network still learn, and does the policy get anywhere? On n decisions of this rollout:
+    dorm_<place>: share of hidden units whose mean |activation| is at most 0.1 of their layer's mean (Sokar et al.
+    2023), in the layers' MLPs (l0..) and the heads; srank: directions that hold 99% of the global feature's singular
+    values; res: length of the last layer's residual stream; w_rms: size of the weights; kl_start, same_start: distance
+    from the policy *start* (this launch's first one), which stays flat when the policy circles.
+    (12-22: 63-81% of the units of layers 1-5 and 94% of the value heads' had been silent since the first 5.5M steps
+    of PPO on 12-11, and nothing in the log showed it.)"""
+    spots = {f"l{i}": layer.linear2 for i, layer in enumerate(model.enc.layers)}
+    spots.update(score=model.score[2], value=model.value[2], value_ooc=model.value_ooc[2])
+    seen: dict = {}
+    hooks = [m.register_forward_pre_hook(lambda _, x, k=k: seen.__setitem__(k, x[0].float())) for k, m in spots.items()]
+    hooks.append(model.norm.register_forward_hook(lambda _, x, y: seen.update(res=x[0].float(), g=y[:, 0].float())))
+    model.train()  # in eval mode a TransformerEncoderLayer may take a fast path that skips its parts
+    total, count, g, res, kl, same = {}, Counter(), [], 0.0, 0.0, 0
+    try:
+        ids = np.random.permutation(len(data))[:n]
+        for piece in chunks(ids, data):
+            b = collate([data[j]["obs"] for j in piece], dev)
+            now = torch.log_softmax(model(b)[0].float(), -1)
+            ref = torch.log_softmax(start(b)[0].float(), -1)
+            kl += torch.where(b["cand_mask"], ref.exp() * (ref - now), torch.zeros_like(now)).sum().item()
+            same += (ref.argmax(-1) == now.argmax(-1)).sum().item()
+            combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
+            where = {"score": b["cand_mask"], "value": combat, "value_ooc": ~combat}
+            for k in spots:
+                h = seen[k][where.get(k, b["tok_mask"])]
+                total[k] = total.get(k, 0) + h.abs().sum(0)
+                count[k] += len(h)
+            g.append(seen["g"])
+            res += seen["res"][b["tok_mask"]].norm(dim=-1).mean().item() * len(piece) / len(ids)
+    finally:
+        for h in hooks:
+            h.remove()
+    out = {}
+    for k in spots:
+        if count[k]:
+            m = total[k] / count[k]
+            out["dorm_" + k] = (m <= 0.1 * m.mean()).float().mean().item()
+    sv = torch.linalg.svdvals(torch.cat(g))
+    out["srank"] = int((torch.cumsum(sv, 0) / sv.sum() < 0.99).sum()) + 1
+    w = [q for q in model.parameters() if q.dim() > 1]
+    out["w_rms"] = float((sum((q.detach().float() ** 2).sum() for q in w) / sum(q.numel() for q in w)).sqrt())
+    return {**out, "res": res, "kl_start": kl / len(ids), "same_start": same / len(ids)}
 
 
 def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: float = 2.0) -> float:

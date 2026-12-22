@@ -36,3 +36,49 @@ def test_swap_waits_for_a_reader_and_gives_up_without_raising(tmp_path, monkeypa
     monkeypatch.setattr(train_entity.os, "replace", held)
     train_entity.swap(str(tmp), str(path))  # never free: the old file stays and the trainer goes on
     assert path.read_text() == "new" and not tmp.exists()
+
+
+def test_old_runs_leave_memory_but_stay_counted(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+
+    import torch
+    monkeypatch.setattr(train_entity, "KEEP_EPISODES", 500)
+    monkeypatch.setattr(train_entity, "resources", lambda: {"free_gb": 9.0})
+    model = torch.nn.Linear(1, 1)
+    model.config = {}
+    a = NS(out=str(tmp_path / "r"), resume=False, seed=0, steps=1e9, save_every=10 ** 6, acts=3, min_free_gb=3.0)
+    run, col, counted = train_entity.Run(a, model, torch.optim.Adam(model.parameters()), "ppo"), NS(episodes=[]), 0
+    seen, run.t0 = 0, run.t0 - 1
+    for upd in range(8):  # as ppo() does: the curriculum reads what came since the last update, then end_update
+        col.episodes += [{"player_won": upd == 7, "floor": i} for i in range(130)]
+        counted += len(col.episodes[seen:])
+        assert run.end_update(10, col)
+        seen = len(col.episodes)
+    run.close()
+    row = __import__("json").loads((tmp_path / "r" / "log.jsonl").read_text().splitlines()[-1])
+    assert len(col.episodes) == 500 and row["episodes"] == 8 * 130 == counted  # none lost, none counted twice
+    assert row["win"] == 130 / 200  # the averages look at the newest 200
+
+
+def test_health_sees_silent_units_and_a_moved_policy():
+    import copy
+    import json
+    from pathlib import Path
+
+    import torch
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import EntityPolicy
+    from sts2_env.game.env import legal_actions
+    states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8")).values()
+    data = [{"obs": encode_entities(s, legal_actions(s))} for s in states if legal_actions(s)]
+    torch.manual_seed(0)
+    model = EntityPolicy(d=32, layers=2, heads=2)
+    start = copy.deepcopy(model).eval()
+    h = train_entity.health(model, data, "cpu", start)
+    assert h["dorm_l0"] < 0.5 and h["kl_start"] < 1e-6 and h["same_start"] == 1.0 and 1 <= h["srank"] <= 32
+    with torch.no_grad():
+        model.enc.layers[1].linear1.bias[:96] = -1e6  # 96 of 128 units of layer 1 never fire again
+        model.score[0].weight.mul_(-3)
+    h2 = train_entity.health(model, data, "cpu", start)
+    assert h2["dorm_l1"] >= 0.75 > h["dorm_l1"] and h2["dorm_l0"] == h["dorm_l0"] and h2["kl_start"] > 1e-4
+    assert all(v == v for v in h2.values())  # no NaN: a place without decisions is left out
