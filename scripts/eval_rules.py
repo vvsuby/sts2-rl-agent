@@ -10,6 +10,7 @@ RULES, comma separated (or "none"):
     remove   shop: remove a card whenever it is affordable (curse, then Strike, then Defend)
     noelite1 act 1: never an Elite node when another node is offered (the policy's next choice instead)
     rest1    act 1 rest site: Rest instead of anything else when HP < 70%
+    skip30   card reward: skip it when the deck has 30 cards or more (any number)
 COMBAT_CKPT: this checkpoint plays the decisions inside a fight, CKPT the rest (which half of a policy a change sits in).
 Same seeds and greedy play as train_entity.py eval, so results pair seed by seed.
 On a GPU no other Python process computes on, one model there answers EVAL_GPU engines (default 44; 0 = never, use the
@@ -52,6 +53,14 @@ def override(s, cmds, k, act, rules, used, order=()):
         if "rest1" in rules and act == 1 and hp < 0.7 and "HEAL" in opt:
             used["rest"] += opt[k] != "HEAL"
             return opt.index("HEAL")
+    if d == "card_reward":
+        n = min((int(r[4:]) for r in rules if r.startswith("skip")), default=1000)
+        no = [i for i, c in enumerate(cmds) if c.get("action") == "skip_card_reward"]
+        used["reward"] += 1
+        used["reward_taken"] += k not in no
+        if no and k not in no and len(pl.get("deck") or []) >= n:
+            used["skip"] += 1
+            return no[0]
     if "remove" in rules:
         if d == "shop":
             rm = [i for i, c in enumerate(cmds) if c.get("action") == "remove_card"]
