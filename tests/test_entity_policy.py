@@ -420,6 +420,43 @@ def test_survival_columns_count_kills_block_and_cards_in_hand():
     assert abs(kill[8] * 30 - 6) < 1e-5 and kill[9] == 0  # the first enemy dies: 4 + Burn 2
 
 
+def _forecasts(s):
+    from sts2_env.game.entities import encode_entities
+    legal = legal_actions(s)
+    e = encode_entities(s, legal)
+    return {(legal[int(a)].get("args") or {}).get("card_index", "end"): e["cand_num"][k] for k, a in enumerate(e["cand_action"])}
+
+
+def test_forecast_counts_strikes_calculated_block_and_the_end_of_the_turn():
+    """12-23: Twin Strike was announced with one strike, a turn with Plating ended with too much damage."""
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player_powers": [{"name": "Plating", "amount": 4}],
+         "player": {"hp": 50, "max_hp": 80, "block": 0, "relics": [{"id": "RELIC.ORICHALCUM", "name": "Orichalcum", "vars": {"Block": 6}}]},
+         "enemies": [{"index": 0, "hp": 15, "max_hp": 40, "intents": [{"type": "Attack", "damage": 10, "hits": 2, "total_damage": 20}]}],
+         "hand": [{"index": 0, "id": "CARD.TWIN_STRIKE", "can_play": True, "type": "Attack", "target_type": "AnyEnemy", "cost": 1, "stats": {"damage": 8},
+                   "damage_by_target": [{"target_index": 0, "damage": 8, "repeat": 2, "total_damage": 16}]},
+                  {"index": 1, "id": "CARD.STACK", "can_play": True, "type": "Skill", "target_type": "Self", "cost": 1, "stats": {"calculatedblock": 12}},
+                  {"index": 2, "id": "CARD.UPPERCUT", "can_play": True, "type": "Attack", "target_type": "AnyEnemy", "cost": 2, "stats": {"damage": 13, "power": 1},
+                   "damage_by_target": [{"target_index": 0, "damage": 13}]},
+                  {"index": 3, "id": "CARD.WHIRLWIND", "can_play": True, "type": "Attack", "target_type": "AllEnemies", "cost": 0, "stats": {"damage": 5},
+                   "damage_by_target": [{"target_index": 0, "damage": 5, "repeat": 0, "total_damage": 0}]}]}
+    f = _forecasts(s)
+    lost = {k: round(float(v[8]) * 30, 3) for k, v in f.items()}
+    assert lost["end"] == 10  # 20 - Plating 4 - Orichalcum 6
+    assert f[0][1] == 1 and abs(f[0][0] * 30 - 15) < 1e-5 and lost[0] == 0  # two strikes kill
+    assert abs(f[1][3] * 30 - 10) < 1e-5 and abs(f[1][4] * 30 - 2) < 1e-5 and lost[1] == 4  # block: no Orichalcum any more
+    assert f[2][1] == 0 and lost[2] == 4  # Weak: 7 + 7 - 10
+    assert f[3][0] == 0 and f[3][1] == 0  # no energy left for a strike
+
+
+def test_relic_counters_and_shown_power_numbers_reach_the_tokens():
+    from sts2_env.game.entities import encode_entities, stat_rows
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "hand": [], "player_powers": [],
+         "player": {"hp": 50, "max_hp": 80, "relics": [{"id": "RELIC.PEN_NIB", "name": "Pen Nib", "vars": None, "counter": 9, "status": "Active"}]},
+         "enemies": [{"index": 0, "hp": 15, "max_hp": 40, "powers": [{"name": "Slow", "amount": 1, "shown": 20}]}]}
+    seen = {int(r) for r in encode_entities(s, legal_actions(s))["tok_stat"].ravel()}
+    assert all(set(stat_rows(n)) <= seen for n in ("relic:counter", "relic:active", "power:shown"))
+
+
 def test_old_checkpoint_loads_with_new_candidate_columns():
     from sts2_env.game.entities import CAND_DIM
     m = EntityPolicy()

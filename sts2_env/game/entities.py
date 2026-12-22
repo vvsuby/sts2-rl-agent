@@ -36,7 +36,7 @@ for _name, _w in WIDTH.items():
     _OFF[_name], NUM_DIM = NUM_DIM, NUM_DIM + _w
 # Per-candidate values worked out from the engine's own numbers (damage_by_target, intents, block):
 # what the action does this turn. 0 for actions outside combat. See _cand_feats.
-CAND_DIM = 10  # 8 base + 2 survival columns (_survival)
+CAND_DIM = 10  # _cand_feats
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
@@ -138,6 +138,11 @@ def _symlog(v) -> float:
 def _numbers(d: dict | None, prefix: str) -> list[tuple[str, float]]:
     return [(prefix + str(k).lower(), _symlog(v)) for k, v in (d or {}).items()
             if isinstance(v, (int, float)) and not isinstance(v, bool) and v]
+
+
+def _shown(power: dict) -> list[tuple[str, float]]:
+    """The number on a power's icon where it is not its amount (Slow, Hardened Shell ...); + 1, for 0 says something."""
+    return [("power:shown", _symlog(power["shown"] + 1))] if "shown" in power else []
 
 
 def _card_stats(c: dict) -> list[tuple[str, float]]:
@@ -283,73 +288,100 @@ END_TURN_IN_HAND = {"CARD.BURN": ("damage", 2), "CARD.DECAY": ("damage", 2), "CA
                     "CARD.BECKON": ("hploss", 6), "CARD.BAD_LUCK": ("hploss", 13), "CARD.REGRET": ("regret", 0)}
 
 
-def _survival(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
-    """[HP lost if the turn ends right after this action /30, that loss is lethal]: the intents of
-    enemies this card kills drop out, its block and HP cost count, and so do end-of-turn cards in hand.
-    Not counted: Weak/Strength changes it applies, powers and relics at end of turn."""
-    if state.get("decision") != "combat_play" or name not in ("end_turn", "play_card"):
-        return [0.0, 0.0]
-    p = state.get("player") or {}
-    played = cards.get(args.get("card_index")) if name == "play_card" else None
-    killed, block, hploss = set(), p.get("block") or 0, 0.0
-    if played is not None:
-        stats = played.get("stats") or {}
-        hits = max(1, int(stats.get("repeat") or 1))
-        by = {t.get("target_index"): (t.get("damage") or 0) * hits for t in played.get("damage_by_target") or []}
-        if "target_index" in args:
-            by = {args["target_index"]: by.get(args["target_index"], 0)}
-        killed = {i for i, dmg in by.items() if i in enemies and _hit(dmg, enemies[i])[1]}
-        block += stats.get("block") or 0
-        hploss += stats.get("hploss") or 0
-    left = [c for i, c in cards.items() if c is not played]
-    dmg = sum(_total(e.get("intents") or []) for i, e in enemies.items() if i not in killed)
-    for c in left:
-        kind, base = END_TURN_IN_HAND.get(c.get("id"), (None, 0))
-        if kind == "damage":
-            dmg += (c.get("stats") or {}).get("damage") or base
-        elif kind == "hploss":
-            hploss += (c.get("stats") or {}).get("hploss") or base
-        elif kind == "regret":
-            hploss += len(left)
-    lost = max(0.0, dmg - block) + hploss
-    return [lost / 30, float(lost >= (p.get("hp") or 0) > 0)]
+WEAKENS = {"CARD.UPPERCUT", "CARD.SHOCKWAVE"}  # they apply Weak under another name than "weakpower"
+
+
+def _strikes(c: dict, args: dict) -> dict:
+    """{enemy index: damage card *c* does to it}, every strike counted (the engine's rows); aimed at random enemies: its share."""
+    rows = c.get("damage_by_target") or []
+    share = len(rows) if c.get("target_type") == "RandomEnemy" else 1
+    by = {t.get("target_index"): (t.get("total_damage", t.get("damage")) or 0) / share for t in rows}
+    return {args["target_index"]: by.get(args["target_index"], 0)} if "target_index" in args else by
+
+
+def _block_of(c: dict, strikes: dict) -> float:
+    stats = c.get("stats") or {}
+    return sum(strikes.values()) if c.get("id") == "CARD.FISTICUFFS" else stats.get("block") or stats.get("calculatedblock") or 0
+
+
+def _end_of_turn(state: dict, block: float, attacked: bool, in_hand: int) -> tuple[float, float, float]:
+    """(block gained, blockable damage, HP lost) between the player's last card and the enemies' attacks, from powers and
+    relics: Plating, Orichalcum (only without block), Cloak Clasp, Ripple Basin (active until an attack is played);
+    Constrict, Disintegration, Magic Bomb; Demise, Regen. 12-23: without them the forecast was off by 3 HP or more in
+    16% of 2,289 turns, always too high, nearly all of it Plating."""
+    has = {w.get("name"): w.get("amount") or 0 for w in state.get("player_powers") or []}
+    gain = has.get("Plating", 0)
+    for r in (state.get("player") or {}).get("relics") or []:
+        name, worth = r.get("id"), (r.get("vars") or {}).get("Block") or 0
+        if (name in ("RELIC.ORICHALCUM", "RELIC.FAKE_ORICHALCUM") and block <= 0
+                or name == "RELIC.RIPPLE_BASIN" and r.get("status") == "Active" and not attacked):
+            gain += worth
+        elif name == "RELIC.CLOAK_CLASP":
+            gain += worth * in_hand
+    return (gain, sum(has.get(k, 0) for k in ("Constrict", "Disintegration", "Magic Bomb")),
+            has.get("Demise", 0) - has.get("Regen", 0))
+
+
+def _attack(e: dict, weak: bool, strength: float) -> float:
+    """Damage of enemy *e*'s intents once a card has made it Weak (a quarter less) or changed its Strength."""
+    if not weak and not strength:
+        return _total(e.get("intents") or [])
+    weak = weak and not any(w.get("name") == "Weak" for w in e.get("powers") or [])
+    return sum(int(max(0, i["damage"] + strength) * (0.75 if weak else 1)) * (i.get("hits") or 1)
+               for i in e.get("intents") or [] if i.get("damage"))
 
 
 def _cand_feats(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
-    return _cand_base(name, args, state, cards, enemies) + _survival(name, args, state, cards, enemies)
-
-
-def _cand_base(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
     """[target HP lost /30, kills, share of the targets' HP removed, block that stops this turn's
     incoming damage /30, block beyond it /30, HP lost if the turn ends now /30, that loss is lethal,
-    energy left /5]. Engine numbers: the card's damage per target (Strength, Vulnerable ... applied)
-    and the intents' damage; thorns, poison and end-of-turn effects are not counted."""
-    if state.get("decision") != "combat_play":
-        return [0.0] * 8
+    energy left /5; HP lost if the turn ends right after this action /30, that loss is lethal]. Engine numbers: the
+    card's damage per target (Strength, Vulnerable, strikes ... applied) and the intents' damage. The forecast after the
+    action leaves out the enemies it kills and counts its block, its HP cost, the Weak or Strength it puts on its
+    target, cards that hurt in hand at the end of the turn, and _end_of_turn. Not counted: thorns, poison."""
+    if state.get("decision") != "combat_play" or name not in ("end_turn", "play_card"):
+        return [0.0] * CAND_DIM
     p = state.get("player") or {}
-    energy = state.get("energy") or 0
-    incoming = sum(_total(e.get("intents") or []) for e in enemies.values())
-    unblocked = max(0.0, incoming - (p.get("block") or 0))
-    if name == "end_turn":
-        return [0, 0, 0, 0, 0, unblocked / 30, float(unblocked >= (p.get("hp") or 0) > 0), energy / 5]
-    if name != "play_card":
-        return [0.0] * 8
-    c = cards.get(args.get("card_index")) or {}
-    stats = c.get("stats") or {}
-    hits = max(1, int(stats.get("repeat") or 1))
-    by = {t.get("target_index"): (t.get("damage") or 0) * hits for t in c.get("damage_by_target") or []}
-    if "target_index" in args:
-        by = {args["target_index"]: by.get(args["target_index"], 0)}
-    loss = kills = hp_sum = 0.0
+    energy, hp, had = state.get("energy") or 0, p.get("hp") or 0, p.get("block") or 0
+    c = cards.get(args.get("card_index")) or {} if name == "play_card" else {}
+    stats, by = c.get("stats") or {}, _strikes(c, args)
+    loss = hp_sum = 0.0
+    killed = set()
     for idx, dmg in by.items():
         if idx in enemies:
             lo, k = _hit(dmg, enemies[idx])
-            loss, kills, hp_sum = loss + lo, kills + k, hp_sum + enemy_hp(enemies[idx])[0]
-    block = stats.get("block") or 0
+            loss, hp_sum = loss + lo, hp_sum + enemy_hp(enemies[idx])[0]
+            if k:
+                killed.add(idx)
+    weak = bool(stats.get("weakpower")) or c.get("id") in WEAKENS
+    strength = (stats.get("enemystrength") or 0) - (stats.get("strengthloss") or 0)
+    aimed = {args["target_index"]} if "target_index" in args else enemies
+
+    def ends(hand: list, block: float, plating: float, attacked: bool, hits: float) -> tuple[float, float]:
+        """(damage left after the block, HP lost on top of it) when the turn ends with *hand* in hand."""
+        gain, more, drain = _end_of_turn(state, block, attacked, len(hand))
+        for h in hand:
+            kind, base = END_TURN_IN_HAND.get(h.get("id"), (None, 0))
+            if kind == "damage":
+                more += (h.get("stats") or {}).get("damage") or base
+            elif kind == "hploss":
+                drain += (h.get("stats") or {}).get("hploss") or base
+            elif kind == "regret":
+                drain += len(hand)
+        return hits + more - block - gain - plating, drain
+
+    left, drain = ends(list(cards.values()), had, 0, False, sum(_attack(e, False, 0) for e in enemies.values()))
+    now = max(0.0, max(0.0, left) + drain)
+    if name == "end_turn":
+        return [0, 0, 0, 0, 0, now / 30, float(now >= hp > 0), energy / 5, now / 30, float(now >= hp > 0)]
+    block, need = _block_of(c, by), max(0.0, left)
+    hits = sum(_attack(e, weak and i in aimed, strength if i in aimed else 0) for i, e in enemies.items() if i not in killed)
+    left, drain = ends([h for h in cards.values() if h is not c], had + block, stats.get("platingpower") or 0,
+                       c.get("type") == "Attack", hits)
+    then = max(0.0, max(0.0, left) + drain) + (stats.get("hploss") or 0)
     cost = c.get("card_cost", c.get("cost")) or 0
     cost = cost if isinstance(cost, (int, float)) and cost >= 0 else 0
-    return [loss / 30, kills, loss / max(hp_sum, 1), min(block, unblocked) / 30, max(0.0, block - unblocked) / 30,
-            0, 0, max(0, energy - cost) / 5]
+    return [loss / 30, len(killed), loss / max(hp_sum, 1), min(block, need) / 30, max(0.0, block - need) / 30,
+            0, 0, max(0, energy - cost) / 5, then / 30, float(then >= hp > 0)]
 
 
 def _pin(v3, on: bool) -> list[float]:
@@ -397,10 +429,12 @@ def _deck_tokens(source: tuple) -> tuple[Counter, _Tokens]:
 
 
 def _relic_tokens(relics: list[dict]) -> _Tokens:
+    """What a relic's icon shows (12-23) goes first: its counter (Pen Nib, Kunai ...), active or disabled, used up."""
     tk = _Tokens()
     for r in relics:
+        shows = {"counter": r.get("counter"), r.get("status"): 1 if r.get("status") else 0, "used": int(bool(r.get("used")))}
         tk.add("relic", r.get("id") or f"relic:{r.get('name')}", [_vars0(r), float(bool(r.get("vars")))],
-               stats=_numbers(r.get("vars"), "var:"))
+               stats=_numbers(shows, "relic:") + _numbers(r.get("vars"), "var:"))
     return tk.finish()
 
 
@@ -478,7 +512,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             tk.add("intent", f"intent:{it.get('type')}", [_n(it.get("damage"), 30), _n(it.get("hits"), 5),
                                                          _n(total, 50), 1.0], slot)
         for pw in e.get("powers") or []:
-            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot)
+            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot,
+                   stats=_shown(pw))
         # this turn's move (step 0) and the engine's forecast (next_moves): the fixed follow-ups, then at
         # the first roll every move it can land on with its chance. The roll itself is never shown
         # (sts2-cli PlanMoves); MOVE_DOUBT holds 1 - chance, so a sure move reads as before.
@@ -498,11 +533,12 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         tk.add("enemy", f"monster:{e.get('name')}", [0.0, _n(e.get("max_hp"), 100), 0.0, 0.0, 0.0, 0.0, 0.0,
                                                       _n(j, 5), 0.0, 1.0], slot)
         for pw in e.get("powers") or []:
-            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot)
+            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot,
+                   stats=_shown(pw))
         if e.get("move_id"):
             tk.add("move", f"move:{e.get('name')}:{e.get('move_id')}", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], slot)
     for pw in state.get("player_powers") or []:
-        tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)])
+        tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)], stats=_shown(pw))
     tk.block(_keep("relics", p.get("relics") or [], _relic_tokens))
     potion = {}
     for k, pot in enumerate(potions):
