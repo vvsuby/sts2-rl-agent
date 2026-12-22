@@ -317,6 +317,38 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     assert abs(tr[4]["adv"] - (-1.0 - 0.6)) < 1e-6 and abs(tr[4]["ret"] - (-1.0)) < 1e-6
 
 
+def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_difference():
+    """--pick-gain: every pick at this shop is followed by a value 0.3 higher (the value's own disagreement between two
+    screens), one of them by 0.1 more. The head learns both, so the advantage left over is the 0.1."""
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, "scripts")
+    from train_entity import _ppo_update
+    torch.manual_seed(0)
+    s = json.loads(json.dumps(STATES["shop"]))
+    e = encode_entities(s, legal_actions(s))
+    n = len(e["cand_kind"])
+    old = EntityPolicy(**SIZES["student"])
+    model = EntityPolicy(**SIZES["student"], gain=True)
+    model.load_state_dict(old.state_dict())  # a checkpoint without the head: same play, no gain expected of anything
+    with torch.no_grad():
+        logits, _, g = model(collate([e]), gains=True)
+        assert torch.equal(logits, old(collate([e]))[0]) and not g.any()
+        lp = torch.log_softmax(logits[0], -1)
+    data = [{"obs": e, "k": i % n, "logp": float(lp[i % n]), "ooc": True, "adv": 0.3 + 0.1 * (i % n == 1), "ret": 0.0} for i in range(4 * n)]
+    a = SimpleNamespace(epochs=1, minibatch=4 * n, clip=0.2, vf_coef=0.5, ent_coef=0.0)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    first = _ppo_update(model, opt, data, a, "cpu", None)
+    assert abs(first["ev_gain"]) < 1e-5
+    for _ in range(80):
+        r = _ppo_update(model, opt, data, a, "cpu", None)
+    assert r["ev_gain"] > 0.99 and r["ev_mix"] > 0.9
+    with torch.no_grad():
+        logits, _, g = model(collate([e]), gains=True)
+    assert abs(float(g[0, 1]) - 0.4) < 0.03 and abs(float(g[0, 0]) - 0.3) < 0.03  # the head tells the picks apart
+    assert float(torch.log_softmax(logits[0], -1)[1]) > float(lp[1])  # and the policy moved to the better one
+
+
 def test_boss_labels_per_act_and_unfinished_tail():
     import sys
     sys.path.insert(0, "scripts")

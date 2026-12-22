@@ -41,9 +41,10 @@ if "--hl-range" in args:
     i = args.index("--hl-range")
     hl["hl_range"] = [float(x) for x in args[i + 1].split(",")]
     del args[i:i + 2]
-if "--priv" in args:
-    args.remove("--priv")
-    hl["priv"] = True
+for layers in ("priv", "gain"):  # --gain: the layers of train_entity --pick-gain, added the same way
+    if "--" + layers in args:
+        args.remove("--" + layers)
+        hl[layers] = True
 src, out = args[0], args[1]
 weights = args[2] if len(args) > 2 else None
 os.makedirs(out)  # not over an existing run

@@ -957,6 +957,10 @@ def ppo(a) -> None:
     if getattr(a, "priv_critic", False):  # the engines this process starts send the draw order (sts2-cli-priv)
         hl["priv"] = True
         os.environ["STS2_PRIVILEGED"] = "1"
+    if getattr(a, "pick_gain", False):
+        if not a.ooc_chain:
+            raise SystemExit("--pick-gain needs --ooc-chain")
+        hl["gain"] = True
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach) else None
@@ -1224,6 +1228,19 @@ def flat(obs: list[dict], dev) -> Flat:
     return Flat([flatten(obs)], dev)
 
 
+def _expected_gain(model, obs: Flat, ids: np.ndarray, k: torch.Tensor, offsets) -> tuple[torch.Tensor, torch.Tensor]:
+    """At the decisions *ids*, before the update: what the gain head expects of the policy's mix of candidates, and of the
+    one played (*k*), [all steps]."""
+    mix, own = torch.zeros(len(k), device=k.device), torch.zeros(len(k), device=k.device)
+    with torch.no_grad():
+        for part in chunks(ids, obs.n_tok):
+            b, sel = obs.batch(part), torch.as_tensor(part, device=k.device)
+            logits, *_, g = model({**b, "bias": offsets[sel]} if offsets is not None else b, gains=True)
+            mix[sel] = (torch.softmax(logits.float(), -1) * g.float()).sum(-1)
+            own[sel] = g.float().gather(1, k[sel][:, None]).squeeze(1)
+    return mix, own
+
+
 def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, steps: int = 0, held: dict | None = None,
                 obs: Flat | None = None) -> dict:
     """*obs*: the observations of the steps in *data*, in their order (None: the steps hold them). *held*: the KEEP_ALIVE
@@ -1238,20 +1255,31 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     adv = torch.tensor([t["adv"] for t in data])
     grp = torch.tensor([t.get("ooc", False) for t in data])
     ret = torch.tensor([t["ret"] for t in data], dtype=torch.float32)
-    ev = {}  # how much of the returns' variance the critic that played foresaw: 1 = all of it, 0 = no better than their mean
-    for name, g in (("ev_ooc", grp), ("ev_combat", ~grp)):  # --ooc-chain: the two chains are normalized apart
-        if g.sum() > 1:
-            ev[name] = 1 - float(adv[g].var() / (ret[g].var() + 1e-8))
-            adv[g] = (adv[g] - adv[g].mean()) / (adv[g].std() + 1e-8)
-    adv = adv.to(dev)
     k_all = torch.tensor([t["k"] for t in data], device=dev)  # built once, indexed per piece
-    logp_old = torch.tensor([t["logp"] for t in data], device=dev)
-    ret_all = ret.to(dev)
     ver = torch.tensor([t.get("ver", 0) for t in data])
-    fresh = (ver == ver.max()).float().to(dev)  # played by the newest weights: how far *this* update moves them is read here
+    offsets = None
     if held:
         keys = sorted(held)
         offsets = torch.stack([held[k] for k in keys]).to(dev)[torch.searchsorted(torch.tensor(keys), ver).to(dev)]
+    val = torch.tensor([t.get("value", t["ret"] - t["adv"]) for t in data], dtype=torch.float32)
+    ev = {}  # how much of the returns' variance the critic that played foresaw: 1 = all of it, 0 = no better than their mean
+    gain_goal = None
+    if getattr(model, "gain", None) is not None and grp.any():  # --pick-gain: the change behind a pick, less what the policy's mix was
+        gain_goal, mask = adv.to(dev, torch.float32), grp.to(dev)  # expected to bring: the value reads the same run differently on
+        mix, own = _expected_gain(model, obs, np.flatnonzero(grp.numpy()), k_all, offsets)  # each kind of screen, whatever is picked
+        for name, x in (("ev_mix", mix), ("ev_gain", own)):
+            ev[name] = 1 - float(((gain_goal - x)[mask] ** 2).mean() / ((gain_goal[mask] ** 2).mean() + 1e-8))
+        adv = torch.where(grp, adv - mix.cpu().to(adv.dtype), adv)
+    for name, g in (("ev_ooc", grp), ("ev_combat", ~grp)):  # --ooc-chain: the two chains are normalized apart
+        if g.sum() > 1:
+            ev[name] = 1 - float((ret[g] - val[g]).var() / (ret[g].var() + 1e-8))
+            if name == "ev_ooc":
+                ev["adv_ooc"] = float(adv[g].std())
+            adv[g] = (adv[g] - adv[g].mean()) / (adv[g].std() + 1e-8)
+    adv = adv.to(dev)
+    logp_old = torch.tensor([t["logp"] for t in data], device=dev)
+    ret_all = ret.to(dev)
+    fresh = (ver == ver.max()).float().to(dev)  # played by the newest weights: how far *this* update moves them is read here
     aux_coef = getattr(a, "aux_boss", 0.0)
     hl = bool(getattr(model, "hl_bins", 0))
     priv = bool(getattr(model, "priv", False))
@@ -1278,7 +1306,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
             for ids in chunks(mb_ids, obs.n_tok):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
                 b, sel = obs.batch(ids), torch.as_tensor(ids, device=dev)
-                res_m = model({**b, "bias": offsets[sel]} if held else b, aux=bool(aux_coef), dist=hl, plain=priv)
+                res_m = model({**b, "bias": offsets[sel]} if held else b, aux=bool(aux_coef), dist=hl, plain=priv,
+                              gains=gain_goal is not None)
                 logits, value = res_m[0], res_m[1]
                 boss_logit = res_m[2] if aux_coef else None
                 i_vl = 2 + bool(aux_coef)  # then the value logits (--hl-bins), then the plain critic's (--priv-critic)
@@ -1327,6 +1356,10 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     loss = loss + aux_coef * aux
                     out["aux_boss"] += w * aux.detach()
                     out["aux_boss_acc"] += w * ((((bl > 0).float() == y).float() * known).sum() / known.sum().clamp(min=1)).detach()
+                if gain_goal is not None:
+                    m = mask[sel].float()
+                    miss = (res_m[-1].float().gather(1, k_all[sel][:, None]).squeeze(1) - gain_goal[sel]) ** 2
+                    loss = loss + a.vf_coef * (miss * m).sum() / m.sum().clamp(min=1)
                 if pull:
                     kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1)
                     fights = getattr(a, "anchor_combat", False) and not teach
@@ -1487,6 +1520,9 @@ def main() -> None:
             p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
             p.add_argument("--lam-pick", type=float, default=None,
                            help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
+            p.add_argument("--pick-gain", action="store_true",
+                           help="a head that learns the advantage of each candidate outside fights (with --lam-pick 0: how much "
+                                "the value rises right behind it); what it expects of the policy's mix is taken off")
             p.add_argument("--clip", type=float, default=0.2)
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--ent-coef-ooc", type=float, default=None,

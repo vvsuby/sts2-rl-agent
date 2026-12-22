@@ -29,7 +29,7 @@ class EntityPolicy(nn.Module):
     half = False  # the encoder in bf16, the rest in float32: train_entity's acting copy under --amp
 
     def __init__(self, d: int = 128, layers: int = 4, heads: int = 4, hl_bins: int = 0, hl_range=(-4.0, 12.0),
-                 priv: bool = False):
+                 priv: bool = False, gain: bool = False):
         super().__init__()
         self.config = dict(d=d, layers=layers, heads=heads)
         # HL-Gauss critic (Stop Regressing, 2024): the value heads give logits over hl_bins equal bins of the
@@ -88,6 +88,14 @@ class EntityPolicy(nn.Module):
             self.priv_out = nn.Sequential(nn.Linear(2 * d, d), nn.GELU(), nn.Linear(d, d))
             nn.init.zeros_(self.priv_out[2].weight)
             nn.init.zeros_(self.priv_out[2].bias)
+        # Expected gain (train_entity --pick-gain): per candidate of a decision outside fights, how much higher the value
+        # will stand right behind it, rewards included. Registered last and zero at the start, like the layers above.
+        self.gain = None
+        if gain:
+            self.config["gain"] = True
+            self.gain = nn.Sequential(nn.Linear(4 * d, d), nn.GELU(), nn.Linear(d, 1))
+            nn.init.zeros_(self.gain[2].weight)
+            nn.init.zeros_(self.gain[2].bias)
 
     def load_state_dict(self, state, strict: bool = True, **kw):
         state = dict(state)
@@ -107,9 +115,9 @@ class EntityPolicy(nn.Module):
                     state[head + ".2.weight"], state[head + ".2.bias"] = hl_from_scalar(w, b, self.hl_centers)
             state.setdefault("hl_edges", self.hl_edges)
             state.setdefault("hl_centers", self.hl_centers)
-        if self.priv:  # a plain critic's checkpoint: the privileged layers keep their start (a zero residual)
+        if self.priv or self.gain is not None:  # a checkpoint without these layers: they keep their start (zero output)
             for k, v in super().state_dict().items():
-                if k.startswith("priv_"):
+                if k.startswith(("priv_", "gain.")):
                     state.setdefault(k, v)
         return super().load_state_dict(state, strict, **kw)
 
@@ -121,10 +129,11 @@ class EntityPolicy(nn.Module):
         return (self.id_emb(b[p + "tok_id"]) + self.id_emb2(b[p + "tok_id2"]) + self.type_emb(b[p + "tok_type"])
                 + slot + self.num(b[p + "tok_num"]) + self.num3(b[p + "tok_num3"]) + stats.reshape(B, T, -1))
 
-    def forward(self, b: dict[str, torch.Tensor], aux: bool = False, dist: bool = False, plain: bool = False):
+    def forward(self, b: dict[str, torch.Tensor], aux: bool = False, dist: bool = False, plain: bool = False, gains: bool = False):
         """(logits [B, C], -1e9 on padding so masked terms stay finite in gradients, value [B]);
         with aux, also the boss logit [B]; with dist, the value logits [B, hl_bins] (None without HL); with plain,
-        last the value and value logits of the plain critic (without the p_ tokens; the actor's value)."""
+        last the value and value logits of the plain critic (without the p_ tokens; the actor's value); with gains, last
+        the expected gain of each candidate [B, C]."""
         x = self._embed(b)
         B = x.shape[0]
         # cache_enabled=False: PyTorch supports half precision inside a CUDA graph (GraphedPolicy) only without the weight cache
@@ -164,7 +173,8 @@ class EntityPolicy(nn.Module):
         value, vl = heads(gv)
         out = (logits, value) + ((self.boss_head(g).squeeze(-1),) if aux else ())
         out = out + (vl,) if dist else out
-        return out + heads(g) if plain else out
+        out = out + heads(g) if plain else out
+        return out + (self.gain(feats).squeeze(-1),) if gains else out
 
 
 def in_fight(b: dict[str, torch.Tensor]) -> torch.Tensor:
