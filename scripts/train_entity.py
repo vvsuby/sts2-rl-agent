@@ -977,6 +977,7 @@ def ppo(a) -> None:
         cut_t = time.time()
         while not run.done():
             t = time.time()
+            trajs = data = None  # the last rollout (2 GB at --rollout 65536) goes before the next one arrives, not after
             if a.overlap:  # the engines play on: labels, advantages, the update and the checkpoint happen meanwhile
                 trajs, last, count = col.cut()
                 wait_s, collect_s, cut_t = time.time() - t, time.time() - cut_t, time.time()
