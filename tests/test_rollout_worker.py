@@ -124,6 +124,32 @@ def test_no_saved_boss_state_takes_most_of_its_groups_restarts(monkeypatch, tmp_
     assert len(picks) >= 10 and max(picks.values()) < 0.3 * sum(picks.values())
 
 
+def test_a_save_trimmed_away_after_it_was_picked_is_replaced(monkeypatch, tmp_path):
+    """worker.fresh: a save is picked a run ahead, from a listing up to 5 s old; one that is gone by then is not loaded."""
+    for i in range(50):
+        (tmp_path / f"{i}_A10_a1_f17.save").write_text("")
+    class Restarted(FakeEnv):
+        boss_save_dir = str(tmp_path)
+        def reset(self, options=None):
+            super().reset(options)
+            if "load_save" in options:
+                assert os.path.exists(options["load_save"])
+                for f in sorted(os.listdir(tmp_path))[1:]:  # all but one go, the next run's too
+                    os.remove(tmp_path / f)
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Restarted)
+    parent, child = Pipe()
+    th = threading.Thread(target=worker, args=(child, {"boss_restart": 1.0}, 1, 10_000_000), daemon=True)
+    th.start()
+    for _ in range(20):
+        assert parent.poll(10), "worker died"
+        parent.recv()
+        parent.send(5)
+    assert parent.poll(10), "worker died"
+    parent.recv()
+    parent.send(None)
+    th.join(5)
+
+
 def test_restart_act_weights_pick_the_act_groups_in_proportion(monkeypatch, tmp_path):
     """worker, --restart-by-act --restart-act-weights 1,1,4,1: the a3 saves get about 4 of every 5 restarts."""
     from collections import Counter

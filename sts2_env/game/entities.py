@@ -162,6 +162,19 @@ class _Tokens:
         self.type, self.id, self.id2, self.slot, self.cut = [], [], [], [], 0
         self.num, self.num3 = ([], []), ([], [])
         self.stat_at, self.stat, self.stat_val = [], [], []
+        self.blocks, self.done = [], None
+
+    def finish(self) -> "_Tokens":
+        self.done = self.arrays()
+        return self
+
+    def block(self, made: "_Tokens", **other) -> None:
+        """All tokens of a finish()ed builder at once; *other*: arrays in place of its own."""
+        assert not any(made.slot)
+        self.blocks.append((len(self.type), {**made.done, **other}))
+        for column in (self.type, self.id, self.id2, self.slot):
+            column.extend([0] * len(made.type))  # arrays() writes the block over these
+        self.cut += made.cut
 
     def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0, v3: list[float] = (),
             stats: list[tuple[str, float]] = ()) -> int:
@@ -199,6 +212,9 @@ class _Tokens:
                "tok_id2": np.asarray(self.id2, np.int32), "tok_num": fill(NUM_DIM, np.float32, *self.num),
                "tok_num3": fill(NUM3, np.float32, *self.num3), "tok_stat": fill(2 * STAT_SLOTS, np.int16, self.stat_at, self.stat),
                "tok_stat_val": fill(2 * STAT_SLOTS, np.float32, self.stat_at, self.stat_val)}
+        for i, made in self.blocks:
+            for k, v in made.items():
+                out[k][i:i + len(v)] = v
         return {prefix + k: v for k, v in out.items()}
 
 
@@ -347,22 +363,45 @@ def _same(c: dict) -> tuple:
 
 
 def _deck_token(c: dict, n: int) -> tuple:
-    """(card, id key, features, upgrade features, stats) of the deck token of *n* copies of *c*."""
+    """(id key, features, upgrade features, stats) of the deck token of *n* copies of *c*."""
     enchantment = c.get("enchantment")
-    return c, c.get("id") + (f"|{enchantment}" if enchantment else ""), _card_feats(c, count=n), _upgrade_feats(c), _card_stats(c)
+    return c.get("id") + (f"|{enchantment}" if enchantment else ""), _card_feats(c, count=n), _upgrade_feats(c), _card_stats(c)
 
 
-_last_deck: list = [None, {}]
+_kept: dict = {}
 
 
-def _deck_tokens(deck: list[dict]) -> dict[tuple, tuple]:
-    """The deck's tokens by _same(), duplicates merged. A fight sends the same deck at every step: kept until it changes."""
-    if deck != _last_deck[0]:
-        merged: dict[tuple, list] = {}
-        for c in deck:
-            merged.setdefault(_same(c), [c, 0])[1] += 1
-        _last_deck[:] = deck, {key: _deck_token(c, n) for key, (c, n) in merged.items()}
-    return _last_deck[1]
+def _keep(name: str, source, make):
+    """make(source), remembered until *source* is another: a fight sends the same deck, relics and piles step after
+    step (client._fill hands on the very same lists), and their tokens were half of the encoder's time (12-23)."""
+    last = _kept.get(name)
+    if last is None or last[0] != source:
+        last = _kept[name] = source, make(source)
+    return last[1]
+
+
+def _is_pinned(c: dict, commit: tuple[str, ...]) -> bool:
+    return bool(commit) and str(c.get("id") or "").split(".", 1)[-1] in commit
+
+
+def _deck_tokens(source: tuple) -> tuple[Counter, _Tokens]:
+    """(copies of each card by _same(), their finished tokens in the same order) of (commit, deck)."""
+    commit, deck = source
+    count, first, tk = Counter(map(_same, deck)), {}, _Tokens()
+    for c in deck:
+        first.setdefault(_same(c), c)
+    for key, c in first.items():
+        name, feats, v3, stats = _deck_token(c, count[key])
+        tk.add("deck", name, feats, v3=_pin(v3, _is_pinned(c, commit)), stats=stats)
+    return count, tk.finish()
+
+
+def _relic_tokens(relics: list[dict]) -> _Tokens:
+    tk = _Tokens()
+    for r in relics:
+        tk.add("relic", r.get("id") or f"relic:{r.get('name')}", [_vars0(r), float(bool(r.get("vars")))],
+               stats=_numbers(r.get("vars"), "var:"))
+    return tk.finish()
 
 
 def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0,
@@ -373,7 +412,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     committed cards (bare names such as "RUPTURE").
     """
     tk = _Tokens()
-    pinned = lambda c: bool(commit) and str(c.get("id") or "").split(".", 1)[-1] in commit
+    pinned = lambda c: _is_pinned(c, commit)
     d = state.get("decision") or ""
     p = state.get("player") or {}
     ctx = state.get("context") or {}
@@ -400,22 +439,27 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     for i, c in enumerate(state.get("hand") or []):
         hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_pin(_upgrade_feats(c), pinned(c)),
                                          stats=_card_stats(c))
-    merged = _deck_tokens(p.get("deck") or [])
-    # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
-    piles = [Counter(map(_same, state.get(k) or [])) for k in PILES] if d == "combat_play" and PILES[0] in state else None
-    if piles is not None:
+    deck, made = _keep("deck", (commit, p.get("deck") or []), _deck_tokens)
+    others = {}  # cards that only the piles hold
+    if d == "combat_play" and PILES[0] in state:
+        # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
+        piles = [_keep(k, state.get(k) or [], lambda cards: Counter(map(_same, cards))) for k in PILES]
         in_hand = Counter(map(_same, state.get("hand") or []))
-        merged = dict(merged)
+        where = lambda key: [_n(pile[key], 5) for pile in piles] + [_n(in_hand[key], 5), 1.0]
+        num3 = made.done["tok_num3"].copy()
+        num3[:, PILE0:PILE0 + 5] = np.array([where(key) for key in deck]).reshape(-1, 5)
+        tk.block(made, tok_num3=num3)
         for k, pile in zip(PILES, piles):
-            if any(key not in merged for key in pile):
+            if any(key not in deck for key in pile):
                 for c in state[k]:
-                    if _same(c) not in merged:
-                        merged[_same(c)] = _deck_token(c, 0)
-    for key, (c, name, feats, v3, stats) in merged.items():
-        if piles is not None:
-            v3 = (v3 + [0.0] * PILE0)[:PILE0] + [_n(pile[key], 5) for pile in piles] + [_n(in_hand[key], 5), 1.0]
-        tk.add("deck", name, feats, v3=_pin(v3, pinned(c)), stats=stats)
-    held = {str(k[0] or "").split(".", 1)[-1] for k in merged}
+                    key = _same(c)
+                    if key not in deck and key not in others:
+                        others[key] = c
+                        name, feats, v3, stats = _deck_token(c, 0)
+                        tk.add("deck", name, feats, v3=_pin((v3 + [0.0] * PILE0)[:PILE0] + where(key), pinned(c)), stats=stats)
+    else:
+        tk.block(made)
+    held = {str(k[0] or "").split(".", 1)[-1] for k in (*deck, *others)} if commit else ()
     for name in commit:  # a committed card not in the deck yet: what to look for (its id; the rest is unknown here)
         if name not in held:
             tk.add("deck", "CARD." + name, _card_feats({}, count=0), v3=_pin([], True))
@@ -459,9 +503,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             tk.add("move", f"move:{e.get('name')}:{e.get('move_id')}", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], slot)
     for pw in state.get("player_powers") or []:
         tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)])
-    for r in p.get("relics") or []:
-        tk.add("relic", r.get("id") or f"relic:{r.get('name')}", [_vars0(r), float(bool(r.get("vars")))],
-               stats=_numbers(r.get("vars"), "var:"))
+    tk.block(_keep("relics", p.get("relics") or [], _relic_tokens))
     potion = {}
     for k, pot in enumerate(potions):
         potion[pot.get("index", k)] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}",

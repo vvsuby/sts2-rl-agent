@@ -145,7 +145,8 @@ def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
     if eps > 0:
         lp = np.logaddexp(lp + np.log1p(-eps), np.log(eps / len(lp)))
     p = np.exp(lp)
-    k = int(rng.choice(len(lp), p=p / p.sum()))
+    cdf = (p / p.sum()).cumsum()
+    k = int((cdf / cdf[-1]).searchsorted(rng.random(), side="right"))  # what rng.choice(len(p), p=p) does and draws, in a third of the time
     return k, float(lp[k])
 
 
@@ -213,6 +214,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     act_w = {f"a{i + 1}": float(x) for i, x in enumerate(act_w.split(","))} if act_w else None
     learn_k = env_kwargs.pop("restart_learn", 0.0)  # weight saves by [p(1-p)]^k, p = boss_head's estimate
     learn = {"mtime": None, "p": {}}  # pick the act first, so act 2/3 bosses get as much practice as act 1
+    listing = {"at": -9e9, "saves": []}
     deck_log = env_kwargs.pop("deck_log", None)  # folder: one JSON line per finished run (deck, relics, floor, won)
     asc_file = env_kwargs.pop("ascension_file", None)  # train_entity --asc-curriculum: {"probs": [p(A0) ... p(A10)]}
     asc = {"mtime": None, "probs": None}
@@ -236,7 +238,9 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
                 return os.path.getmtime(os.path.join(folder, f))
             except OSError:
                 return 0.0
-        saves = [f for f in os.listdir(folder) if f.endswith(".save")]
+        if time.monotonic() - listing["at"] > 5.0 or not listing["saves"]:  # (at every run's end: 3% of a worker's time, 12-23)
+            listing.update(at=time.monotonic(), saves=[f for f in os.listdir(folder) if f.endswith(".save")])
+        saves = listing["saves"]
         if seed % 1000 == 0 and len(saves) > BOSS_SAVES_KEPT:  # one worker trims the folder
             # (the ages only here: asking for them at every run's end, 3,000 files each time, was 28% of a
             # worker's CPU time, 12-18)
@@ -247,7 +251,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
                         os.remove(os.path.join(folder, g))
                     except OSError:
                         pass
-            saves = saves[-BOSS_SAVES_KEPT:]
+            saves = listing["saves"] = saves[-BOSS_SAVES_KEPT:]
         if by_act and saves:
             acts = sorted({f.rsplit("_", 2)[1] for f in saves})  # name: <seed>_a<act>_f<floor>.save
             if act_w:
@@ -304,6 +308,9 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     upcoming = [pick()]
 
     def fresh():
+        while not os.path.exists(upcoming[0].get("load_save", os.curdir)):  # trimmed away since it was picked, a run ago
+            listing["saves"] = []
+            upcoming[0] = pick()
         cur, upcoming[0] = upcoming[0], pick()
         if "load_save" in upcoming[0]:
             nxt = {"next_load_save": upcoming[0]["load_save"]}

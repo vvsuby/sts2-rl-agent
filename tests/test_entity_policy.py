@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 
@@ -626,6 +627,20 @@ def test_piles_tell_where_each_copy_is():
     old = _fight()
     z = encode_entities(old, legal_actions(old))
     assert not z["tok_num3"][:, PILE0:].any() and len(z["tok_type"]) == len(x["tok_type"]) - 1
+
+
+def test_kept_deck_pile_and_relic_tokens_are_those_made_anew():
+    """entities._keep: a state encoded after another one, or after the same one, reads as if it came first."""
+    from sts2_env.game import entities
+    a = _fight()
+    p = a["player"]
+    b = _fight(player={**p, "deck": p["deck"][1:], "relics": [{"id": "RELIC.VAJRA", "vars": {"Strength": 2}}]}, discard_pile=p["deck"][:2])
+    encode = lambda s, commit: encode_entities(s, legal_actions(s), commit=commit)
+    for s, commit in [(a, ()), (b, ()), (a, ("BASH",)), (a, ("BASH",)), (b, ("RUPTURE",)), (a, ())]:
+        kept = encode(s, commit)
+        entities._kept.clear()
+        new = encode(s, commit)
+        assert all(np.array_equal(kept[k], new[k]) for k in new), commit
 
 
 def test_second_id_separates_cards_that_share_a_row():
