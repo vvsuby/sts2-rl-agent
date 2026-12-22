@@ -82,3 +82,22 @@ def test_health_sees_silent_units_and_a_moved_policy():
     h2 = train_entity.health(model, data, "cpu", start)
     assert h2["dorm_l1"] >= 0.75 > h["dorm_l1"] and h2["dorm_l0"] == h["dorm_l0"] and h2["kl_start"] > 1e-4
     assert all(v == v for v in h2.values())  # no NaN: a place without decisions is left out
+
+
+def test_half_precision_steps_use_the_weights_they_just_moved():
+    """autocast keeps the bf16 copies of the weights until its block ends, and ppo() runs a whole update in one block:
+    from 12-11 to 12-22 every step of an update after the first was computed with the weights from before the update."""
+    import torch
+    seen = []
+    for ctx in (__import__("contextlib").nullcontext(), train_entity.half_precision("cpu")):
+        torch.manual_seed(0)
+        net, x = torch.nn.Linear(4, 1), torch.ones(8, 4)
+        opt = torch.optim.SGD(net.parameters(), lr=0.05)
+        with ctx:
+            for _ in range(5):
+                y = net(x)
+                opt.zero_grad()
+                (y.float() - 5).pow(2).mean().backward()
+                opt.step()
+        seen.append(y.float().mean().item())
+    assert abs(seen[0] - seen[1]) < 0.05 and abs(seen[1] - 5) < 0.6

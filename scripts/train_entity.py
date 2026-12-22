@@ -885,6 +885,16 @@ class Run:
         self.tb.close()
 
 
+def half_precision(dev: str):
+    """--amp: bf16 autocast around a whole update. The weight cache has to be off: autocast otherwise keeps the bf16
+    copies it made at the first forward until the block ends, and optimizer steps inside the block do not refresh
+    them. So it was from 12-11 (long1, update 50) to 12-22 in every run with --amp: all 16 steps of an update were
+    computed at the weights from before it. The clip, --kl-stop and --kl-target saw a policy that hardly moved, the
+    learning rate went to its cap, steps overshot (the value loss jumped from 0.07 to 0.19 when --amp came on), and the
+    share of silent units went from 25-35% to 60-90% within 5M steps; without --amp it had stayed at 20-35% for 7.4M."""
+    return torch.autocast(dev, torch.bfloat16, cache_enabled=False)
+
+
 def ppo(a) -> None:
     # The learner's CPU work is small tensors; with the default thread count each of its two threads kept a
     # team of OpenMP workers spinning: 15.7 cores for nothing (12-18, 32 engines; same steps per second with 1).
@@ -947,7 +957,7 @@ def ppo(a) -> None:
             last = dict(zip(idx, v.tolist()))
         return trajs, last, time.time() - t
 
-    amp = torch.autocast("cuda", torch.bfloat16) if a.amp and dev == "cuda" else contextlib.nullcontext()
+    amp = half_precision(dev) if a.amp and dev == "cuda" else contextlib.nullcontext()
 
     def update(data):
         with amp:  # --amp: bf16 learner, ~2x faster; logits differ from fp32 by < 0.05, gradient cosine 0.9997
