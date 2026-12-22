@@ -12,10 +12,14 @@ RULES, comma separated (or "none"):
     rest1    act 1 rest site: Rest instead of anything else when HP < 70%
 COMBAT_CKPT: this checkpoint plays the decisions inside a fight, CKPT the rest (which half of a policy a change sits in).
 Same seeds and greedy play as train_entity.py eval, so results pair seed by seed.
+On a GPU no other Python process computes on, one model there answers EVAL_GPU engines (default 44; 0 = never, use the
+WORKERS, each with its own model on the CPU): 2,400 runs in minutes instead of 25. If that fails, the WORKERS play.
 """
 import json
 import logging
 import os
+import queue
+import subprocess
 import sys
 from collections import Counter
 
@@ -70,24 +74,16 @@ def override(s, cmds, k, act, rules, used, order=()):
     return k
 
 
-def worker(job):
-    ckpt, seeds, asc, repo, rules, combat_ckpt = job
-    sys.path.insert(0, repo)
-    sys.path.insert(0, os.path.join(repo, "scripts"))
-    logging.disable(logging.WARNING)
-    import torch
-    torch.set_num_threads(1)
-    from train_entity import load
-    from sts2_env.game.entity_model import collate
+def play(seeds, asc, rules, think):
+    """Greedy runs of *seeds* (an iterator), one result each; think(env, e) = the logits of the candidates."""
     from sts2_env.game.env import STS2GameEnv
-    model = load(ckpt).eval()
-    fighter = load(combat_ckpt).eval() if combat_ckpt else model
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False)
-    out = []
     start = [c for c in os.environ.get("STS2_START_CARDS", "").split(",") if c]  # e.g. RUPTURE: commitment-card probe
     commit = [c for c in os.environ.get("STS2_COMMIT", "").split(",") if c]  # the run's commitment (the policy sees it)
-    for j, seed in enumerate(seeds):
-        env.reset(options={"run_seed": seed, "next_run_seed": seeds[j + 1] if j + 1 < len(seeds) else None,
+    seed = next(seeds, None)
+    while seed is not None:
+        following = next(seeds, None)
+        env.reset(options={"run_seed": seed, "next_run_seed": following,
                            **({"start_cards": start} if start else {}), **({"commit": commit} if commit else {})})
         used = Counter()
         while True:
@@ -96,22 +92,116 @@ def worker(job):
             if len(e["cand_action"]) == 0:
                 action = int(np.flatnonzero(env.action_masks())[0])
             else:
-                with torch.no_grad():
-                    logits, _ = (fighter if env._in_combat else model)(collate([e], "cpu"))
-                k = int(logits[0].argmax())
-                k = override(s, [legal[int(a)] for a in e["cand_action"]], k, env._act, rules, used, logits[0].argsort(descending=True).tolist())
+                logits = think(env, e)
+                order = np.argsort(-logits, kind="stable").tolist()
+                k = override(s, [legal[int(a)] for a in e["cand_action"]], order[0], env._act, rules, used, order)
                 action = int(e["cand_action"][k])
             _, _, term, trunc, info = env.step(action)
             if term or trunc:
                 break
         p = (env._state or {}).get("player") or {}
-        out.append({"seed": seed, "floor": int(info["floor"]), "won": bool(info["player_won"]), "used": dict(used),
-                    "engine_error": info["engine_error"] or None, "deck": len(p.get("deck") or []),
-                    "upgraded": sum(bool(c.get("upgraded")) for c in p.get("deck") or []), "relics": len(p.get("relics") or []),
-                    "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
-                    **{k: v for k, v in info.items() if k.startswith("commit")}})
+        yield {"seed": seed, "floor": int(info["floor"]), "won": bool(info["player_won"]), "used": dict(used),
+               "engine_error": info["engine_error"] or None, "deck": len(p.get("deck") or []),
+               "upgraded": sum(bool(c.get("upgraded")) for c in p.get("deck") or []), "relics": len(p.get("relics") or []),
+               "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
+               **{k: v for k, v in info.items() if k.startswith("commit")}}
+        seed = following
     env.close()
-    return out
+
+
+def own_model(ckpt, combat_ckpt=None):
+    """think() for play() with a model of this process, on the CPU."""
+    import torch
+    torch.set_num_threads(1)
+    from train_entity import load
+    from sts2_env.game.entity_model import collate
+    model = load(ckpt).eval()
+    fighter = load(combat_ckpt).eval() if combat_ckpt else model
+
+    def think(env, e):
+        with torch.no_grad():
+            return (fighter if env._in_combat else model)(collate([e], "cpu"))[0][0].numpy()
+    return think
+
+
+def at_home(repo):
+    sys.path.insert(0, repo)
+    sys.path.insert(0, os.path.join(repo, "scripts"))
+    logging.disable(logging.WARNING)
+
+
+def worker(job):
+    ckpt, seeds, asc, repo, rules, combat_ckpt = job
+    at_home(repo)
+    return list(play(iter(seeds), asc, rules, own_model(ckpt, combat_ckpt)))
+
+
+def gpu_worker(shared, ckpt, seeds, asc, repo, rules, todo, out):
+    """An engine whose decisions the one model on the GPU makes (train_entity.SharedCollector's rows); it takes the next
+    seed when it is done with one. No torch here, so many of these fit in memory."""
+    at_home(repo)
+    from sts2_env.game.rollout_worker import C_MAX, T_MAX, Slots, pack, put
+    row, n, name, ask, go, _ = shared
+    slots = Slots(n, name)
+    S, own = slots.a, []
+
+    def think(env, e):
+        c = len(e["cand_action"])
+        if len(e["tok_type"]) > T_MAX or c > C_MAX:  # no room in a row (none in 30k decisions, 12-18)
+            own.append(own[0] if own else own_model(ckpt))
+            return own[0](env, e)
+        put(S, row, pack(e))
+        ask.release()
+        while not go.acquire(timeout=5.0):
+            if S["epoch"][0] < 0:
+                raise SystemExit
+        return S["logits"][row, :c].copy()
+
+    def next_seed():
+        with todo.get_lock():
+            i, todo.value = todo.value, todo.value + 1
+        return seeds[i] if i < len(seeds) else None
+
+    for r in play(iter(next_seed, None), asc, rules, think):
+        out.put(r)
+
+
+def on_gpu(ckpt, seeds, asc, rules, n):
+    import multiprocessing as mp
+    import psutil
+    import torch
+    from train_entity import SharedCollector, load
+    ctx, procs = mp.get_context("spawn"), []
+    todo, out = ctx.Value("i", 0), ctx.Queue()
+
+    def start(_, args):
+        procs.append(ctx.Process(target=gpu_worker, args=(args[-1], ckpt, seeds, asc, os.getcwd(), rules, todo, out), daemon=True))
+        procs[-1].start()
+    col = SharedCollector(min(n, len(seeds)), {}, 0, 0.0, load(ckpt, "cuda" if torch.cuda.is_available() else "cpu").eval(), 1 << 60, wait_ms=0, frac=0, spawn=start)
+    psutil.Process().nice(psutil.HIGH_PRIORITY_CLASS)  # all engines wait for the acting thread (train_entity --priority)
+    res = []
+    try:
+        while len(res) < len(seeds):
+            try:
+                res.append(out.get(timeout=20))
+            except queue.Empty:
+                if col.error is not None or any(p.exitcode for p in procs):
+                    raise RuntimeError(f"stopped: {col.error!r}, exit codes {[p.exitcode for p in procs]}") from col.error
+    finally:
+        for p in procs:
+            p.join(timeout=10 if len(res) == len(seeds) else 0)
+            p.terminate()
+        col.close()
+    return res
+
+
+def gpu_free() -> bool:
+    """A GPU, and no other Python process (a training run) on it."""
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-compute-apps=process_name", "--format=csv,noheader"], capture_output=True, text=True)
+    except OSError:
+        return False
+    return r.returncode == 0 and "python" not in r.stdout.lower()
 
 
 if __name__ == "__main__":
@@ -121,9 +211,17 @@ if __name__ == "__main__":
     combat_ckpt = sys.argv[7] if len(sys.argv) > 7 else None
     seeds = [str(1_000_000 + i) for i in range(n)]
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
-    with mp.get_context("spawn").Pool(w) as pool:
-        res = sorted((r for rs in pool.map(worker, [(ckpt, seeds[i::w], asc, os.getcwd(), rules, combat_ckpt) for i in range(w)]) for r in rs),
-                     key=lambda r: int(r["seed"]))
+    res, g = None, int(os.environ.get("EVAL_GPU", 44))
+    if g and not combat_ckpt and gpu_free():
+        at_home(os.getcwd())
+        try:
+            res = on_gpu(ckpt, seeds, asc, rules, g)
+        except Exception as x:  # noqa: BLE001 (whatever it is, the CPU can do it)
+            print(f"on the GPU: {x!r}; now on the CPU", flush=True)
+    if res is None:
+        with mp.get_context("spawn").Pool(w) as pool:
+            res = [r for rs in pool.map(worker, [(ckpt, seeds[i::w], asc, os.getcwd(), rules, combat_ckpt) for i in range(w)]) for r in rs]
+    res.sort(key=lambda r: int(r["seed"]))
     used = Counter()
     for r in res:
         used.update(r["used"])

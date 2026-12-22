@@ -41,6 +41,8 @@ CAND_DIM = 10  # 8 base + 2 survival columns (_survival)
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
 NUM3 = 24  # 0-11 v3; global slot 12 = style weight (train_entity --style); 13 MOVE_DOUBT; 16-20 piles (v4); rest spare
+NUMS = {"tok_num": NUM_DIM, "tok_num3": NUM3}  # the two wide arrays, 97% zeros (12-22): where size matters (trajectories,
+NUMS_ROOM = 8  # shared rows, the way to the GPU) they go as (flat index, value) of the rest: 5 a token, 8 is the room for it
 MOVE_DOUBT = 13  # move tokens: 1 - chance of a forecast move (0 = sure); a slot no token used before
 # Observation v4 (12-18), all read by layers that start at zero, so older checkpoints act as before:
 # - piles: in a fight every deck token says how many of its copies sit in the draw / discard / exhaust

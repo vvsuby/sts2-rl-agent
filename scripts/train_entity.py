@@ -35,7 +35,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from sts2_env.game.entities import KEEP_ALIVE
+from sts2_env.game.entities import KEEP_ALIVE, NUMS
 from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, hl_loss, mixed_log_softmax, n_params
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
@@ -436,7 +436,7 @@ class SharedCollector:
     def _serve(self, k: int, wait_s: float, frac: float) -> None:
         """Acting thread k. Each has its own CUDA graphs and stream; self.claim makes taking the waiting
         rows, the counts and the epoch one thread's business at a time."""
-        from sts2_env.game.rollout_worker import _CAND, _TOK
+        from sts2_env.game.rollout_worker import take
         try:
             S, n = self.S, len(self.conns)
             dev = next(self.policy.parameters()).device
@@ -494,16 +494,12 @@ class SharedCollector:
                     small = (S["n_tok"][ready] <= SMALL[0]) & (S["n_cand"][ready] <= SMALL[1])
                     for rows in (ready[small], ready[~small]) if 0 < small.sum() < len(ready) else (ready,):
                         S["t_take"][rows] = t1 = time.perf_counter()
-                        tb, cb = fast.bucket(int(S["n_tok"][rows].max()), int(S["n_cand"][rows].max()))
-                        cm = np.arange(cb) < S["n_cand"][rows, None]
-                        batch = {key: S[key][rows, :tb] for key in _TOK}
-                        batch.update({key: S[key][rows, :cb] for key in _CAND})
-                        batch["tok_mask"], batch["cand_mask"] = np.arange(tb) < S["n_tok"][rows, None], cm
-                        for key in ("cand_src", "cand_tgt"):  # past a row's candidates lies what an earlier observation left
-                            batch[key] = np.where(cm, batch[key], -1)
-                        t2 = time.perf_counter()
+                        room = fast.room(len(rows), *(int(S[key + "_n"][rows].sum()) for key in NUMS))
+                        tb, cb = fast.bucket(max(int(S["n_tok"][rows].max()), room), int(S["n_cand"][rows].max()))
                         with self.locks[k]:
-                            logits, value = fast.rows(batch, len(rows))
+                            take(S, rows, fast.inputs(len(rows), tb, cb), tb, cb)
+                            t2 = time.perf_counter()
+                            logits, value = fast.run(len(rows))
                         t3 = time.perf_counter()
                         S["logits"][rows, :cb], S["value"][rows] = logits.numpy(), value.numpy()
                         S["state"][rows] = 0
@@ -931,6 +927,7 @@ def ppo(a) -> None:
     # --overlap: an actor copy of the model plays all the time while the learner updates (SharedCollector);
     # it takes the new weights after each update, and PPO's ratio uses the log-probabilities it played with.
     actor = copy.deepcopy(model).eval() if a.overlap else model
+    actor.half = a.overlap and a.amp and dev == "cuda"  # as the learner computes
     if teach_phase(a, run.steps) == 1:
         actor.load_state_dict(anchor.state_dict())
     if a.overlap:

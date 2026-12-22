@@ -9,10 +9,12 @@ import time
 
 import numpy as np
 
+from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, STAT_SLOTS
+
 BOSS_SAVES_KEPT = 3000  # newest saves kept in the folder (~70 KB each)
 T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest shapes GraphedPolicy has graphs for
 CHUNK = 128  # steps per message when a worker hands its trajectory over
-_TOK = ("tok_type", "tok_id", "tok_slot", "tok_id2", "tok_num", "tok_num3", "tok_stat", "tok_stat_val")
+_TOK = ("tok_type", "tok_id", "tok_slot", "tok_id2", "tok_stat", "tok_stat_val")
 _CAND = ("cand_kind", "cand_src", "cand_tgt", "cand_num", "cand_flag")
 # Never a commitment: the starting cards, and two pool cards the engine never dealt in 85,740 training runs (12-22).
 COMMIT_SKIP = {"STRIKE_IRONCLAD", "DEFEND_IRONCLAD", "BASH", "DEMONIC_SHIELD", "TANK"}
@@ -33,15 +35,14 @@ class Slots:
 
     def __init__(self, n: int, name: str | None = None):
         from multiprocessing import shared_memory
-
-        from sts2_env.game.entities import CAND_DIM, NUM3, NUM_DIM, STAT_SLOTS
         T, C, i8, f4 = T_MAX, C_MAX, np.int64, np.float32
         layout = {  # the 8-byte fields first, so every array is aligned
             "epoch": ((1,), i8), "t_take": ((n,), np.float64), "t_done": ((n,), np.float64), "tok_type": ((n, T), i8), "tok_id": ((n, T), i8), "tok_slot": ((n, T), i8),
             "tok_id2": ((n, T), i8), "tok_stat": ((n, T, 2 * STAT_SLOTS), i8),
             "cand_kind": ((n, C), i8), "cand_src": ((n, C), i8), "cand_tgt": ((n, C), i8), "cand_flag": ((n, C), i8),
-            "tok_num": ((n, T, NUM_DIM), f4), "tok_num3": ((n, T, NUM3), f4), "tok_stat_val": ((n, T, 2 * STAT_SLOTS), f4),
-            "cand_num": ((n, C, CAND_DIM), f4), "logits": ((n, C), f4), "value": ((n,), f4),
+            "tok_stat_val": ((n, T, 2 * STAT_SLOTS), f4), "cand_num": ((n, C, CAND_DIM), f4), "logits": ((n, C), f4), "value": ((n,), f4),
+            **{k + x: ((n, T * NUMS_ROOM), d) for k in NUMS for x, d in (("_val", f4), ("_at", np.int32))},
+            **{k + "_n": ((n,), np.int32) for k in NUMS},
             "n_tok": ((n,), np.int32), "n_cand": ((n,), np.int32), "state": ((n,), np.uint8),
         }
         size = sum(int(np.prod(shape)) * np.dtype(d).itemsize for shape, d in layout.values())
@@ -53,22 +54,46 @@ class Slots:
 
 
 def put(S: dict, row: int, e: dict) -> None:
-    """An observation into its shared row. What lies past its tokens and candidates is left as it was:
-    the reader masks by n_tok / n_cand. state last: the row is complete when the reader sees it."""
+    """A packed observation (pack) into its shared row. What lies past its tokens and candidates is left as it
+    was: take() masks by n_tok / n_cand. state last: the row is complete when the reader sees it."""
     n, c = len(e["tok_type"]), len(e["cand_kind"])
     for k in _TOK:
         S[k][row, :n] = e[k]
     for k in _CAND:
         S[k][row, :c] = e[k]
+    for k in NUMS:
+        at, val = e[k]
+        S[k + "_at"][row, :len(at)], S[k + "_val"][row, :len(at)], S[k + "_n"][row] = at, val, len(at)
     S["n_tok"][row], S["n_cand"][row] = n, c
     S["state"][row] = 1
 
 
+def take(S: dict, rows: np.ndarray, x: dict, tb: int, cb: int) -> None:
+    """The shared rows into the first rows of *x*, the arrays of entity_model.GraphedPolicy.inputs()."""
+    n, cm = len(rows), np.arange(cb) < S["n_cand"][rows, None]
+    for k in _TOK:
+        x[k][:n] = S[k][rows, :tb]
+    for k in _CAND:
+        x[k][:n] = S[k][rows, :cb]
+    x["tok_mask"][:n], x["cand_mask"][:n] = np.arange(tb) < S["n_tok"][rows, None], cm
+    for k in ("cand_src", "cand_tgt"):  # past a row's candidates lies what an earlier observation left
+        x[k][:n][~cm] = -1
+    for k, width in NUMS.items():
+        end, at, val = 0, x[k + "_at"], x[k + "_val"]
+        for j, i in enumerate(rows):
+            m = int(S[k + "_n"][i])
+            np.add(S[k + "_at"][i, :m], j * tb * width, out=at[end:end + m])
+            val[end:end + m] = S[k + "_val"][i, :m]
+            end += m
+        at[end:] = len(x["tok_mask"]) * tb * width  # entity_model.spread's spare place
+
+
 def pack(e: dict) -> dict:
-    """The observation as a trajectory keeps it: the two big arrays, 83% of its 28 KB and 97% zeros, as (flat index,
-    value) of their other entries. entity_model.collate() reads both forms. A rollout of 65,536 took 1.8 GB (12-22)."""
+    """The observation as a trajectory and a shared row keep it: the two big arrays (entities.NUMS), 83% of its 28 KB and
+    97% zeros, as (flat index, value) of their other entries. entity_model.collate() reads both forms. A rollout of
+    65,536 took 1.8 GB (12-22)."""
     out = dict(e)
-    for k in ("tok_num", "tok_num3"):
+    for k in NUMS:
         x = e[k].ravel()
         at = np.flatnonzero(x)
         out[k] = (at.astype(np.int32), x[at])
@@ -113,7 +138,8 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
     spent = {"model": 0.0, "queue": 0.0, "wake": 0.0, "step": 0.0, "end": 0.0, "longest": 0.0}  # longest: one step
     while True:
         t = time.perf_counter()
-        put(S, row, e)
+        packed = pack(e)
+        put(S, row, packed)
         asked = time.perf_counter()
         ask.release()
         while not go.acquire(timeout=5.0):  # the learner left without a word: do not stay behind with the engine
@@ -134,7 +160,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         took = time.perf_counter() - t
         spent["end" if done else "step"] += took
         spent["longest"] = max(spent["longest"], took)
-        traj.append({"obs": pack(e), "k": k, "logp": logp, "value": value, "reward": r, "done": done})
+        traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "reward": r, "done": done})
         if ep:
             traj[-1]["ep"] = ep
         e = nxt

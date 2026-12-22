@@ -8,12 +8,14 @@ The same class makes the teacher and the student; only the size differs.
 
 from __future__ import annotations
 
+import contextlib
+
 import numpy as np
 import torch
 from torch import nn
 
-from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, PRIV_KEYS, PRIV_MAX, STAT_SLOTS,
-                                    STAT_VOCAB, TYPES, VOCAB)
+from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, NUMS, NUMS_ROOM, PRIV_KEYS, PRIV_MAX,
+                                    STAT_SLOTS, STAT_VOCAB, TYPES, VOCAB)
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -23,6 +25,8 @@ MAX_SLOT = 8
 
 
 class EntityPolicy(nn.Module):
+    half = False  # the encoder in bf16, the rest in float32: train_entity's acting copy under --amp
+
     def __init__(self, d: int = 128, layers: int = 4, heads: int = 4, hl_bins: int = 0, hl_range=(-4.0, 12.0),
                  priv: bool = False):
         super().__init__()
@@ -122,7 +126,9 @@ class EntityPolicy(nn.Module):
         last the value and value logits of the plain critic (without the p_ tokens; the actor's value)."""
         x = self._embed(b)
         B = x.shape[0]
-        h = self.norm(self.enc(x, src_key_padding_mask=~b["tok_mask"]))
+        # cache_enabled=False: PyTorch supports half precision inside a CUDA graph (GraphedPolicy) only without the weight cache
+        with torch.autocast(x.device.type, torch.bfloat16, cache_enabled=False) if self.half else contextlib.nullcontext():
+            h = self.norm(self.enc(x, src_key_padding_mask=~b["tok_mask"]))
         g = h[:, 0]
         hz = torch.cat([h, torch.zeros_like(h[:, :1])], 1)  # index T = "no token"
         T = h.shape[1]
@@ -262,88 +268,131 @@ def mixed_log_softmax(logits: torch.Tensor, explore: torch.Tensor, eps: float) -
     return torch.where(explore[:, None] > 0, mix, lp)
 
 
+def spread(b: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """The model's input from the arrays of GraphedPolicy.inputs(): the wide arrays (entities.NUMS) from their lists.
+    Unused list places point one past the end."""
+    b, (B, T) = dict(b), b["tok_id"].shape
+    for k, width in NUMS.items():
+        flat = torch.zeros(B * T * width + 1, device=b["tok_id"].device)
+        b[k] = flat.scatter_(0, b.pop(k + "_at"), b.pop(k + "_val"))[:-1].view(B, T, width)
+    return b
+
+
 class GraphedPolicy:
-    """Inference on a few samples at a time through CUDA graphs. A forward of the teacher took ~2 ms
-    whatever the batch (kernel launches, not arithmetic) and the collector called it ~2,500 times per
-    12k steps: 82% of the main process. One graph per padded (tokens, candidates) bucket replays all
-    kernels at once; the graphs read the model's parameters in place, so optimizer steps show up."""
+    """The acting model on a few rows at a time, through CUDA graphs: a forward of the teacher took ~2 ms whatever the
+    batch (kernel launches, not arithmetic). One graph per padded (rows, tokens, candidates) replays all kernels at once;
+    the graphs read the model's parameters in place, so optimizer steps show up. Fill inputs(), then run().
+    A graph's input is one block of memory with a page-locked twin on the CPU: one copy there and one back (until
+    12-22 thirteen, the large ones each waiting for the GPU, and 97% zeros: entities.NUMS)."""
 
     T_BUCKETS = (32, 48, 64, 80, 96, 128, 192, 256, 384, 512)
     C_BUCKETS = (16, 32, 64, 128, 256)
-    ROWS = (4, 8, 12, 16, 24)
+    ROWS = (4, 8, 12, 16, 24, 32, 44)
 
     def __init__(self, model: nn.Module, max_batch: int):
         self.model, self.B = model, max_batch
+        self.dev = next(model.parameters()).device
         self.graphs: dict[tuple[int, int, int], dict] = {}  # (rows, tokens, candidates) -> graph and its buffers
         self.pool = None
-        self.broken = False
+        self.broken = self.dev.type != "cuda"
 
-    def _capture(self, tb: int, cb: int, dev, nb: int) -> dict:
-        static = collate([], dev, (nb, tb, cb))
+    def bucket(self, T: int, C: int) -> tuple[int, int]:
+        """The padded (tokens, candidates) shape inputs() wants for observations of up to T tokens, C candidates."""
+        return next(t for t in self.T_BUCKETS if t >= T), next(c for c in self.C_BUCKETS if c >= C)
+
+    @staticmethod
+    def room(n: int, *filled: int) -> int:
+        """Tokens per row that n rows need for lists of that many entries."""
+        return -(-max(filled) // (n * NUMS_ROOM))
+
+    @staticmethod
+    def _blank(B: int, T: int, C: int) -> dict[str, torch.Tensor]:
+        """collate()'s arrays without an observation, the wide ones as lists."""
+        b = collate([], "cpu", (B, T, C))
+        for k, width in NUMS.items():
+            del b[k]
+            b[k + "_at"], b[k + "_val"] = torch.full((B * T * NUMS_ROOM,), B * T * width), torch.zeros(B * T * NUMS_ROOM)
+        return b
+
+    @staticmethod
+    def _block(like: dict[str, torch.Tensor], **kw) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        """One block of memory, and tensors of these shapes in it side by side."""
+        ends = np.cumsum([0] + [-(-v.nbytes // 64) * 64 for v in like.values()]).tolist()
+        block = torch.zeros(ends[-1], dtype=torch.uint8, **kw)
+        return block, {k: block[o:o + v.nbytes].view(v.dtype).view(v.shape) for o, (k, v) in zip(ends, like.items())}
+
+    @torch.inference_mode()
+    def _capture(self, tb: int, cb: int, nb: int) -> dict:
+        blank = self._blank(nb, tb, cb)
+        pinned, host = self._block(blank, pin_memory=True)
+        block, static = self._block(blank, device=self.dev)
+        for k, v in blank.items():
+            host[k].copy_(v)
+        block.copy_(pinned)
+
+        def forward():
+            logits, value = self.model(spread(static))
+            return torch.cat([value.float()[:, None], logits.float()], 1)
         side = torch.cuda.Stream()
         side.wait_stream(torch.cuda.current_stream())
-        with torch.cuda.stream(side):
-            for _ in range(3):  # warm-up outside the graph (allocations, kernel selection)
-                self.model(static)
+        with torch.cuda.stream(side):  # warm-up outside the graph (allocations, kernel selection)
+            for _ in range(2):
+                forward()
         torch.cuda.current_stream().wait_stream(side)
         g = torch.cuda.CUDAGraph()
         # thread_local: the learner may run CUDA work in another thread meanwhile (train_entity --overlap)
-        with torch.cuda.graph(g, pool=self.pool, capture_error_mode="thread_local"):
-            logits, value = self.model(static)
+        with torch.cuda.graph(g, pool=self.pool, stream=side, capture_error_mode="thread_local"):
+            out = forward()
         self.pool = g.pool()
-        self.graphs[(nb, tb, cb)] = entry = {"graph": g, "in": static, "logits": logits, "value": value}
-        return entry
+        return {"graph": g, "pinned": pinned, "block": block, "x": {k: v.numpy() for k, v in host.items()},
+                "out": out, "back": torch.zeros(out.shape, pin_memory=True)}
 
-    @torch.inference_mode()
-    def __call__(self, samples: list[dict]) -> tuple[torch.Tensor, torch.Tensor]:
-        dev = next(self.model.parameters()).device
-        T = max(len(s["tok_type"]) for s in samples)
-        C = max(len(s["cand_kind"]) for s in samples)
-        tb = next((t for t in self.T_BUCKETS if t >= T), None)
-        cb = next((c for c in self.C_BUCKETS if c >= C), None)
-        if self.broken or dev.type != "cuda" or tb is None or cb is None or len(samples) > self.B:
-            return self.model(collate(samples, dev))
-        g = self._graph(tb, cb, dev)
-        if g is None:
-            return self.model(collate(samples, dev))
-        for k, v in collate(samples, "cpu", (self.B, tb, cb)).items():
-            if k in g["in"]:  # not the p_ tokens (privileged critic): the actor plays and values without them
-                g["in"][k].copy_(v)
-        g["graph"].replay()
-        n = len(samples)
-        return g["logits"][:n, :C].clone(), g["value"][:n].clone()
-
-    def _graph(self, tb: int, cb: int, dev, nb: int | None = None) -> dict | None:
+    def inputs(self, n: int, tb: int, cb: int) -> dict[str, np.ndarray]:
+        """The arrays run() reads: put n rows into them (rollout_worker.take). They come in the smallest graph of ROWS that
+        holds n rows: a forward of 48 tokens took 0.7 ms for 4 rows, 0.85 for 8, 1.1 for 16 and 1.85 for 40 (12-18).
+        A graph's other rows keep what an earlier call left there; their outputs are not returned."""
         if self.model.training:
             raise RuntimeError("GraphedPolicy needs model.eval(): the graphs were recorded in eval mode")
-        nb = nb or self.B
-        g = self.graphs.get((nb, tb, cb))
-        if g is None and not self.broken:
-            try:
-                g = self._capture(tb, cb, dev, nb)
-            except RuntimeError:  # ponytail: no graphs on this setup -> plain forward from now on
-                self.broken = True
-        return g
-
-    def bucket(self, T: int, C: int) -> tuple[int, int]:
-        """The padded (tokens, candidates) shape rows() wants for observations of up to T tokens, C candidates."""
-        return next(t for t in self.T_BUCKETS if t >= T), next(c for c in self.C_BUCKETS if c >= C)
+        nb = next((r for r in self.ROWS if n <= r < self.B), self.B)
+        g = None
+        if not self.broken and n <= self.B:
+            g = self.graphs.get((nb, tb, cb))
+            if g is None:
+                try:
+                    g = self.graphs[nb, tb, cb] = self._capture(tb, cb, nb)
+                except RuntimeError:  # ponytail: no graphs on this setup -> plain forward from now on
+                    self.broken = True
+        self.now = g or {"x": {k: v.numpy() for k, v in self._blank(n, tb, cb).items()}}
+        return self.now["x"]
 
     @torch.inference_mode()
-    def rows(self, batch: dict[str, np.ndarray], n: int) -> tuple[torch.Tensor, torch.Tensor]:
-        """n rows as numpy arrays under collate()'s keys, already padded to a bucket(): (logits, value) on
-        the CPU. The graph's other rows keep what an earlier call left there; their outputs are not returned.
-        The rows run in the smallest graph of ROWS that holds them: a forward of 48 tokens took 0.7 ms for
-        4 rows, 0.85 for 8, 1.1 for 16 and 1.85 for 40 (12-18), and the collector mostly asks for 5-10 rows;
-        the one long observation (a map, a shop) used to cost a forward of max_batch rows at its length."""
-        dev = next(self.model.parameters()).device
-        tb, cb = batch["tok_type"].shape[1], batch["cand_kind"].shape[1]
-        nb = next((r for r in self.ROWS if n <= r < self.B), None)
-        g = self._graph(tb, cb, dev, nb) if dev.type == "cuda" and n <= self.B else None
-        if g is None:
-            logits, value = self.model({k: torch.as_tensor(v, device=dev) for k, v in batch.items()})
-            return logits.float().cpu(), value.float().cpu()
-        for k, v in batch.items():
-            g["in"][k][:n].copy_(torch.from_numpy(v))
+    def run(self, n: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """(logits, value) of the n rows in inputs(), on the CPU; good until the next run()."""
+        g = self.now
+        if "graph" not in g:
+            logits, value = self.model(spread({k: torch.as_tensor(v, device=self.dev) for k, v in g["x"].items()}))
+            return logits[:n].float().cpu(), value[:n].float().cpu()
+        g["block"].copy_(g["pinned"], non_blocking=True)
         g["graph"].replay()
-        return g["logits"][:n].float().cpu(), g["value"][:n].float().cpu()
+        g["back"].copy_(g["out"], non_blocking=True)
+        torch.cuda.current_stream().synchronize()
+        return g["back"][:n, 1:], g["back"][:n, 0]
+
+    def __call__(self, samples: list[dict]) -> tuple[torch.Tensor, torch.Tensor]:
+        n, T, C = len(samples), max(len(s["tok_type"]) for s in samples), max(len(s["cand_kind"]) for s in samples)
+        if n > self.B or T > self.T_BUCKETS[-1] or C > self.C_BUCKETS[-1]:
+            with torch.inference_mode():
+                return self.model(collate(samples, self.dev))
+        b = collate(samples, "cpu", (n, *self.bucket(T, C)))
+        tb, cb = self.bucket(max(T, self.room(n, *(int(b[k].count_nonzero()) for k in NUMS))), C)
+        b, x = collate(samples, "cpu", (n, tb, cb)), self.inputs(n, tb, cb)
+        for k, v in b.items():
+            if k in NUMS:
+                flat = v.numpy().ravel()
+                at = np.flatnonzero(flat)
+                x[k + "_at"][:len(at)], x[k + "_val"][:len(at)] = at, flat[at]
+                x[k + "_at"][len(at):] = x["tok_mask"].size * NUMS[k]
+            elif k in x:  # not the p_ tokens (privileged critic): the actor plays and values without them
+                x[k][:n] = v
+        logits, value = self.run(n)
+        return logits[:, :C].to(self.dev, copy=True), value.to(self.dev, copy=True)

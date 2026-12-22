@@ -70,6 +70,33 @@ def test_model_scores_only_real_candidates():
         assert value.shape == (len(xs),)
 
 
+@pytest.mark.parametrize("dev, half", [("cpu", False), ("cuda", False), ("cuda", True)])
+def test_the_acting_model_answers_like_the_model_and_follows_its_weights(dev, half):
+    """GraphedPolicy on a few rows (on a GPU: recorded graphs), before and after the learner's new weights came in.
+    With the encoder in bf16 the graphs must read the weights at each replay (the --amp bug of 12-11 to 12-22)."""
+    if dev == "cuda" and not torch.cuda.is_available():
+        pytest.skip("no GPU")
+    from sts2_env.game.entity_model import GraphedPolicy
+    torch.manual_seed(0)
+    xs = [encode_entities(s, legal_actions(s)) for s in STATES.values() if legal_actions(s)][:6]
+    b, model = collate(xs, dev), EntityPolicy(**SIZES["student"]).to(dev).eval()
+    for q in (model.num3.weight, model.stat_emb.weight, model.cand_num.weight):  # they start at zero: nothing would show
+        torch.nn.init.normal_(q, std=0.1)
+    model.half, act = half, GraphedPolicy(model, 8)
+    old = None
+    for step in range(2):
+        with torch.inference_mode():
+            want, value = model(b)
+        got, v = act(xs)
+        assert act.broken == (dev == "cpu") and torch.allclose(got[b["cand_mask"]], want[b["cand_mask"]], atol=0.05 if half else 1e-4)
+        assert torch.allclose(v, value, atol=0.05 if half else 1e-4)
+        assert old is None or (got - old)[b["cand_mask"]].abs().max() > 0.1
+        old = got.clone()
+        with torch.no_grad():
+            for q in model.parameters():
+                q.mul_(1.2)
+
+
 def test_about_to_blow_enemy_reads_as_no_hp():
     # A beaten WaterfallGiant sits at 999,999,999 HP for a turn: as raw input it was a 1e7 feature,
     # and the damage shaping paid ~2e6 when it exploded.
