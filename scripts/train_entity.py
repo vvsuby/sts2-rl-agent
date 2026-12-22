@@ -1424,7 +1424,8 @@ def main() -> None:
             p.add_argument("--teach", type=float, default=0,
                            help="the run's first N steps only imitate --anchor, on all decisions: it plays the first "
                                 "half, the pupil the second (teach_phase). For a new network: fork_run.py --fresh")
-            p.add_argument("--teach-epochs", type=int, default=3)
+            p.add_argument("--teach-epochs", type=int, default=1, help="passes over a rollout while teaching: with --overlap "
+                           "a second one costs as much time as new decisions do (3 passes, 12-22: the engines waited 23 of 35 s)")
             p.add_argument("--teach-lr", type=float, default=3e-4, help="falls to --lr over --teach")
             p.add_argument("--anchor-combat", action="store_true",
                            help="--anchor-coef on the decisions inside a fight only: the rest is free to leave the --init policy")
