@@ -958,9 +958,9 @@ def ppo(a) -> None:
         hl["priv"] = True
         os.environ["STS2_PRIVILEGED"] = "1"
     if getattr(a, "pick_gain", False):
-        if not a.ooc_chain:
-            raise SystemExit("--pick-gain needs --ooc-chain")
         hl["gain"] = True
+    if (hl.get("gain") and not a.ooc_chain) or (getattr(a, "pick_all", False) and not hl.get("gain")):
+        raise SystemExit("--pick-all needs --pick-gain, --pick-gain needs --ooc-chain")
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach) else None
@@ -1263,22 +1263,27 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
         offsets = torch.stack([held[k] for k in keys]).to(dev)[torch.searchsorted(torch.tensor(keys), ver).to(dev)]
     val = torch.tensor([t.get("value", t["ret"] - t["adv"]) for t in data], dtype=torch.float32)
     ev = {}  # how much of the returns' variance the critic that played foresaw: 1 = all of it, 0 = no better than their mean
-    gain_goal = None
+    gain_goal, pick_all = None, 0.0
     if getattr(model, "gain", None) is not None and grp.any():  # --pick-gain: the change behind a pick, less what the policy's mix was
         gain_goal, mask = adv.to(dev, torch.float32), grp.to(dev)  # expected to bring: the value reads the same run differently on
         mix, own = _expected_gain(model, obs, np.flatnonzero(grp.numpy()), k_all, offsets)  # each kind of screen, whatever is picked
-        y, m = gain_goal[mask], mix[mask]
-        c = float(((y - y.mean()) * (m - m.mean())).mean() / (m.var(correction=0) + 1e-8))  # as much of it as helps: a young
-        mix *= min(max(c, 0.0), 1.0)  # value moves faster than the head can follow, and the whole of it then added noise
-        for name, x in (("ev_mix", mix), ("ev_gain", own)):  # how much of the changes behind picks was foreseen: by it, and by
-            ev[name] = 1 - float((y - x[mask]).var() / (y.var() + 1e-8))  # what the head said of the pick itself
-        adv = torch.where(grp, adv - mix.cpu(), adv)
+        own -= mix  # how much better than the mix the head thinks the pick
+        left, parts = gain_goal[mask], []
+        for name, x in (("ev_mix", mix[mask]), ("ev_pick", own[mask])):  # of each as much as lowers the noise (a slope, 0 to 1): a
+            c = float(((left - left.mean()) * (x - x.mean())).mean() / (x.var(correction=0) + 1e-8))  # young value moves faster
+            parts.append(min(max(c, 0.0), 1.0))  # than the head can follow. ev_...: the share of the noise left that it foresaw
+            if name == "ev_mix":
+                spread = float((left - parts[0] * x).std()) + 1e-8
+            before, left = left.var() + 1e-8, left - parts[-1] * x
+            ev[name] = 1 - float(left.var() / before)
+        pick_all = parts[1] if getattr(a, "pick_all", False) else 0.0
+        adv = torch.where(grp, adv - (parts[0] * mix + pick_all * own).cpu(), adv)
     for name, g in (("ev_ooc", grp), ("ev_combat", ~grp)):  # --ooc-chain: the two chains are normalized apart
         if g.sum() > 1:
             ev[name] = 1 - float((ret[g] - val[g]).var() / (ret[g].var() + 1e-8))
             if name == "ev_ooc":
                 ev["adv_ooc"] = float(adv[g].std())
-            adv[g] = (adv[g] - adv[g].mean()) / (adv[g].std() + 1e-8)
+            adv[g] = (adv[g] - adv[g].mean()) / (spread if name == "ev_ooc" and pick_all else adv[g].std() + 1e-8)
     adv = adv.to(dev)
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
     ret_all = ret.to(dev)
@@ -1335,6 +1340,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     vloss = (vloss + (hl_loss(vl0, ret_all[sel], model.hl_edges) if hl else vf0)) / 2
                     out["vf_plain"] += w * vf0.detach()
                 p = logp_all.exp()
+                if pick_all:  # --pick-all: every candidate by what the head expects of it (the played one's surprise is in A)
+                    d = pick_all * (res_m[-1].detach().float() - mix[sel][:, None])
+                    pg = pg - (torch.where(b["cand_mask"], p * d, 0.0).sum(-1) * mask[sel]).mean() / spread
                 ent_s = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1)
                 ent = ent_s.mean()
                 # out of combat (rewards, map, shop, events) a choice
@@ -1523,6 +1531,9 @@ def main() -> None:
             p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
             p.add_argument("--lam-pick", type=float, default=None,
                            help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
+            p.add_argument("--pick-all", action="store_true",
+                           help="--pick-gain: the policy also learns from what the head expects of every candidate, not only the "
+                                "one played (expected policy gradient; the played one adds only what the head did not foresee)")
             p.add_argument("--pick-gain", action="store_true",
                            help="a head that learns the advantage of each candidate outside fights (with --lam-pick 0: how much "
                                 "the value rises right behind it); what it expects of the policy's mix is taken off")
