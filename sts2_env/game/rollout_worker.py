@@ -31,7 +31,8 @@ class Slots:
     """One row per engine in a block of shared memory (train_entity.SharedCollector): the worker writes its
     observation into its row, the acting model writes logits and value back. name=None creates the block.
     state: 1 = the row waits for the model. epoch: raised by the learner to ask for the trajectories, -1 = stop.
-    t_take, t_done: time.perf_counter() when a forward took the row and when its answer was written."""
+    t_take, t_done: time.perf_counter() when a forward took the row and when its answer was written.
+    ver: which weights answered (SharedCollector.version)."""
 
     def __init__(self, n: int, name: str | None = None):
         from multiprocessing import shared_memory
@@ -43,7 +44,7 @@ class Slots:
             "tok_stat_val": ((n, T, 2 * STAT_SLOTS), f4), "cand_num": ((n, C, CAND_DIM), f4), "logits": ((n, C), f4), "value": ((n,), f4),
             **{k + x: ((n, T * NUMS_ROOM), d) for k in NUMS for x, d in (("_val", f4), ("_at", np.int32))},
             **{k + "_n": ((n,), np.int32) for k in NUMS},
-            "n_tok": ((n,), np.int32), "n_cand": ((n,), np.int32), "state": ((n,), np.uint8),
+            "n_tok": ((n,), np.int32), "n_cand": ((n,), np.int32), "ver": ((n,), np.int32), "state": ((n,), np.uint8),
         }
         size = sum(int(np.prod(shape)) * np.dtype(d).itemsize for shape, d in layout.values())
         self.shm = shared_memory.SharedMemory(create=True, size=size) if name is None else shared_memory.SharedMemory(name=name)
@@ -150,7 +151,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         spent["queue"] += S["t_take"][row] - asked            # the acting thread wrote when a forward took the row
         spent["wake"] += time.perf_counter() - S["t_done"][row]  # ... and when it answered (one clock for all processes)
         k, logp = choose(S["logits"][row, :len(e["cand_kind"])], rng, eps if e.get("explore") else 0.0)
-        value = float(S["value"][row])
+        value, ver = float(S["value"][row]), int(S["ver"][row])
         if S["epoch"][0] != epoch:
             out.put((traj, (value, spent)))
             traj, epoch, spent = [], int(S["epoch"][0]), dict.fromkeys(spent, 0.0)
@@ -160,7 +161,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         took = time.perf_counter() - t
         spent["end" if done else "step"] += took
         spent["longest"] = max(spent["longest"], took)
-        traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "reward": r, "done": done})
+        traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "ver": ver, "reward": r, "done": done})
         if ep:
             traj[-1]["ep"] = ep
         e = nxt

@@ -422,6 +422,7 @@ class SharedCollector:
         self.grace = 0.3               # seconds a cut waits for the rest once one worker has handed over
         self.hold = False              # no forwards for now (train_entity --alternate)
         self.strict = False            # --alternate: a cut answers only the workers it still waits for
+        self.version = 0               # of the acting weights: the learner raises it when it swaps them
         self.served = self.cut_at = 0
         self.count = Counter()  # since the last cut: forwards, rows, seconds per part of the acting loop
         self.error: BaseException | None = None
@@ -500,6 +501,7 @@ class SharedCollector:
                             take(S, rows, fast.inputs(len(rows), tb, cb), tb, cb)
                             t2 = time.perf_counter()
                             logits, value = fast.run(len(rows))
+                            S["ver"][rows] = self.version
                         t3 = time.perf_counter()
                         S["logits"][rows, :cb], S["value"][rows] = logits.numpy(), value.numpy()
                         S["state"][rows] = 0
@@ -937,6 +939,7 @@ def ppo(a) -> None:
     actor.half = a.overlap and a.amp and dev == "cuda"  # as the learner computes
     if teach_phase(a, run.steps) == 1:
         actor.load_state_dict(anchor.state_dict())
+    held = {0: actor.alive_bias.clone()} if a.overlap else None  # see _ppo_update
     if a.overlap:
         import sys
         # the acting thread gives the interpreter away ~20 times per forward (GPU copies, waits); at the
@@ -972,7 +975,8 @@ def ppo(a) -> None:
 
     def update(data):
         with amp:  # --amp: bf16 learner, ~2x faster; logits differ from fp32 by < 0.05, gradient cosine 0.9997
-            out = _ppo_update(model, opt, data, a, dev, anchor, value_only=run.upd < a.value_warmup, steps=run.steps)
+            out = _ppo_update(model, opt, data, a, dev, anchor, value_only=run.upd < a.value_warmup, steps=run.steps,
+                              held=None if teach_phase(a, run.steps) else held)  # the pupil learns the teacher's play, offsets included
         if dev == "cuda":  # pieces of many shapes fragment the allocator's cache (2 -> 12 GB reserved for 3 GB
             torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
         return out
@@ -1017,6 +1021,9 @@ def ppo(a) -> None:
                 with col.lock:
                     if teach_phase(a, run.steps + len(data)) != 1:  # else the teacher plays on
                         actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
+                        col.version += 1
+                        held[col.version] = actor.alive_bias.clone()
+                        held.pop(col.version - 20, None)  # a late worker hands over 10 cuts later at most
                 col.hold = False
                 stats["wait_collect_s"] = wait_s  # the learner waiting for the rollout
                 f = max(count["fwd"], 1)
@@ -1167,7 +1174,10 @@ def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:
     return out + [cur] if cur else out
 
 
-def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, steps: int = 0) -> dict:
+def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, steps: int = 0, held: dict | None = None) -> dict:
+    """*held*: the KEEP_ALIVE offsets each version of the acting weights played with. With --overlap the first part of a
+    rollout was played before the last update; read with today's offset, a played Elite or removal would start at a ratio
+    past the clip because the offset had moved, not the policy."""
     model.train()
     teach = teach_phase(a, steps)
     pull = anchor_coef(a, steps) if anchor is not None and not value_only else 0.0
@@ -1183,6 +1193,11 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     k_all = torch.tensor([t["k"] for t in data], device=dev)  # built once, indexed per piece
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
     ret_all = ret.to(dev)
+    ver = torch.tensor([t.get("ver", 0) for t in data])
+    fresh = (ver == ver.max()).float().to(dev)  # played by the newest weights: how far *this* update moves them is read here
+    if held:
+        keys = sorted(held)
+        offsets = torch.stack([held[k] for k in keys]).to(dev)[torch.searchsorted(torch.tensor(keys), ver).to(dev)]
     aux_coef = getattr(a, "aux_boss", 0.0)
     hl = bool(getattr(model, "hl_bins", 0))
     priv = bool(getattr(model, "priv", False))
@@ -1193,6 +1208,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     alive = torch.zeros(2, 1 + len(KEEP_ALIVE), device=dev)  # per KEEP_ALIVE option: summed probability, candidates seen
     gap = torch.zeros_like(alive)  # ... where it was played, before the first step: summed log-ratio, samples
     kl2 = torch.zeros(2, 2, device=dev)  # in / out of combat: summed approx KL, samples
+    lag = torch.zeros(2, device=dev)  # the same before the first step, where older weights played: the last update's move
     out: dict = defaultdict(lambda: torch.zeros((), device=dev))
     n = 0
     stop = False
@@ -1204,12 +1220,12 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
         # in a minibatch of 1-16 samples, and Adam gave that one a step as long as the others'.
         for mb_ids in np.array_split(order, max(1, round(len(order) / a.minibatch))):
             opt.zero_grad()
-            mb_kl = torch.zeros((), device=dev)
+            mb_kl = torch.zeros(2, device=dev)
             for ids in chunks(mb_ids, data):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
                 b = collate([data[j]["obs"] for j in ids], dev)
                 sel = torch.as_tensor(ids, device=dev)
-                res_m = model(b, aux=bool(aux_coef), dist=hl, plain=priv)
+                res_m = model({**b, "bias": offsets[sel]} if held else b, aux=bool(aux_coef), dist=hl, plain=priv)
                 logits, value = res_m[0], res_m[1]
                 boss_logit = res_m[2] if aux_coef else None
                 i_vl = 2 + bool(aux_coef)  # then the value logits (--hl-bins), then the plain critic's (--priv-critic)
@@ -1276,16 +1292,17 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     out["ent_combat"] += w * (ent_s * c).sum() / c.sum().clamp(min=1)
                     out["ent_ooc"] += w * (ent_s * (1 - c)).sum() / (1 - c).sum().clamp(min=1)
                     # how far this update moved the policy (k3 estimator) and how often clipping bit
-                    kl_s = (ratio - 1) - log_ratio
-                    kl_piece = kl_s.mean()
-                    g = torch.stack([c, 1 - c])  # the anchor holds the fights: the mean over all hides the rest
+                    kl_s, new = (ratio - 1) - log_ratio, fresh[sel]
+                    g = torch.stack([c, 1 - c]) * new  # the anchor holds the fights: the mean over all hides the rest
                     kl2 += torch.stack([(g * kl_s).sum(1), g.sum(1)])
                     if n == 0:  # no step yet: a played choice starts at the probability the actor gave it
+                        lag += torch.stack([(kl_s * (1 - new)).sum(), (1 - new).sum()])
                         played = F.one_hot(flag.gather(1, k_all[sel][:, None]).squeeze(1), alive.shape[1]).float()
                         gap += torch.stack([(log_ratio[:, None] * played).sum(0), played.sum(0)])
-                    mb_kl += w * kl_piece
-                    out["approx_kl"] += w * kl_piece
+                    mb_kl += torch.stack([(kl_s * new).sum(), new.sum()])
                     out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean()
+            mb_kl = mb_kl[0] / mb_kl[1].clamp(min=1)
+            out["approx_kl"] += mb_kl
             if getattr(a, "kl_stop", 0) and not teach and float(mb_kl) > a.kl_stop:  # the policy already moved this far: no more steps
                 stop = True
                 n += 1  # its stats are in out: count it for the averages, not in steps_taken
@@ -1300,6 +1317,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     res = {**ev, **{k: float(v) / n for k, v in out.items()}}
     res["steps_taken"] = n - int(stop)
     res["kl_combat"], res["kl_ooc"] = (kl2[0] / kl2[1].clamp(min=1)).tolist()
+    res["stale"], res["kl_lag"] = 1 - float(fresh.mean()), float(lag[0] / lag[1].clamp(min=1))
     alive, gap = alive.tolist(), gap.tolist()
     for i, name in enumerate(KEEP_ALIVE, start=1):  # mean probability the policy gave each option where it was offered
         if alive[1][i]:

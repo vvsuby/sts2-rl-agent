@@ -141,7 +141,8 @@ class EntityPolicy(nn.Module):
         feats = torch.cat([pick(b["cand_src"]), pick(b["cand_tgt"]),
                            self.kind_emb(b["cand_kind"]) + self.cand_num(b["cand_num"]),
                            g.unsqueeze(1).expand(-1, C, -1)], -1)
-        logits = (self.score(feats).squeeze(-1) + self.alive_bias[b["cand_flag"]]).masked_fill(~b["cand_mask"], -1e9)
+        held = self.alive_bias[b["cand_flag"]] if b.get("bias") is None else b["bias"].gather(1, b["cand_flag"])
+        logits = (self.score(feats).squeeze(-1) + held).masked_fill(~b["cand_mask"], -1e9)
         combat = (b["cand_mask"] & (b["cand_kind"] <= 1)).any(-1)
 
         def heads(x):  # (value [B], value logits [B, hl_bins] or None)

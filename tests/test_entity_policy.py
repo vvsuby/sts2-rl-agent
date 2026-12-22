@@ -559,6 +559,17 @@ def test_an_offset_moved_after_the_play_shows_as_the_played_choices_first_ratio(
     p = float(lp.exp())
     assert abs(r["gap_remove"] - (1.0 - math.log(1 - p + p * math.e))) < 1e-3
     assert r["kl_combat"] == 0 and abs(r["kl_ooc"] - r["approx_kl"]) < 1e-6 and r["kl_ooc"] > 0.05  # a shop: out of combat
+    # --overlap: the first half was played before the offset moved. Each half read with the offset it was played with:
+    # nothing has moved. The KL of the update is that of the half the newest weights played, the other half's stands apart.
+    with torch.no_grad():
+        now = float(torch.log_softmax(model(collate([e]))[0][0], -1)[k])
+    held = {0: model.alive_bias.clone(), 1: model.alive_bias.clone()}
+    held[0][3] -= 1.0
+    mixed = [{**t, "ver": i // 2, "logp": float(lp) if i < 2 else now} for i, t in enumerate(data)]
+    r = _ppo_update(model, opt, mixed, a, "cpu", None, held=held)
+    assert max(abs(r[x]) for x in ("gap_remove", "approx_kl", "kl_lag")) < 1e-4 and r["stale"] == 0.5
+    r = _ppo_update(model, opt, mixed, a, "cpu", None)  # read with today's offset: the older half starts apart
+    assert abs(r["approx_kl"]) < 1e-4 and r["kl_lag"] > 0.05 and r["gap_remove"] > 0.1
     # 9 samples in minibatches of 4: two equal pieces, not 4 + 4 + a step on the one sample left over
     assert _ppo_update(model, opt, data * 2 + data[:1], a, "cpu", None)["steps_taken"] == 2
 
