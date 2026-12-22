@@ -161,13 +161,14 @@ class GameClient:
         threads are (Microsoft's dotnet-stack, if installed: dotnet tool install -g dotnet-stack)."""
         path = os.environ.get("STS2_HANG_STACKS")
         tool = shutil.which("dotnet-stack") or os.path.expanduser("~/.dotnet/tools/dotnet-stack.exe")
-        if not path or self._proc is None or not os.path.exists(tool):
+        proc = self._proc  # another thread may close the client meanwhile
+        if not path or proc is None or not os.path.exists(tool):
             return
         try:
-            out = subprocess.run([tool, "report", "-p", str(self._proc.pid)], capture_output=True, text=True,
+            out = subprocess.run([tool, "report", "-p", str(proc.pid)], capture_output=True, text=True,
                                  timeout=30, encoding="utf-8", errors="replace").stdout
             with open(path, "a", encoding="utf-8") as f:
-                f.write(f"=== {time.strftime('%Y-%m-%d %H:%M:%S')} engine pid {self._proc.pid}{chr(10)}{out}{chr(10)}")
+                f.write(f"=== {time.strftime('%Y-%m-%d %H:%M:%S')} engine pid {proc.pid}{chr(10)}{out}{chr(10)}")
         except (OSError, subprocess.SubprocessError):
             pass
 

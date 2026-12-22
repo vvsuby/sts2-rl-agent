@@ -83,27 +83,38 @@ def override(s, cmds, k, act, rules, used, order=()):
     return k
 
 
-def play(seeds, asc, rules, think):
-    """Greedy runs of *seeds* (an iterator), one result each; think(env, e) = the logits of the candidates."""
+def play(seeds, asc, rules, think, search=None):
+    """Greedy runs of *seeds* (an iterator; a path is a boss save to start from), one result each; think(env, e) = (the
+    logits of the candidates, the value). search: scripts/eval_search.py's settings."""
     from sts2_env.game.env import STS2GameEnv
-    env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False)
+    env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
+                      **({"reward_shaping": True, "rewards": search["rewards"]} if search else {}))
+    if search:
+        from sts2_env.game.search import Search, keep_room_saves
+        finder = Search(think, **search["settings"])
     start = [c for c in os.environ.get("STS2_START_CARDS", "").split(",") if c]  # e.g. RUPTURE: commitment-card probe
     commit = [c for c in os.environ.get("STS2_COMMIT", "").split(",") if c]  # the run's commitment (the policy sees it)
     seed = next(seeds, None)
     while seed is not None:
         following = next(seeds, None)
-        env.reset(options={"run_seed": seed, "next_run_seed": following,
+        env.reset(options={**({"load_save": seed, "run_seed": "0"} if seed.endswith(".save") else {"run_seed": seed, "next_run_seed": following}),
                            **({"start_cards": start} if start else {}), **({"commit": commit} if commit else {})})
         used = Counter()
+        if search:
+            keep_room_saves(env)
+            before, before_r = dict(finder.stats), Counter(finder.reasons)
         while True:
             s, legal = env._state or {}, env._legal()
             e = env.entities()
             if len(e["cand_action"]) == 0:
                 action = int(np.flatnonzero(env.action_masks())[0])
             else:
-                logits = think(env, e)
+                logits = think(env, e)[0]
                 order = np.argsort(-logits, kind="stable").tolist()
                 k = override(s, [legal[int(a)] for a in e["cand_action"]], order[0], env._act, rules, used, order)
+                if search and (not env._in_combat or (s.get("context") or {}).get("room_type") in search["rooms"]):
+                    found = finder.choose(env, e, logits)
+                    k = k if found is None else found
                 action = int(e["cand_action"][k])
             _, _, term, trunc, info = env.step(action)
             if term or trunc:
@@ -113,8 +124,11 @@ def play(seeds, asc, rules, think):
                "engine_error": info["engine_error"] or None, "deck": len(p.get("deck") or []),
                "upgraded": sum(bool(c.get("upgraded")) for c in p.get("deck") or []), "relics": len(p.get("relics") or []),
                "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
+               **({"search": {k: v - before[k] for k, v in finder.stats.items()}, "failed_copies": dict(finder.reasons - before_r)} if search else {}),
                **{k: v for k, v in info.items() if k.startswith("commit")}}
         seed = following
+    if search:
+        finder.close()
     env.close()
 
 
@@ -129,7 +143,8 @@ def own_model(ckpt, combat_ckpt=None):
 
     def think(env, e):
         with torch.no_grad():
-            return (fighter if env._in_combat else model)(collate([e], "cpu"))[0][0].numpy()
+            logits, value = (fighter if env._in_combat else model)(collate([e], "cpu"))
+        return logits[0].numpy(), float(value[0])
     return think
 
 
@@ -145,9 +160,9 @@ def worker(job):
     return list(play(iter(seeds), asc, rules, own_model(ckpt, combat_ckpt)))
 
 
-def gpu_worker(shared, ckpt, seeds, asc, repo, rules, todo, out):
+def gpu_worker(shared, ckpt, seeds, asc, repo, rules, todo, out, run):
     """An engine whose decisions the one model on the GPU makes (train_entity.SharedCollector's rows); it takes the next
-    seed when it is done with one. No torch here, so many of these fit in memory."""
+    seed when it is done with one. No torch here, so many of these fit in memory. run: play, or what else to do with them."""
     at_home(repo)
     from sts2_env.game.rollout_worker import C_MAX, T_MAX, Slots, pack, put
     row, n, name, ask, go, _ = shared
@@ -164,18 +179,18 @@ def gpu_worker(shared, ckpt, seeds, asc, repo, rules, todo, out):
         while not go.acquire(timeout=5.0):
             if S["epoch"][0] < 0:
                 raise SystemExit
-        return S["logits"][row, :c].copy()
+        return S["logits"][row, :c].copy(), float(S["value"][row])
 
     def next_seed():
         with todo.get_lock():
             i, todo.value = todo.value, todo.value + 1
         return seeds[i] if i < len(seeds) else None
 
-    for r in play(iter(next_seed, None), asc, rules, think):
+    for r in run(iter(next_seed, None), asc, rules, think):
         out.put(r)
 
 
-def on_gpu(ckpt, seeds, asc, rules, n):
+def on_gpu(ckpt, seeds, asc, rules, n, run=play):
     import multiprocessing as mp
     import psutil
     import torch
@@ -184,7 +199,7 @@ def on_gpu(ckpt, seeds, asc, rules, n):
     todo, out = ctx.Value("i", 0), ctx.Queue()
 
     def start(_, args):
-        procs.append(ctx.Process(target=gpu_worker, args=(args[-1], ckpt, seeds, asc, os.getcwd(), rules, todo, out), daemon=True))
+        procs.append(ctx.Process(target=gpu_worker, args=(args[-1], ckpt, seeds, asc, os.getcwd(), rules, todo, out, run), daemon=True))
         procs[-1].start()
     col = SharedCollector(min(n, len(seeds)), {}, 0, 0.0, load(ckpt, "cuda" if torch.cuda.is_available() else "cpu").eval(), 1 << 60, wait_ms=0, frac=0, spawn=start)
     psutil.Process().nice(psutil.HIGH_PRIORITY_CLASS)  # all engines wait for the acting thread (train_entity --priority)

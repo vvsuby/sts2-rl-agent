@@ -1,16 +1,27 @@
-Combat search (plan S5) commands for the engine, on top of sts2-cli fec723a + patches/sts2-cli-fec723a.patch:
+Combat search (plan P4) commands for the engine, on top of sts2-cli fec723a + patches/sts2-cli-fast.patch (sts2-cli-1223b):
 keep_room_saves {on}, get_room_save (the save in front of the current room, its map coordinate and the action
-commands since), reseed {seed} (every RNG stream re-seeded in place, draw pile reshuffled); load_save keeps the
-saved "?" room odds (EnterAct had put them back to base, so a rebuilt "?" room rolled another room type).
+commands since), rebuild {json (left out: the last one), col, row, actions, seed}: that fight once more in one command, only
+its last answer made, then everything hidden rolled anew from seed (= reseed {seed}: every RNG stream re-seeded in place,
+draw pile reshuffled); load_save keeps the saved "?" room odds (EnterAct had put them back to base, so a rebuilt "?" room
+rolled another room type).
 Build: "C:/Program Files/dotnet/dotnet.exe" build src/Sts2Headless/Sts2Headless.csproj (the SDK; .dotnet9 is a runtime only).
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-search.patch   then rebuild (CRLF sources).
 Checks: scripts/search_engine_check.py (replay equal, deterministic, reseed changes draws and rolls),
 scripts/engine_regression.py (5 random runs per character, same end as the unpatched engine).
 
-diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/Program.cs sts2-cli-search/src/Sts2Headless/Program.cs
---- sts2-cli/src/Sts2Headless/Program.cs	2026-12-18 22:02:34.889123800 +0900
-+++ sts2-cli-search/src/Sts2Headless/Program.cs	2026-12-21 10:28:00.817848200 +0900
-@@ -158,7 +158,10 @@
+diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/Program.cs sts2-cli-1223s/src/Sts2Headless/Program.cs
+--- sts2-cli-1223b/src/Sts2Headless/Program.cs	2026-12-23 04:45:01.401321800 +0900
++++ sts2-cli-1223s/src/Sts2Headless/Program.cs	2026-12-23 05:11:41.011369400 +0900
+@@ -120,6 +120,8 @@
+         }
+     }
+ 
++    private static string? s_rebuildJson;
++
+     static Dictionary<string, object?>? HandleCommand(RunSimulator sim, JsonElement cmd)
+     {
+         var cmdType = cmd.GetProperty("cmd").GetString() ?? "";
+@@ -158,7 +160,10 @@
                          };
                      }
                  }
@@ -22,7 +33,7 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/Program.cs sts2-cli-search/src/
              }
  
              case "load_save":
-@@ -210,6 +213,20 @@
+@@ -210,6 +215,46 @@
                  return sim.SetDrawOrder(cards);
              }
  
@@ -31,6 +42,32 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/Program.cs sts2-cli-search/src/
 +
 +            case "get_room_save":
 +                return sim.GetRoomSave();
++
++            // The fight of get_room_save once more: its save (left out: the one of the last rebuild), the map move and the
++            // actions since; only the last answer is made (sim.Quiet), then everything hidden is rolled anew from "seed".
++            case "rebuild":
++            {
++                if (cmd.TryGetProperty("json", out var rj)) s_rebuildJson = rj.GetString();
++                if (s_rebuildJson == null)
++                    return new Dictionary<string, object?> { ["type"] = "error", ["message"] = "rebuild needs 'json' the first time" };
++                var actions = cmd.GetProperty("actions").EnumerateArray().Select(a => JsonDocument.Parse(a.GetString()!).RootElement).ToList();
++                Dictionary<string, object?>? st = sim.LoadSave(s_rebuildJson, "en");
++                try
++                {
++                    sim.Quiet = actions.Count > 0;
++                    if (st.TryGetValue("decision", out var d) && d as string == "map_select"
++                        && (actions.Count == 0 || actions[0].GetProperty("action").GetString() != "select_map_node"))
++                        st = sim.ExecuteAction("select_map_node", new Dictionary<string, object?> { ["col"] = cmd.GetProperty("col").GetInt32(), ["row"] = cmd.GetProperty("row").GetInt32() });
++                    for (int i = 0; i < actions.Count; i++)
++                    {
++                        sim.Quiet = i < actions.Count - 1;
++                        st = HandleCommand(sim, actions[i]);
++                    }
++                }
++                finally { sim.Quiet = false; }
++                if (cmd.TryGetProperty("seed", out var seedElem)) sim.Reseed(seedElem.GetUInt64());
++                return st;
++            }
 +
 +            case "reseed":
 +            {
@@ -43,10 +80,10 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/Program.cs sts2-cli-search/src/
              case "write_continue_save":
              {
                  var outputPath = cmd.TryGetProperty("path", out var op) ? op.GetString() : null;
-diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search/src/Sts2Headless/RunSimulator.cs
---- sts2-cli/src/Sts2Headless/RunSimulator.cs	2026-12-18 22:02:34.867565300 +0900
-+++ sts2-cli-search/src/Sts2Headless/RunSimulator.cs	2026-12-21 19:06:37.372970400 +0900
-@@ -251,6 +251,9 @@
+diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-1223s/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs	2026-12-23 04:46:34.005974700 +0900
++++ sts2-cli-1223s/src/Sts2Headless/RunSimulator.cs	2026-12-23 05:11:41.012983900 +0900
+@@ -261,6 +261,9 @@
      /// returns to the main menu (RunManager.CleanUp), and this simulator's own per-run state.</summary>
      private void ResetForNextRun()
      {
@@ -56,13 +93,14 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search
          if (_runState == null) return;  // first run of this process (CleanUp itself skips a cleared manager)
          RunManager.Instance.CleanUp(graceful: true);
          _syncCtx.Pump();
-@@ -652,6 +655,97 @@
+@@ -663,6 +666,98 @@
          return d;
      }
  
 +    // ─── Combat search (sts2-rl-agent plan S5) ───
 +    // keep_room_saves: before each map move, keep the run's save (the map screen in front of the room, true RNG)
 +    // in memory; get_room_save hands it out. load_save + the same map move + the same actions rebuild the fight.
++    public bool Quiet;  // Program's rebuild: nobody reads this answer of a fight
 +    private bool _keepRoomSaves;
 +    private int _roomSaveGeneration;
 +    private readonly List<string> _roomActions = new();  // the action commands since the save, as received
@@ -154,7 +192,7 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search
      public Dictionary<string, object?> SetDrawOrder(List<string> cardIds)
      {
          try
-@@ -747,6 +841,16 @@
+@@ -759,6 +854,16 @@
                      _runState.ExtraFields.StartedWithNeow = false;
                  Await(RunManager.Instance.EnterAct(_runState.CurrentActIndex, doTransition: false));
                  _syncCtx.Pump();
@@ -171,7 +209,7 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search
                  Log($"Entered Act {_runState.CurrentActIndex}");
  
                  if (shouldResumeInitialNeow && _runState.Map?.StartingMapPoint != null)
-@@ -1158,6 +1262,7 @@
+@@ -1170,6 +1275,7 @@
  
          // Call EnterMapCoord directly (same as what MoveToMapCoordAction does in TestMode)
          // This avoids the action executor which can swallow errors silently.
@@ -179,7 +217,7 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search
          Await(RunManager.Instance.EnterMapCoord(coord));
          _syncCtx.Pump();
          WaitForActionExecutor();
-@@ -1902,6 +2007,7 @@
+@@ -1917,6 +2023,7 @@
          _pendingRewards = null;
          WaitForActionExecutor();
          _syncCtx.Pump();
@@ -187,3 +225,11 @@ diff -ru -x bin -x obj sts2-cli/src/Sts2Headless/RunSimulator.cs sts2-cli-search
          Await(RunManager.Instance.EnterMapCoord(map.SecondBossMapPoint.coord));
          _syncCtx.Pump();
          WaitForActionExecutor();
+@@ -2360,6 +2467,7 @@
+         // Track last known HP for accurate game_over reporting (BUG-005)
+         if (player.Creature != null && player.Creature.CurrentHp > 0)
+             _lastKnownHp = player.Creature.CurrentHp;
++        if (Quiet) return new Dictionary<string, object?> { ["type"] = "decision", ["decision"] = "combat_play" };
+ 
+         // Alive enemies in the same order play_card's AnyEnemy targeting uses, so
+         // damage_by_target[i].target_index aligns with the target_index clients pass.

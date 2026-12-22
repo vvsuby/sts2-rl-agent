@@ -1,30 +1,27 @@
-"""Combat search (plan S5): at a fight's decision, try the policy's best few moves in re-sampled copies of the fight.
+"""Search (plan S5): at a decision, try the policy's best few moves in re-sampled copies of the game.
 
 The real engine keeps the save in front of the room and the action commands since
-(patches/sts2-cli-search.patch, keep_room_saves). On a search engine, load_save + the same commands rebuild the
-fight exactly; reseed then re-samples everything the player cannot know (draw order, enemy move rolls, random
-effects), so no copy follows the real run's future. Each of the top-k moves is played in the same W worlds, and
-the policy plays on to the start of the next turn (or the fight's end); score = the rewards on the way + the value
-there (the return the value head was trained on, gamma 1). The move with the best mean score is played.
+(patches/sts2-cli-search.patch, keep_room_saves). A second engine rebuilds the fight from them (rebuild) and re-samples
+everything the player cannot know (draw order, enemy move rolls, random effects), so no copy follows the real run's
+future. Each of the candidates is played in the same W worlds, and the policy plays on to the start of the next turn (or
+the fight's end; outside fights to the map, from the map to the next room's first decision); score = the rewards on the
+way + the value there (the return the value head was trained on, gamma 1).
 
 The real env must have the training rewards (reward_shaping=True, the run's rewards file): the HP part of the
-return is shaped, so the value alone would favour the copy that lost HP. Search engines run the same patched engine.
+return is shaped, so the value alone would favour the copy that lost HP. Both engines are built with the patch.
+No torch here: *think* is the caller's (eval_rules.gpu_worker asks the one model on the GPU).
 """
 from __future__ import annotations
 
-import copy
 import json
 import logging
-import queue
-import threading
+import os
+import pickle
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-import torch
 
 from sts2_env.game.client import GameClient
-from sts2_env.game.entity_model import collate
 
 logger = logging.getLogger(__name__)
 _NOT_COPIED = ("_client", "_spare")  # engine processes stay with their env
@@ -37,115 +34,133 @@ def keep_room_saves(env) -> None:
 
 
 class Search:
-    def __init__(self, model, engines: int = 4, k: int = 3, worlds: int = 8, cli_dir=None, seed: int = 0,
-                 max_rollout: int = 60):
-        self.model, self.k, self.worlds, self.max_rollout = model, k, worlds, max_rollout
-        self.free: queue.Queue = queue.Queue()
-        for _ in range(engines):
-            c = GameClient(cli_dir, timeout=30.0)
-            c.start()
-            self.free.put(c)
-        self.cli_dir = cli_dir
-        self.pool = ThreadPoolExecutor(engines)
-        self.lock = threading.Lock()  # one forward pass at a time (the engines are what runs in parallel)
+    """k: the policy's best k moves are tried, of those it gives at least p_min. worlds: copies per move. z: another move
+    than the policy's is played if it scores better by more than z standard errors (over the worlds) of the difference.
+    tau > 0: decisions outside fights too, where hardly any dice fall on the way to the map and the error is the value
+    head's own: the move with the best log-probability + score / tau. think(env, e) -> (logits, value)."""
+
+    def __init__(self, think, k: int = 3, worlds: int = 8, p_min: float = 0.02, z: float = 1.0, tau: float = 0.0,
+                 seed: int = 0, cli_dir=None, max_rollout: int = 60):
+        self.think, self.k, self.worlds, self.p_min, self.z, self.tau = think, k, worlds, p_min, z, tau
+        self.max_rollout = max_rollout
+        self.client, self.save = GameClient(cli_dir, timeout=30.0), None  # save: the one the engine holds
+        self.bad = None  # the save of a room in which a copy failed: not searched any more
         self.rng = np.random.default_rng(seed)  # world seeds: unrelated to the run's own seed
-        self.stats = {"searched": 0, "changed": 0, "skipped": 0, "mismatch": 0}
+        self.stats = {"searched": 0, "changed": 0, "sure": 0, "mismatch": 0, "gain": 0.0, "outside": 0, "outside_changed": 0, "outside_gain": 0.0}
         self.reasons: Counter = Counter()  # why copies failed (a decision with any failed copy counts as a mismatch)
+        self.last = None  # (candidates, their probabilities, scores [candidate, world]) of the last search
 
     def close(self) -> None:
-        self.pool.shutdown()
-        while not self.free.empty():
-            self.free.get().close()
+        self.client.close()
 
-    def _forward(self, e: dict):
-        with self.lock, torch.no_grad():
-            logits, value = self.model(collate([e]))
-        return logits[0].float(), float(value[0])
-
-    def choose(self, env) -> int | None:
-        """Index into env.entities()["cand_action"] of the move to play, or None (play the policy's own)."""
-        s = env._state or {}
-        if s.get("decision") != "combat_play":
+    def choose(self, env, e: dict, logits: np.ndarray) -> int | None:
+        """Index into e["cand_action"] of the move to play, or None (play the policy's own)."""
+        self.last = None
+        fight = env._in_combat
+        if not fight and not self.tau:
+            return None
+        p = np.exp(logits - logits.max())
+        p /= p.sum()
+        top = [int(j) for j in np.argsort(-p, kind="stable")[: self.k] if p[j] >= self.p_min]
+        if len(top) < 2:
+            self.stats["sure"] += 1
             return None
         room = env._client.request({"cmd": "get_room_save"})
-        e = env.entities()
-        n = len(e["cand_action"])
-        if room.get("type") != "room_save" or n < 2:
-            self.stats["skipped"] += 1
+        if room.get("type") != "room_save":
+            self.reasons["no room save"] += 1
             return None
-        logits, _ = self._forward(e)
-        top = [int(j) for j in logits[:n].argsort(descending=True)[: self.k]]
-        snap = {k: v for k, v in env.__dict__.items() if k not in _NOT_COPIED}
-        seeds = [int(x) for x in self.rng.integers(1, 2**62, self.worlds)]
-        jobs = [(j, w) for w in range(self.worlds) for j in range(len(top))]
-        scores = np.full((len(top), self.worlds), np.nan)
-        for (j, w), sc in zip(jobs, self.pool.map(lambda jw: self._world(env, snap, room, seeds[jw[1]],
-                                                                          int(e["cand_action"][top[jw[0]]])), jobs)):
-            scores[j, w] = sc
-        if np.isnan(scores).any():  # a copy did not rebuild the real fight: trust the policy
+        if room["json"] == self.bad:
             self.stats["mismatch"] += 1
             return None
-        best = top[int(scores.mean(1).argmax())]
-        self.stats["searched"] += 1
-        self.stats["changed"] += best != top[0]
-        return best
+        snap = pickle.dumps({k: v for k, v in env.__dict__.items() if k not in _NOT_COPIED}, -1)
+        seeds = [int(x) for x in self.rng.integers(1, 2**62, self.worlds)]
+        scores, live = np.zeros((len(top), self.worlds)), list(range(len(top)))
+        for w, seed in enumerate(seeds):
+            if w == 2:  # half of the moves end exactly as the policy's own (the same cards in another order, 12-23)
+                live = [i for i in live if i == 0 or (scores[i, :2] != scores[0, :2]).any()]
+                if len(live) == 1 or (scores[:, 0] == scores[:, 1]).all():  # ... or no dice on the way
+                    scores = scores[:, :2]
+                    break
+            for i in range(len(top)):
+                scores[i, w] = self._world(env, snap, room, seed, int(e["cand_action"][top[i]])) if i in live else scores[0, w]
+                if np.isnan(scores[i, w]):  # a copy did not rebuild the real fight: trust the policy
+                    self.stats["mismatch"] += 1
+                    self.bad = room["json"]
+                    return None
+        self.last = top, p[top], scores
+        better = scores - scores[0]
+        mean, err = better.mean(1), better.std(1, ddof=1) / np.sqrt(better.shape[1])
+        if fight:
+            best = int(np.argmax(np.where(mean > self.z * err, mean, 0.0)))  # 0: the policy's own
+        else:
+            best = int(np.argmax(np.log(p[top]) + mean / self.tau))
+        for k, v in zip(("searched", "changed", "gain") if fight else ("outside", "outside_changed", "outside_gain"), (1, best != 0, float(mean[best]))):
+            self.stats[k] += v
+        return top[best]
 
-    def _world(self, env, snap: dict, room: dict, seed: int, action: int) -> float:
-        c = self.free.get()
+    def _world(self, env, snap: bytes, room: dict, seed: int, action: int) -> float:
+        c = self.client
         try:
             if not c.alive:
                 c.start()
-            st = c.request({"cmd": "load_save", "json": room["json"]})
-            acts = [json.loads(a) for a in room.get("actions") or []]
-            if st.get("decision") == "map_select" and (not acts or acts[0].get("action") != "select_map_node"):
-                st = c.request({"cmd": "action", "action": "select_map_node", "args": {"col": room["col"], "row": room["row"]}})
-            for cmd in acts:
-                st = c.request(cmd)
+                self.save = None
+            new = {} if room["json"] == self.save else {"json": room["json"]}
+            st = c.request({"cmd": "rebuild", "col": room["col"], "row": room["row"], "actions": room["actions"], "seed": seed, **new})
+            self.save = room["json"]
             real = env._state or {}
-            off = [k for k in _SAME if json.dumps(st.get(k), sort_keys=True) != json.dumps(real.get(k), sort_keys=True)]
+            off = [k for k in (_SAME if env._in_combat else st) if json.dumps(st.get(k), sort_keys=True) != json.dumps(real.get(k), sort_keys=True)]
             if off:
                 logger.warning("search: the rebuilt fight differs from the real one (%s); skipping this decision", off)
                 err = f" (engine error: {str(st.get('message'))[:60]})" if st.get("type") == "error" else ""
                 self.reasons["differs: " + ",".join(off) + err] += 1
+                self._note({"why": {k: [st.get(k), real.get(k)] for k in off}, "room": room, "seed": seed})
+                c.close()  # whatever it was, not in the next copy too
                 return float("nan")
-            c.request({"cmd": "reseed", "seed": seed})  # before the first move: nothing below sees the real future
             shell = object.__new__(type(env))
-            shell.__dict__.update(copy.deepcopy(snap))
+            shell.__dict__.update(pickle.loads(snap))
             shell._client, shell._spare, shell.reuse_engine, shell.boss_save_dir = c, None, True, None
-            score, left = self._rollout(shell, action)
-            if left:  # the copy finished the fight: a process that has won a fight (A10: entered the second final
-                c.close()  # boss) ends the next copy's map move to that boss in game_over; a fresh one does not (12-21)
-            return score
+            return self._rollout(shell, action)
         except Exception as exc:  # noqa: BLE001 - a failed copy only costs this decision its search
             logger.warning("search: a copy failed: %s", exc)
             self.reasons[f"error: {type(exc).__name__}: {str(exc)[:80]}"] += 1
+            self._note({"why": str(exc), "room": room, "seed": seed, "action": env._legal().get(action)})
             c.close()
             return float("nan")
-        finally:
-            self.free.put(c)
 
-    def _rollout(self, shell, action: int) -> tuple[float, bool]:
-        """Score of *action* in this copy, and whether its engine must be restarted: the copy got past the fight (won
-        it, or the run) or ended inside a card choice."""
-        start = (shell._state or {}).get("round")
-        fight = shell.total_floor
+    @staticmethod
+    def _note(failed: dict) -> None:
+        """STS2_SEARCH_FAILED=<file>: the rooms whose copies failed, one JSON line each, to build them again."""
+        if os.environ.get("STS2_SEARCH_FAILED"):
+            with open(os.environ["STS2_SEARCH_FAILED"], "a", encoding="utf-8") as f:
+                f.write(json.dumps(failed) + "\n")
+
+    def _rollout(self, shell, action: int) -> float:
+        """Score of *action* in this copy: the policy plays on to the next turn's first move, or past the fight; outside
+        fights to the map or a fight, and from the map only into the room."""
+        st = shell._state or {}
+        fight, turn, on_map = shell._in_combat, st.get("round"), st.get("decision") == "map_select"
         _, total, term, trunc, _ = shell.step(action)
         for _ in range(self.max_rollout):
             st = shell._state or {}
+            if term or trunc or on_map or shell._in_combat != fight or (not fight and st.get("decision") == "map_select"):
+                break
             # A card choice carries no round: play through it. Stopping there (until 12-22) cut the look-ahead short,
             # and the open choice broke every later fight rebuilt on that engine (the "13% mismatches" of 12-21).
-            if term or trunc or not shell._in_combat or (st.get("decision") == "combat_play" and st.get("round") != start):
-                break
+            if fight and st.get("decision") == "combat_play":
+                turn = turn or st.get("round")
+                if st.get("round") != turn:
+                    break
             e = shell.entities()
             if len(e["cand_action"]) == 0:
                 a = int(np.flatnonzero(shell.action_masks())[0])
+            elif len(e["cand_action"]) == 1:
+                a = int(e["cand_action"][0])
             else:
-                logits, _ = self._forward(e)
-                a = int(e["cand_action"][int(logits[: len(e["cand_action"])].argmax())])
+                a = int(e["cand_action"][int(np.argmax(self.think(shell, e)[0]))])
             _, r, term, trunc, _ = shell.step(a)
             total += r
-        left = (shell._won if term else not shell._in_combat) or shell.total_floor != fight
-        left = left or (not term and (shell._state or {}).get("decision") == "card_select")
+        if shell._engine_error:
+            raise RuntimeError(shell._engine_error)
         if term or trunc:
-            return float(total), left
-        return float(total) + self._forward(shell.entities())[1], left
+            return float(total)
+        return float(total) + self.think(shell, shell.entities())[1]
