@@ -263,9 +263,9 @@ class GraphedPolicy:
     12k steps: 82% of the main process. One graph per padded (tokens, candidates) bucket replays all
     kernels at once; the graphs read the model's parameters in place, so optimizer steps show up."""
 
-    T_BUCKETS = (32, 48, 64, 96, 128, 192, 256, 384, 512)
+    T_BUCKETS = (32, 48, 64, 80, 96, 128, 192, 256, 384, 512)
     C_BUCKETS = (16, 32, 64, 128, 256)
-    ROWS = (4, 8, 16, 24)
+    ROWS = (4, 8, 12, 16, 24)
 
     def __init__(self, model: nn.Module, max_batch: int):
         self.model, self.B = model, max_batch
