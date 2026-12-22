@@ -85,9 +85,10 @@ def worker(job):
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True)
     out = []
     start = [c for c in os.environ.get("STS2_START_CARDS", "").split(",") if c]  # e.g. RUPTURE: commitment-card probe
+    commit = [c for c in os.environ.get("STS2_COMMIT", "").split(",") if c]  # the run's commitment (the policy sees it)
     for j, seed in enumerate(seeds):
         env.reset(options={"run_seed": seed, "next_run_seed": seeds[j + 1] if j + 1 < len(seeds) else None,
-                           **({"start_cards": start} if start else {})})
+                           **({"start_cards": start} if start else {}), **({"commit": commit} if commit else {})})
         used = Counter()
         while True:
             s, legal = env._state or {}, env._legal()
@@ -107,7 +108,8 @@ def worker(job):
         out.append({"seed": seed, "floor": int(info["floor"]), "won": bool(info["player_won"]), "used": dict(used),
                     "engine_error": info["engine_error"] or None, "deck": len(p.get("deck") or []),
                     "upgraded": sum(bool(c.get("upgraded")) for c in p.get("deck") or []), "relics": len(p.get("relics") or []),
-                    "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []]})
+                    "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
+                    **{k: v for k, v in info.items() if k.startswith("commit")}})
     env.close()
     return out
 
@@ -127,6 +129,10 @@ if __name__ == "__main__":
         used.update(r["used"])
     m = lambda k: float(np.mean([r[k] for r in res]))
     json.dump({"ckpt": ckpt, "combat_ckpt": combat_ckpt, "rules": sorted(rules), "ascension": asc,
-               "start_cards": os.environ.get("STS2_START_CARDS") or None, "results": res}, open(dst, "w"), indent=1)
+               "start_cards": os.environ.get("STS2_START_CARDS") or None, "commit": os.environ.get("STS2_COMMIT") or None,
+               "results": res}, open(dst, "w"), indent=1)
     print(f"rules {sorted(rules) or ['none']}: {len(res)} runs, win {m('won'):.1%}, mean floor {m('floor'):.2f}, engine errors {sum(bool(r['engine_error']) for r in res)}, "
-          f"overrides per run {({k: round(v / len(res), 2) for k, v in used.items()})}, final deck {m('deck'):.1f} upgraded {m('upgraded'):.1f} relics {m('relics'):.1f}")
+          f"overrides per run {({k: round(v / len(res), 2) for k, v in used.items()})}, final deck {m('deck'):.1f} upgraded {m('upgraded'):.1f} relics {m('relics'):.1f}"
+          + (f", commitment played in {sum(r['commit_paid'] for r in res) / max(1, sum(r['commit_fights'] * r['commit'] for r in res)):.1%} "
+             f"of (fight, card) pairs, held at the end {sum(r['commit_held'] for r in res) / sum(r['commit'] for r in res):.1%}"
+             if res and "commit" in res[0] else ""))

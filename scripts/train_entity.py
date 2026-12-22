@@ -722,6 +722,8 @@ def _env_kwargs(a) -> dict:
         kw["deck_log"] = os.path.join(a.out, "decks")
     if getattr(a, "asc_curriculum", False):  # each fresh run's ascension is drawn from this file (Curriculum)
         kw["ascension_file"] = os.path.join(a.out, "ascension.json")
+    if getattr(a, "commit_frac", 0) > 0:  # commitment runs (rollout_worker.commit_pool, env reset option "commit")
+        kw.update(commit_frac=a.commit_frac, commit_start=a.commit_start)
     return kw
 
 
@@ -764,8 +766,8 @@ class Curriculum:
 
     def update(self, episodes: list[dict]) -> dict:
         """Count the new fresh runs, move the frontier, rewrite the file; returns numbers for the log."""
-        for e in episodes:
-            if not e.get("start_floor") and e.get("ascension") is not None and not e.get("engine_error"):
+        for e in episodes:  # a committed run plays another task: the frontier counts free runs only
+            if not e.get("start_floor") and e.get("ascension") is not None and not e.get("engine_error") and not e.get("commit"):
                 r = self.s["recent"].setdefault(str(e["ascension"]), [])
                 r.append(int(bool(e["player_won"])))
                 del r[:-self.games]
@@ -824,7 +826,8 @@ class Run:
         """Log, checkpoint; False when the run should stop because RAM is short."""
         self.steps += n
         self.upd += 1
-        eps = [e for e in col.episodes if not e.get("start_floor")][-200:]  # whole runs only
+        eps = [e for e in col.episodes if not e.get("start_floor") and not e.get("commit")][-200:]  # whole free runs only
+        cs = [e for e in col.episodes if e.get("commit")][-200:]  # committed runs (--commit-frac): c_* below
         rs = [e for e in col.episodes if e.get("start_floor")][-200:]  # boss restarts
         b2 = [e["player_won"] for e in rs if e.get("start_group", 0) > self.a.acts]  # ... at Ascension 10's second final boss
         rs = [e for e in rs if e.get("start_group", 0) <= self.a.acts]  # restart_pass: at an act's (first) boss, as before
@@ -836,6 +839,13 @@ class Run:
                **({"restart_pass": float(np.mean([e["floor"] > e["start_floor"] + 1 for e in rs])),
                    "restarts": len(rs)} if rs else {}),
                **({"boss2_win": float(np.mean(b2)), "boss2_n": len(b2)} if b2 else {}),
+               # committed runs: win, floor, share of (fight, committed card) pairs where the card was played,
+               # share of the committed cards the deck still holds at the end, and of those it had to take when offered
+               **({"c_win": float(np.mean([e["player_won"] for e in cs])), "c_floor": float(np.mean([e["floor"] for e in cs])),
+                   "c_play": sum(e["commit_paid"] for e in cs) / max(1, sum(e["commit_fights"] * e["commit"] for e in cs)),
+                   "c_held": sum(e["commit_held"] for e in cs) / sum(e["commit"] for e in cs),
+                   "c_took": (lambda f: sum(e["commit_held"] for e in f) / sum(e["commit"] for e in f) if f else None)(
+                       [e for e in cs if not e["commit_start"]]), "c_n": len(cs)} if cs else {}),
                **stats, **resources()}
         self.log.write(json.dumps(row) + "\n")
         self.log.flush()
@@ -1325,6 +1335,12 @@ def main() -> None:
                                 "boss), e.g. 1,1,2,2; default: uniform")
             p.add_argument("--restart-by-act", action="store_true",
                            help="boss restarts pick an act uniformly first (more act 2/3 boss practice)")
+            p.add_argument("--commit-frac", type=float, default=0.0,
+                           help="share of fresh runs committed to 1-2 random Ironclad cards (rollout_worker.commit_pool): "
+                                "the policy sees them (entities.COMMIT); pair with SHAPING_COMMIT_BONUS in --rewards")
+            p.add_argument("--commit-start", type=float, default=0.5,
+                           help="--commit-frac: share of committed runs that start with the cards in the deck (the rest "
+                                "must take them when offered)")
             p.add_argument("--floor", type=float, default=0.0,
                            help="hold the mean probability of an Elite node, Smith and card removal (entities.KEEP_ALIVE) "
                                 "near this where they are offered and the policy gives less, e.g. 0.05 (hold_open); 0 = off")

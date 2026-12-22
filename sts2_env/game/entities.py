@@ -65,6 +65,11 @@ EXPLORE_DECISIONS = ("rest_site",)  # decisions train_entity --explore-eps keeps
 # value heads read them (EntityPolicy.priv); the policy never does, and play and evaluation never have them.
 PRIV_MAX = 10
 PRIV_KEYS = ("tok_type", "tok_id", "tok_id2", "tok_num", "tok_num3", "tok_stat", "tok_stat_val")
+# A run's commitment (12-22, env reset option "commit": bare card names): every hand, deck and offered card token of
+# a committed card has NUM3 slot COMMIT = 1, and a committed card the deck does not hold yet gets a deck token of its
+# own (count 0). No token used that slot before: its weights are 0 in every checkpoint, so a model acts as before
+# until it learns them.
+COMMIT = 21
 # Options a policy trained only where they do not pay drops to a probability of ~0 and then never
 # tries again (long12, 12-18: an Elite node 0.01%, Smith 0 of 582, card removal 0.07%). Candidates
 # flagged here keep a small probability (train_entity --floor): cand_flag = 1 + index, 0 for the rest.
@@ -306,12 +311,20 @@ def _cand_base(name: str, args: dict, state: dict, cards: dict, enemies: dict) -
             0, 0, max(0, energy - cost) / 5]
 
 
-def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0) -> dict:
+def _pin(v3, on: bool) -> list[float]:
+    """*v3* with the commitment flag (slot COMMIT) set when *on*."""
+    return (list(v3) + [0.0] * COMMIT)[:COMMIT] + [1.0] if on else v3
+
+
+def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0,
+                    commit: tuple[str, ...] = ()) -> dict:
     """Token arrays plus candidates (one per *legal* action, in sorted action order).
 
-    *legal* is what :func:`legal_actions` returned for this state and *selected*.
+    *legal* is what :func:`legal_actions` returned for this state and *selected*; *commit* the run's
+    committed cards (bare names such as "RUPTURE").
     """
     tk = _Tokens()
+    pinned = lambda c: bool(commit) and str(c.get("id") or "").split(".", 1)[-1] in commit
     d = state.get("decision") or ""
     p = state.get("player") or {}
     ctx = state.get("context") or {}
@@ -336,7 +349,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
 
     hand = {}
     for i, c in enumerate(state.get("hand") or []):
-        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c), stats=_card_stats(c))
+        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_pin(_upgrade_feats(c), pinned(c)),
+                                         stats=_card_stats(c))
     same = lambda c: (c.get("id"), bool(c.get("upgraded")), c.get("enchantment"))  # copies of one card
     merged: dict[tuple, list] = {}
     for c in p.get("deck") or []:
@@ -352,7 +366,12 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         v3 = _upgrade_feats(c)
         if piles is not None:
             v3 = (v3 + [0.0] * PILE0)[:PILE0] + [_n(pile[key], 5) for pile in piles] + [_n(in_hand[key], 5), 1.0]
-        tk.add("deck", key[0] + (f"|{key[2]}" if key[2] else ""), _card_feats(c, count=n), v3=v3, stats=_card_stats(c))
+        tk.add("deck", key[0] + (f"|{key[2]}" if key[2] else ""), _card_feats(c, count=n), v3=_pin(v3, pinned(c)),
+               stats=_card_stats(c))
+    held = {str(k[0] or "").split(".", 1)[-1] for k in merged}
+    for name in commit:  # a committed card not in the deck yet: what to look for (its id; the rest is unknown here)
+        if name not in held:
+            tk.add("deck", "CARD." + name, _card_feats({}, count=0), v3=_pin([], True))
 
     enemy = {}
     for j, e in enumerate(state.get("enemies") or []):
@@ -411,7 +430,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
             offer[("card", c.get("index", k))] = tk.add("offer", c.get("id"), _card_feats(c, selected=c.get("index", k) in selected),
-                                                        v3=_upgrade_feats(c), stats=_card_stats(c))
+                                                        v3=_pin(_upgrade_feats(c), pinned(c)), stats=_card_stats(c))
     elif d == "bundle_select":
         for k, b in enumerate(state.get("bundles") or []):
             ids = "+".join(sorted(str(c.get("id")) for c in b.get("cards") or []))
@@ -419,7 +438,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     elif d == "shop":
         for c in state.get("cards") or []:
             offer[("buy_card", c.get("index"))] = tk.add("offer", c.get("id"), _card_feats(
-                c, price=c.get("cost") or 0), v3=_upgrade_feats(c), stats=_card_stats(c))
+                c, price=c.get("cost") or 0), v3=_pin(_upgrade_feats(c), pinned(c)), stats=_card_stats(c))
         for r in state.get("relics") or []:
             offer[("buy_relic", r.get("index"))] = tk.add("relic", r.get("id") or f"relic:{r.get('name')}",
                                                           [_n(r.get("cost"), 300), 1.0], stats=_numbers(r.get("vars"), "var:"))

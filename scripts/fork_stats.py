@@ -27,8 +27,10 @@ def main() -> None:
     for run in sys.argv[1:]:
         rs = rows(run)
         fresh, rest = defaultdict(list), defaultdict(list)
+        com = [r for r in rs if r.get("commit")]  # committed runs (train_entity --commit-frac): their own line part
         for r in rs:
-            (rest[r.get("start_group")] if r.get("start_floor") else fresh[r.get("ascension")]).append(r)
+            if not r.get("commit"):
+                (rest[r.get("start_group")] if r.get("start_floor") else fresh[r.get("ascension")]).append(r)
         parts = []
         for asc in (8, 9, 10):
             f = fresh.get(asc, [])
@@ -42,6 +44,12 @@ def main() -> None:
             r = rest[g]
             # passed = got past the floor it started at by more than the boss room (as train_entity restart_pass)
             groups.append(f"g{g} n={len(r)} pass {sum(bool(x['won']) or (x['floor'] or 0) > (x['start_floor'] or 0) + 1 for x in r) / len(r):.3f}")
+        if com:  # all ascensions together; played = (fight, card) pairs that played the card; took = taken when offered
+            take = [r for r in com if not r.get("commit_start")]
+            parts.append(f"committed n={len(com)} win {100 * sum(bool(r['won']) for r in com) / len(com):.2f}% "
+                         f"floor {sum(r['floor'] or 0 for r in com) / len(com):.2f} "
+                         f"played {sum(r['commit_paid'] for r in com) / max(1, sum(r['commit_fights'] * len(r['commit']) for r in com)):.3f} "
+                         f"took {sum(r['commit_held'] for r in take) / max(1, sum(len(r['commit']) for r in take)):.3f}")
         print(f"{os.path.basename(run)} (later half, {len(rs)} runs): " + " | ".join(parts) + " || restarts " + " ".join(groups))
 
 

@@ -717,3 +717,74 @@ def test_fork_with_priv_critic_keeps_adam_for_every_old_parameter(tmp_path):
     with torch.no_grad():
         (l1, v1), (l2, v2) = m(collate(xs)), p(collate(xs))
     assert torch.equal(l1, l2) and torch.equal(v1, v2)
+
+
+def test_commitment_flags_its_cards_and_names_the_one_not_held_yet():
+    """A run's commitment (env reset option "commit"): every hand, deck and offered token of a committed card has
+    the COMMIT slot at 1, and a committed card the deck lacks gets a deck token of its own (count 0). Without a
+    commitment the arrays are exactly what they were."""
+    import numpy as np
+
+    from sts2_env.game.entities import COMMIT, hid
+    s = _fight()
+    x = encode_entities(s, legal_actions(s))
+    y = encode_entities(s, legal_actions(s), commit=("STRIKE_IRONCLAD", "RUPTURE"))
+    at = lambda e, cid: {i for i, k in enumerate(e["tok_id"]) if k == hid(cid)}
+    assert {i for i in range(len(y["tok_type"])) if y["tok_num3"][i, COMMIT]} == at(y, "CARD.STRIKE_IRONCLAD") | at(y, "CARD.RUPTURE")
+    assert len(at(y, "CARD.STRIKE_IRONCLAD")) == 2  # the one in hand and the deck's
+    (r,) = at(y, "CARD.RUPTURE")
+    assert y["tok_type"][r] == T["deck"] and not y["tok_num"][r].any() and len(y["tok_type"]) == len(x["tok_type"]) + 1
+    z = encode_entities(s, legal_actions(s), commit=())
+    assert all(np.array_equal(x[k], z[k]) for k in x)
+    offer = STATES["card_reward"]  # VICIOUS, IRON_WAVE, ANGER
+    o = encode_entities(offer, legal_actions(offer), commit=("ANGER",))
+    flagged = [int(o["tok_type"][i]) for i in range(len(o["tok_type"])) if o["tok_num3"][i, COMMIT]]
+    assert flagged == [T["deck"], T["offer"]]  # not held yet (its own deck token), and offered
+
+
+def test_commitment_flag_changes_nothing_until_its_weights_are_learned():
+    """Slot COMMIT was never used: its weights are 0 in every checkpoint, so a model scores a state whose
+    committed cards it holds exactly as before; it learns from there."""
+    from sts2_env.game.entities import COMMIT
+    torch.manual_seed(0)
+    m = EntityPolicy(d=32, layers=1, heads=2)
+    torch.nn.init.normal_(m.num3.weight)  # a trained v3 layer ...
+    with torch.no_grad():
+        m.num3.weight[:, COMMIT] = 0  # ... whose COMMIT column never saw a 1
+    s = _fight()
+    x, y = (encode_entities(s, legal_actions(s), commit=c) for c in ((), ("STRIKE_IRONCLAD",)))
+    assert y["tok_num3"][:, COMMIT].any()
+    with torch.no_grad():
+        assert all(torch.equal(a, b) for a, b in zip(m(collate([x])), m(collate([y]))))
+
+
+def test_commitment_pays_once_per_card_and_fight(tmp_path):
+    """SHAPING_COMMIT_BONUS: the first play of each committed card in a fight pays, the next ones do not; a new
+    fight pays again; other cards, a failed play and shaping off pay nothing."""
+    from collections import Counter
+
+    from sts2_env.game.env import STS2GameEnv
+    dll = tmp_path / "src/Sts2Headless/bin/Debug/net9.0/Sts2Headless.dll"
+    dll.parent.mkdir(parents=True)
+    dll.touch()  # no engine is started: only the constructor runs
+    env = STS2GameEnv(cli_dir=tmp_path, reward_shaping=True, rewards={"SHAPING_COMMIT_BONUS": 0.06})
+    env.commit, env._commit_paid, env._commit_n, env._engine_error = ("RUPTURE", "ANGER"), set(), Counter(), None
+    env._state = {"hand": [{"id": "CARD.RUPTURE", "index": 0}, {"id": "CARD.ANGER", "index": 1}, {"id": "CARD.BASH", "index": 2}]}
+    play = lambda k: env._committed_play({"action": "play_card", "args": {"card_index": k}})
+    assert (play(0), play(1), play(2)) == ("RUPTURE", "ANGER", None)
+    assert env._committed_play({"action": "end_turn"}) is None
+    env._in_combat = True
+    assert env._commit_pay(None, was_in_combat=False) == 0.0  # the step that enters the fight
+    assert env._commit_pay("RUPTURE", True) == pytest.approx(0.06)
+    assert env._commit_pay("RUPTURE", True) == 0.0  # once per fight
+    assert env._commit_pay("ANGER", True) == pytest.approx(0.06)
+    env._in_combat = False
+    assert env._commit_pay(None, True) == 0.0
+    env._in_combat = True
+    assert env._commit_pay(None, False) == 0.0  # the next fight ...
+    assert env._commit_pay("RUPTURE", True) == pytest.approx(0.06)  # ... pays again
+    env._engine_error = "x"
+    assert env._commit_pay("ANGER", True) == 0.0
+    assert env._commit_n == Counter(fights=2, paid=3)
+    env.reward_shaping, env._engine_error = False, None
+    assert env._commit_pay("ANGER", True) == 0.0

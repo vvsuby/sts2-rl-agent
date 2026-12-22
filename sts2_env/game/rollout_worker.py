@@ -14,6 +14,15 @@ T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest s
 CHUNK = 128  # steps per message when a worker hands its trajectory over
 _TOK = ("tok_type", "tok_id", "tok_slot", "tok_id2", "tok_num", "tok_num3", "tok_stat", "tok_stat_val")
 _CAND = ("cand_kind", "cand_src", "cand_tgt", "cand_num", "cand_flag")
+# Never a commitment: the starting cards, and two pool cards the engine never dealt in 85,740 training runs (12-22).
+COMMIT_SKIP = {"STRIKE_IRONCLAD", "DEFEND_IRONCLAD", "BASH", "DEMONIC_SHIELD", "TANK"}
+
+
+def commit_pool() -> tuple[str, ...]:
+    """Cards a training run can be committed to: the Ironclad pool, as the engine names them ("RUPTURE")."""
+    from sts2_env.core.card_pools import IRONCLAD_CARD_POOL
+    names = (c.name[:-len("_CARD")] if c.name.endswith("_CARD") else c.name for c in IRONCLAD_CARD_POOL)
+    return tuple(n for n in names if n not in COMMIT_SKIP)
 
 
 class Slots:
@@ -133,6 +142,9 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     deck_log = env_kwargs.pop("deck_log", None)  # folder: one JSON line per finished run (deck, relics, floor, won)
     asc_file = env_kwargs.pop("ascension_file", None)  # train_entity --asc-curriculum: {"probs": [p(A0) ... p(A10)]}
     asc = {"mtime": None, "probs": None}
+    commit_frac = env_kwargs.pop("commit_frac", 0.0)  # train_entity --commit-frac: share of fresh runs with a commitment
+    commit_start = env_kwargs.pop("commit_start", 0.5)  # ... of those, the share that starts with the cards in its deck
+    pool = commit_pool() if commit_frac else ()
     if deck_log:
         os.makedirs(deck_log, exist_ok=True)
         deck_file = open(os.path.join(deck_log, f"w{seed}.jsonl"), "a", encoding="utf-8")  # noqa: SIM115 (worker lifetime)
@@ -208,7 +220,12 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
         if save:
             return {"load_save": save, "run_seed": draw()}
         a = ascension()
-        return {"run_seed": draw()} if a is None else {"run_seed": draw(), "ascension": a}
+        run = {"run_seed": draw()} if a is None else {"run_seed": draw(), "ascension": a}
+        if commit_frac and rng.random() < commit_frac:  # 1 or 2 cards; drawn only then, so other runs keep their seeds
+            run["commit"] = [str(c) for c in rng.choice(pool, int(rng.integers(1, 3)), replace=False)]
+            if rng.random() < commit_start:
+                run["start_cards"] = run["commit"]
+        return run
 
     upcoming = [pick()]
 
@@ -243,18 +260,20 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     def end(reward, info):
         start_floor[0], group = env.start_floor, env.start_group  # of the run that just ended
         played_at = getattr(env, "ascension_level", None)
+        commit = {k: v for k, v in info.items() if k.startswith("commit")}  # train_entity's c_* numbers
         if deck_log:
             p = (env._state or {}).get("player") or {}
             deck_file.write(json.dumps({
                 "floor": info.get("floor"), "won": bool(info.get("player_won")), "start_floor": env.start_floor,
                 "start_group": group, "ascension": played_at,
                 "deck": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
-                "relics": [r.get("id") for r in p.get("relics") or []]}) + chr(10))
+                "relics": [r.get("id") for r in p.get("relics") or []],
+                **({**commit, "commit": list(env.commit)} if env.commit else {})}) + chr(10))
             deck_file.flush()
         fresh()
         e, _, _, _ = observe(0.0)
         return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")},
-                                 "start_floor": start_floor[0], "start_group": group, "ascension": played_at}
+                                 "start_floor": start_floor[0], "start_group": group, "ascension": played_at, **commit}
 
     def step(action):
         _, r, term, trunc, info = env.step(action)

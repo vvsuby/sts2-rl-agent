@@ -394,6 +394,7 @@ class STS2GameEnv(gymnasium.Env):
         self._spare = None
         self._state: dict | None = None
         self._episode_ended = False
+        self.commit: tuple[str, ...] = ()  # the run's committed cards (reset option "commit")
 
     # ------------------------------------------------------------------ API
 
@@ -443,6 +444,12 @@ class STS2GameEnv(gymnasium.Env):
             if r.get("type") != "ok":
                 raise GameEngineError(f"set_player failed: {r}")
             state = {**state, "player": r["player"]}
+        # options={"commit": ["RUPTURE"]}: the run is committed to these cards (12-22): the policy sees them
+        # (entities.COMMIT) and each fight that plays one pays SHAPING_COMMIT_BONUS once per card.
+        self.commit = tuple(opts.get("commit") or ())
+        self._commit_start = bool(opts.get("start_cards")) and not loaded
+        self._commit_paid: set[str] = set()  # committed cards already paid for in this fight
+        self._commit_n = Counter()  # fights, paid
 
         self._step_count = 0
         self._episode_ended = self._is_over = self._won = self._timed_out = False
@@ -617,6 +624,7 @@ class STS2GameEnv(gymnasium.Env):
         if cmd is None:
             self._note_fallback(f"action {int(action)} not mapped for {self._state.get('decision')}")
             cmd = fallback_command(self._state)
+        played = self._committed_play(cmd) if self.commit else None
         try:
             if self._state.get("decision") == "event_choice" and self._dead and not self._legal():
                 # Every option proved a no-op (e.g. Crystal Sphere's divination needs a
@@ -674,6 +682,8 @@ class STS2GameEnv(gymnasium.Env):
                 reward += (1.0 - self.R.SHAPING_MILESTONE_SCALE) * self._milestones
         if self.heuristic_shaping:
             reward += self._heuristic_bonus()
+        if self.commit:
+            reward += self._commit_pay(played, was_in_combat)
 
         obs = self._encode()
         if terminated or truncated:
@@ -683,9 +693,29 @@ class STS2GameEnv(gymnasium.Env):
                 self._client.close()
         return obs, float(reward), terminated, truncated, self._build_info()
 
+    def _committed_play(self, cmd: dict) -> str | None:
+        """The committed card (bare name) *cmd* plays, if it plays one."""
+        if cmd.get("action") != "play_card":
+            return None
+        k = (cmd.get("args") or {}).get("card_index")
+        c = next((c for i, c in enumerate((self._state or {}).get("hand") or []) if c.get("index", i) == k), {})
+        name = str(c.get("id") or "").split(".", 1)[-1]
+        return name if name in self.commit else None
+
+    def _commit_pay(self, played: str | None, was_in_combat: bool) -> float:
+        """SHAPING_COMMIT_BONUS for a committed card *played* in this step: once per card and fight."""
+        if self._in_combat and not was_in_combat:  # a new fight: each committed card can pay again
+            self._commit_paid.clear()
+            self._commit_n["fights"] += 1
+        if not played or self._engine_error is not None or played in self._commit_paid:
+            return 0.0
+        self._commit_paid.add(played)
+        self._commit_n["paid"] += 1
+        return self.R.SHAPING_COMMIT_BONUS if self.reward_shaping else 0.0
+
     def entities(self) -> dict:
         """Token view of the current decision, one candidate per legal action (game/entities.py)."""
-        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level)
+        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self.commit)
 
     def action_masks(self) -> np.ndarray:
         mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)
@@ -856,6 +886,10 @@ class STS2GameEnv(gymnasium.Env):
         if self._episode_ended:
             info["backend_stats"] = dict(self._stats)
             info["unmapped_names"] = {f"{kind}:{name}": n for (kind, name), n in UNMAPPED.items()}
+        if self.commit:  # fights, (fight, card) pairs paid, committed cards the deck holds now
+            held = {str(c.get("id") or "").split(".", 1)[-1] for c in p.get("deck") or []}
+            info.update(commit=len(self.commit), commit_start=self._commit_start, commit_fights=self._commit_n["fights"],
+                        commit_paid=self._commit_n["paid"], commit_held=sum(c in held for c in self.commit))
         return info
 
     # ---------------------------------------------------------------- reward

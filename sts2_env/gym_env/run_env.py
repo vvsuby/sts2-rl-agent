@@ -372,6 +372,10 @@ SHAPING_FINAL_ACT_BOSS_BONUS = 0.0
 # (upgrade 0.04-0.08, relic 0.05; their later runs have both at 0).
 SHAPING_UPGRADE_BONUS = 0.0
 SHAPING_RELIC_BONUS = 0.0
+# A run's commitment (game/env.py reset option "commit", train_entity --commit-frac): each fight in which a
+# committed card is played pays this once per card. One rule for every card, so the policy learns to build
+# around whatever card it is given while the win still decides (0 = off).
+SHAPING_COMMIT_BONUS = 0.0
 # Milestones (floors, act bosses) are paid times this scale during a run; the rest of what the
 # run earned is refunded in one lump at a clear, so every cleared run scores the same (game/env.py).
 SHAPING_MILESTONE_SCALE = 1.0
