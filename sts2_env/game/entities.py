@@ -445,7 +445,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
         piles = [_keep(k, state.get(k) or [], lambda cards: Counter(map(_same, cards))) for k in PILES]
         in_hand = Counter(map(_same, state.get("hand") or []))
-        where = lambda key: [_n(pile[key], 5) for pile in piles] + [_n(in_hand[key], 5), 1.0]
+        where = lambda key: [pile.get(key, 0) / 5 for pile in (*piles, in_hand)] + [1.0]
         num3 = made.done["tok_num3"].copy()
         num3[:, PILE0:PILE0 + 5] = np.array([where(key) for key in deck]).reshape(-1, 5)
         tk.block(made, tok_num3=num3)

@@ -337,7 +337,7 @@ def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):
     """env._save_at_boss: an act boss's map choice is saved as a<act>; Ascension 10's second final boss has
     no map choice and is saved at its fight's first decision as a<act + 1>, named for the floor in front of it."""
     env = object.__new__(env_mod.STS2GameEnv)
-    env.boss_save_dir, env._run_seed, env.ascension_level, env._stats = str(tmp_path), "7", 10, {}
+    env.boss_save_dir, env._run_seed, env.ascension_level, env._stats = str(tmp_path), "8", 10, {}
     env._act, env._floor_offset, env._saved_acts, env._boss_floor = 3, 33, set(), {}
     env._client = SimpleNamespace(request=lambda cmd: open(cmd["path"], "w").close() or {"success": True})
     env.entities = dict
@@ -346,9 +346,13 @@ def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):
     for floor, s in [(14, boss_map), (15, fight), (15, fight), (16, fight), (16, fight)]:
         env._act_floor = floor
         env._save_at_boss(s)
-    assert sorted(f for f in os.listdir(tmp_path) if f.endswith(".save")) == ["7_A10_a3_f47.save", "7_A10_a4_f48.save"]
+    assert sorted(f for f in os.listdir(tmp_path) if f.endswith(".save")) == ["8_A10_a3_f47.save", "8_A10_a4_f48.save"]
     env._saved_acts, env._boss_floor = {3}, {}  # a run loaded from the second boss's save takes none of its own
     for floor, s in [(15, boss_map), (16, fight)]:
         env._act_floor = floor
         env._save_at_boss(s)
     assert len(os.listdir(tmp_path)) == 4  # the two saves, each with its .obs
+    env._run_seed, env._saved_acts, env._boss_floor = "7", set(), {}  # half of the runs keep none
+    env._act_floor = 14
+    env._save_at_boss(boss_map)
+    assert len(os.listdir(tmp_path)) == 4

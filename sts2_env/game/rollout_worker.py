@@ -308,7 +308,9 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     upcoming = [pick()]
 
     def fresh():
-        while not os.path.exists(upcoming[0].get("load_save", os.curdir)):  # trimmed away since it was picked, a run ago
+        # Trimmed away since it was picked, a run ago: pick again. A load that fails costs the engine process, and a new
+        # one runs slowly at first (12-23: 18 a minute, the 56 engines were 2 minutes old in the median)
+        while not os.path.exists(upcoming[0].get("load_save", os.curdir)):
             listing["saves"] = []
             upcoming[0] = pick()
         cur, upcoming[0] = upcoming[0], pick()

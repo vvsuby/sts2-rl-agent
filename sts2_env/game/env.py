@@ -553,9 +553,10 @@ class STS2GameEnv(gymnasium.Env):
         if group in self._saved_acts:
             return
         self._saved_acts.add(group)
-        # The first two bosses fall 9 times in 10: one run in four is enough to practise on (12-23: with every run's
-        # saves the folder's 3,000 were replaced every 2.5 minutes, most unused, and the files took 6% of a worker's time)
-        if group < 3 and int(self._run_seed) % 4:
+        # One run in four for the first two bosses (they fall 9 times in 10), one in two for the last ones. With every
+        # run's saves the folder's 3,000 were replaced every 2.5 minutes, half of them never played, and the files took
+        # 6% of the workers' time and a core of the virus scanner (12-23)
+        if int(self._run_seed) % (4 if group < 3 else 2):
             return
         os.makedirs(self.boss_save_dir, exist_ok=True)
         path = os.path.join(self.boss_save_dir, f"{self._run_seed}_A{self.ascension_level}_a{group}_f{floor}.save")
