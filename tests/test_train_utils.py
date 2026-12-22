@@ -70,16 +70,16 @@ def test_health_sees_silent_units_and_a_moved_policy():
     from sts2_env.game.entity_model import EntityPolicy
     from sts2_env.game.env import legal_actions
     states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8")).values()
-    data = [{"obs": encode_entities(s, legal_actions(s))} for s in states if legal_actions(s)]
+    data = train_entity.flat([encode_entities(s, legal_actions(s)) for s in states if legal_actions(s)], "cpu")
     torch.manual_seed(0)
     model = EntityPolicy(d=32, layers=2, heads=2)
     start = copy.deepcopy(model).eval()
-    h = train_entity.health(model, data, "cpu", start)
+    h = train_entity.health(model, data, start)
     assert h["dorm_l0"] < 0.5 and h["kl_start"] < 1e-6 and h["same_start"] == 1.0 and 1 <= h["srank"] <= 32
     with torch.no_grad():
         model.enc.layers[1].linear1.bias[:96] = -1e6  # 96 of 128 units of layer 1 never fire again
         model.score[0].weight.mul_(-3)
-    h2 = train_entity.health(model, data, "cpu", start)
+    h2 = train_entity.health(model, data, start)
     assert h2["dorm_l1"] >= 0.75 > h["dorm_l1"] and h2["dorm_l0"] == h["dorm_l0"] and h2["kl_start"] > 1e-4
     assert all(v == v for v in h2.values())  # no NaN: a place without decisions is left out
 

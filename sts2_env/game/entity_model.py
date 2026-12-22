@@ -16,6 +16,7 @@ from torch import nn
 
 from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, NUMS, NUMS_ROOM, PRIV_KEYS, PRIV_MAX,
                                     STAT_SLOTS, STAT_VOCAB, TYPES, VOCAB)
+from sts2_env.game.rollout_worker import FLAT
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -242,8 +243,15 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
             out["cand_flag"][i, :c] = s["cand_flag"]
         out["explore"][i] = s.get("explore", 0.0)
         out["cand_mask"][i, :c] = True
+    out.update(_pad_priv(samples, B))
+    return {k: torch.as_tensor(v, device=device) for k, v in out.items()}
+
+
+def _pad_priv(samples: list[dict], B: int) -> dict[str, np.ndarray]:
+    """The privileged critic's draw order (entities.PRIV_MAX) of the samples that carry one; p_mask False = no card."""
+    out = {}
     P = max((len(s["p_tok_id"]) for s in samples if "p_tok_id" in s), default=0)
-    if P:  # the privileged critic's draw order (entities.PRIV_MAX); p_mask False = no card
+    if P:
         for k in PRIV_KEYS:
             ref = next(s["p_" + k] for s in samples if "p_tok_id" in s)
             out["p_" + k] = np.zeros((B, P) + ref.shape[1:], np.float32 if ref.dtype.kind == "f" else np.int64)
@@ -254,7 +262,52 @@ def collate(samples: list[dict], device="cpu", shape: tuple[int, int, int] | Non
                 for k in PRIV_KEYS:
                     out["p_" + k][i, :m] = s["p_" + k]
                 out["p_mask"][i, :m] = True
-    return {k: torch.as_tensor(v, device=device) for k, v in out.items()}
+    return out
+
+
+class Flat:
+    """A rollout's observations on the device, from rollout_worker.flatten() of each hand-over: batch(ids) is collate() of
+    those observations, made there by indexing. ~32 KB an observation (the wide arrays are filled in here): 2 GB of GPU
+    memory for 65,536."""
+
+    def __init__(self, parts: list[dict], device="cpu"):
+        cat = lambda k: np.concatenate([p[k] for p in parts])
+        up = lambda x: torch.from_numpy(x).to(device)
+        self.n_tok, self.n_cand = cat("n_tok"), cat("n_cand")
+        self.explore = up(cat("explore"))
+        self.count, self.first, self.f = {}, {}, {}
+        for name, n in (("tok", self.n_tok), ("cand", self.n_cand)):
+            self.count[name] = up(n.astype(np.int64))
+            self.first[name] = self.count[name].cumsum(0) - self.count[name]
+        for k in FLAT:  # one entry more than there are, the last (also below): what padding reads
+            x = up(cat(k))
+            self.f[k] = torch.cat([x, x.new_full((1, *x.shape[1:]), -1 if k in ("cand_src", "cand_tgt") else 0)])
+        start = np.cumsum([0] + [len(p["tok_type"]) for p in parts])  # each hand-over's first token
+        for k, width, places, values in (*((k, width, k + "_at", k + "_val") for k, width in NUMS.items()),
+                                         ("tok_stat", 2 * STAT_SLOTS, "tok_stat_at", "tok_stat_id"),
+                                         ("tok_stat_val", 2 * STAT_SLOTS, "tok_stat_at", "tok_stat_val")):
+            val = up(cat(values))
+            wide = torch.zeros(int(start[-1] + 1) * width, dtype=val.dtype, device=device)
+            wide[up(np.concatenate([p[places].astype(np.int64) + t * width for p, t in zip(parts, start)]))] = val
+            self.f[k] = wide.view(-1, width)
+        self.priv = [s for p in parts for s in p.get("priv") or [{}] * len(p["n_tok"])] if any("priv" in p for p in parts) else None
+
+    def __len__(self) -> int:
+        return len(self.n_tok)
+
+    def batch(self, ids: np.ndarray) -> dict[str, torch.Tensor]:
+        sel = torch.as_tensor(ids, device=self.explore.device)
+        out, at = {"explore": self.explore[sel]}, {}
+        for name, n in (("tok", self.n_tok), ("cand", self.n_cand)):
+            i = torch.arange(int(n[ids].max()), device=sel.device)
+            out[name + "_mask"] = mask = i < self.count[name][sel, None]
+            at[name] = torch.where(mask, self.first[name][sel, None] + i, -1)
+        for k, x in self.f.items():
+            x = x[at[k.split("_")[0]]]
+            out[k] = x if x.is_floating_point() else x.long()
+        if self.priv is not None:
+            out.update({k: torch.as_tensor(v, device=sel.device) for k, v in _pad_priv([self.priv[j] for j in ids], len(ids)).items()})
+        return out
 
 
 def mixed_log_softmax(logits: torch.Tensor, explore: torch.Tensor, eps: float) -> torch.Tensor:

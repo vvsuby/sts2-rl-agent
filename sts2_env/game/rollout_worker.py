@@ -13,7 +13,6 @@ from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, STAT_SLOTS
 
 BOSS_SAVES_KEPT = 3000  # newest saves kept in the folder (~70 KB each)
 T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest shapes GraphedPolicy has graphs for
-CHUNK = 128  # steps per message when a worker hands its trajectory over
 _TOK = ("tok_type", "tok_id", "tok_slot", "tok_id2", "tok_stat", "tok_stat_val")
 _CAND = ("cand_kind", "cand_src", "cand_tgt", "cand_num", "cand_flag")
 # Never a commitment: the starting cards, and two pool cards the engine never dealt in 85,740 training runs (12-22).
@@ -101,6 +100,42 @@ def pack(e: dict) -> dict:
     return out
 
 
+# The fields of flatten() with one entry per token or candidate, in types just wide enough.
+FLAT = {"tok_type": np.uint8, "tok_slot": np.uint8, "tok_id": np.int16, "tok_id2": np.int16, "cand_kind": np.uint8,
+        "cand_src": np.int16, "cand_tgt": np.int16, "cand_flag": np.uint8, "cand_num": np.float32}
+
+
+def flatten(obs: list[dict]) -> dict:
+    """Observations (encode_entities, packed or not) as one array per field: all tokens one after the other, all
+    candidates one after the other, n_tok and n_cand of them per observation. The wide, mostly empty arrays are lists:
+    <name>_at (place in the array over all these tokens) and <name>_val. entity_model.Flat makes batches of it on the GPU.
+    Until 12-23 a hand-over was a pickled dict of 17 arrays per step: 65,536 of them took 2 s to read, in which neither
+    the engines nor the GPU worked, and 2.2 s more of every update to pad."""
+    n_tok = np.array([len(o["tok_type"]) for o in obs], np.int32)
+    f = {"n_tok": n_tok, "n_cand": np.array([len(o["cand_kind"]) for o in obs], np.int32),
+         "explore": np.array([o.get("explore", 0.0) for o in obs], np.float32)}
+    for k, d in FLAT.items():
+        f[k] = np.concatenate([o[k] for o in obs]).astype(d)
+    first = (np.cumsum(n_tok) - n_tok).astype(np.int64)
+    for k, width in NUMS.items():
+        lists = [o[k] if isinstance(o[k], tuple) else pack({k: o[k] for k in NUMS})[k] for o in obs]
+        at = np.concatenate([at for at, _ in lists]) + np.repeat(first * width, [len(at) for at, _ in lists])
+        f[k + "_at"] = at.astype(np.int32)
+        f[k + "_val"] = np.concatenate([val for _, val in lists])
+    stat = np.concatenate([o["tok_stat"] for o in obs]).ravel()
+    at = np.flatnonzero(stat)
+    f["tok_stat_at"], f["tok_stat_id"] = at.astype(np.int32), stat[at].astype(np.int16)
+    f["tok_stat_val"] = np.concatenate([o["tok_stat_val"] for o in obs]).ravel()[at]
+    if any("p_tok_id" in o for o in obs):  # the privileged critic's few tokens (train_entity --priv-critic) stay as they are
+        f["priv"] = [{k: v for k, v in o.items() if k.startswith("p_")} for o in obs]
+    return f
+
+
+def is_combat(e: dict) -> bool:
+    """A combat decision offers an end-turn or play-card candidate (cand_kind 0/1)."""
+    return bool((e["cand_kind"] <= 1).any())
+
+
 def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
     """Sample a candidate from softmax(logits), a share eps of it uniform (entity_model.mixed_log_softmax):
     (index, its log-probability)."""
@@ -116,9 +151,9 @@ def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
 
 def play_shared(conn, e: dict, step, shared, rng) -> None:
     """The worker's loop with shared rows: ask the acting model through the row, sample here, keep the
-    trajectory here. When the learner raises the epoch, everything played so far goes to it through the
-    pipe, in pieces from a thread of its own (the engine plays on meanwhile), then ([], (value of the
-    observation the next piece starts with: the bootstrap value of what was sent, seconds spent where))."""
+    trajectory here. When the learner raises the epoch, everything played so far goes to it through the pipe, from a
+    thread of its own (the engine may play on meanwhile): (the steps without their observations, flatten() of those, value
+    of the observation the next hand-over starts with: the bootstrap value of what was sent, seconds spent where)."""
     import multiprocessing as mp
     import queue
     import threading
@@ -128,10 +163,8 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
 
     def sender():
         while True:
-            traj, last = out.get()
-            for i in range(0, len(traj), CHUNK):
-                conn.send((traj[i:i + CHUNK], None))
-            conn.send(([], last))
+            traj, value, spent = out.get()
+            conn.send((traj, flatten([t.pop("obs") for t in traj]) if traj else None, value, spent))
 
     threading.Thread(target=sender, daemon=True).start()
     traj, epoch = [], int(S["epoch"][0])
@@ -153,7 +186,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         k, logp = choose(S["logits"][row, :len(e["cand_kind"])], rng, eps if e.get("explore") else 0.0)
         value, ver = float(S["value"][row]), int(S["ver"][row])
         if S["epoch"][0] != epoch:
-            out.put((traj, (value, spent)))
+            out.put((traj, value, spent))
             traj, epoch, spent = [], int(S["epoch"][0]), dict.fromkeys(spent, 0.0)
         spent["model"] += time.perf_counter() - t
         t = time.perf_counter()
@@ -161,7 +194,8 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         took = time.perf_counter() - t
         spent["end" if done else "step"] += took
         spent["longest"] = max(spent["longest"], took)
-        traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "ver": ver, "reward": r, "done": done})
+        traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "ver": ver, "reward": r, "done": done,
+                     "act": e.get("act"), "combat": is_combat(e)})
         if ep:
             traj[-1]["ep"] = ep
         e = nxt

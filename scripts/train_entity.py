@@ -36,7 +36,9 @@ import torch
 import torch.nn.functional as F
 
 from sts2_env.game.entities import KEEP_ALIVE, NUMS
-from sts2_env.game.entity_model import EntityPolicy, GraphedPolicy, SIZES, collate, hl_loss, mixed_log_softmax, n_params
+from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, mixed_log_softmax,
+                                        n_params)
+from sts2_env.game.rollout_worker import flatten, is_combat
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
 TRAIN_SEED_MIN = 10_000_000
@@ -330,7 +332,8 @@ class Collector:
                 for j, i in enumerate(ready):
                     o = self.obs[i]
                     kk = int(k[j])
-                    trajs[i].append({"obs": o, "k": kk, "logp": float(logp[j]), "value": float(value[j])})
+                    trajs[i].append({"obs": o, "k": kk, "logp": float(logp[j]), "value": float(value[j]),
+                                     "act": o.get("act"), "combat": is_combat(o)})
                     self.conns[i].send(int(o["cand_action"][kk]))
                     busy.add(i)
                 sent += len(ready)
@@ -418,8 +421,7 @@ class SharedCollector:
         self.cutting = False           # ... and has not yet heard from every worker:
         self.unsent = np.zeros(n, bool)  # these
         self.owed = [0] * n            # hand-overs a worker was not waited for at earlier cuts
-        self.partial = [[] for _ in range(n)]  # pieces of a hand-over whose last message has not come yet
-        self.grace = 0.3               # seconds a cut waits for the rest once one worker has handed over
+        self.grace = 0.3               # seconds without a hand-over after which a cut goes on without the rest
         self.hold = False              # no forwards for now (train_entity --alternate)
         self.strict = False            # --alternate: a cut answers only the workers it still waits for
         self.version = 0               # of the acting weights: the learner raises it when it swaps them
@@ -516,11 +518,12 @@ class SharedCollector:
         except BaseException as e:  # noqa: BLE001 (cut() raises it in the learner's thread)
             self.error = e
 
-    def cut(self) -> tuple[dict[int, list[dict]], dict[int, float], dict]:
+    def cut(self) -> tuple[dict[int, list[dict]], dict[int, float], list[dict], dict]:
         """Everything played since the last cut, once that is n_steps or more: (trajectory per worker,
-        the value of the observation each worker goes on from, the acting thread's counts).
+        the value of the observation each worker goes on from, the observations of all these steps in the same
+        order (rollout_worker.flatten of each hand-over), the acting thread's counts).
         A worker in a long step (a run starting: 0.3 s, sometimes 2.5; an engine that does not answer:
-        10 s) is not waited for beyond *grace* seconds after the first worker has handed over: what it
+        10 s) is not waited for once *grace* seconds have passed since the last hand-over: what it
         played comes with the next cut, in front of that cut's own (self.owed counts the hand-overs it
         still owes). Until 12-18 every cut waited for the slowest step, 2.5 s of an 18 s cycle."""
         from multiprocessing.connection import wait
@@ -530,17 +533,17 @@ class SharedCollector:
         self.want.set()
         t_cut = time.time()
         trajs: dict[int, list[dict]] = {i: [] for i in range(n)}
+        obs: dict[int, list[dict]] = {i: [] for i in range(n)}
         last: dict[int, float] = dict.fromkeys(range(n), 0.0)  # of a worker that hands over nothing this time: unused
         need = {i: 1 + self.owed[i] for i in range(n)}  # hand-overs to read from each worker
         got = Counter()
         left = dict(enumerate(self.conns))  # workers that have not sent everything yet
         where, slowest = Counter(), 0.0
-        heard, first = time.time(), None  # the last message; the first complete hand-over of this cut
+        heard, first = time.time(), None  # the last hand-over; the first one of this cut
         while left:
-            # late = nothing of its hand-over has come by now. One that is being read is not late: reading
-            # 40 hand-overs takes ~2 s, and counting from the first complete one left 30 of 40 "late" with
-            # their steps already in the pipes (long14, updates 277-285: they came a cut later, KL 0.27).
-            if first is not None and time.time() - first > self.grace and not any(self.partial[i] for i in left):
+            # Counted from the last one, not the first: that left 30 of 40 workers "late" with their steps already
+            # in the pipes (long14, updates 277-285: they came a cut later, KL 0.27).
+            if first is not None and time.time() - heard > self.grace:
                 break
             if self.error is not None:
                 raise RuntimeError("the acting thread stopped") from self.error
@@ -555,22 +558,18 @@ class SharedCollector:
                     f"acting threads alive: {[t.is_alive() for t in self.threads]}, the first at:" + chr(10)
                     + ("".join(traceback.format_stack(frame)) if frame is not None else "(no frame)"))
             for c in wait(list(left.values()), timeout=1.0 if first is None else 0.05):
-                heard = time.time()
                 i = self.conns.index(c)
-                piece, end = c.recv()
-                self.partial[i] += piece  # a hand-over counts once its last message is in: that one has the value to go on from
-                if end is not None:
-                    trajs[i] += self.partial[i]
-                    self.partial[i] = []
-                    last[i], spent = end
-                    for k, v in spent.items():
-                        where[k] += v
-                    slowest = max(slowest, spent.get("longest", 0.0))
-                    got[i] += 1
-                    if got[i] == need[i]:
-                        self.unsent[i] = False
-                        del left[i]
-                        first = first or time.time()
+                steps, flat, last[i], spent = c.recv()
+                trajs[i] += steps
+                obs[i] += [flat] if steps else []
+                for k, v in spent.items():
+                    where[k] += v
+                slowest = max(slowest, spent.get("longest", 0.0))
+                got[i] += 1
+                if got[i] == need[i]:
+                    self.unsent[i] = False
+                    del left[i]
+                first = heard = time.time()
         self.owed = [need[i] - got[i] for i in range(n)]
         if max(self.owed) >= 10:  # not slow: gone (its engine or its process); the run starts over with all of them
             raise RuntimeError(f"workers {[i for i in range(n) if self.owed[i] >= 10]} have not handed over for 10 cuts")
@@ -589,7 +588,7 @@ class SharedCollector:
         count["step_max_s"], count["cut_s"] = slowest, time.time() - t_cut  # the longest single step; the hand-over
         count["late"] = len(left)  # workers not waited for
         count["engine_errors"] = sum(bool(t["ep"].get("engine_error")) for tr in trajs.values() for t in tr if "ep" in t)
-        return trajs, last, count
+        return trajs, last, sum(obs.values(), []), count
 
     def close(self) -> None:
         self.S["epoch"][0] = -1
@@ -605,21 +604,22 @@ class SharedCollector:
                 p.terminate()
 
 
-def _priv_values(model, trajs, dev, amp, n: int = 1024) -> dict:
+def _priv_values(model, trajs, obs: Flat, amp, n: int = 1024) -> dict:
     """--priv-critic: the steps whose observation carries the draw order (entities.PRIV_MAX) get the privileged
     critic's value before the advantages; the actor only has the plain one (its rows in shared memory carry no p_
     tokens). The bootstrap value at a cut stays the actor's: ponytail, ~32 of 32768 steps per update; send the
     cut's observation to the learner if that ever matters. priv_dv: mean |privileged - actor's value|."""
-    steps = [t for tr in trajs.values() for t in tr if "p_tok_id" in t["obs"]]
+    steps = [t for tr in trajs.values() for t in tr]
+    ids = np.flatnonzero(["p_tok_id" in p for p in obs.priv or []])
     model.eval()
     dv = 0.0
     with torch.no_grad(), amp:
-        for i in range(0, len(steps), n):
-            part = steps[i:i + n]
-            for t, v in zip(part, model(collate([t["obs"] for t in part], dev))[1].float().tolist()):
-                dv += abs(v - t["value"])
-                t["value"] = v
-    return {"priv_steps": len(steps), "priv_dv": dv / max(len(steps), 1)}
+        for i in range(0, len(ids), n):
+            part = ids[i:i + n]
+            for j, v in zip(part, model(obs.batch(part))[1].float().tolist()):
+                dv += abs(v - steps[j]["value"])
+                steps[j]["value"] = v
+    return {"priv_steps": len(ids), "priv_dv": dv / max(len(ids), 1)}
 
 
 def _gae(trajs, last_values, gamma, lam):
@@ -644,17 +644,22 @@ _BOSS_OBS: dict[str, dict] = {}  # save -> its decision: 3,000 files read again 
 def score_boss_saves(model, folder: str, dev) -> int:
     """--restart-learn: boss_head's win estimate for each save's decision -> <folder>/learn.json."""
     import pickle
+    from concurrent.futures import ThreadPoolExecutor
+
+    def read(f):
+        try:
+            with open(os.path.join(folder, f[:-5] + ".obs"), "rb") as h:
+                return f, pickle.load(h)
+        except (OSError, EOFError, pickle.UnpicklingError):  # being written or trimmed
+            return f, None
     files = set(os.listdir(folder))
     names = [f for f in files if f.endswith(".save") and f[:-5] + ".obs" in files]
     for f in _BOSS_OBS.keys() - names:
         del _BOSS_OBS[f]
-    for f in names:
-        if f not in _BOSS_OBS:
-            try:
-                with open(os.path.join(folder, f[:-5] + ".obs"), "rb") as h:
-                    _BOSS_OBS[f] = pickle.load(h)
-            except (OSError, EOFError, pickle.UnpicklingError):  # being written or trimmed
-                pass
+    # Windows takes 4-9 ms to open a file nobody has opened yet (its virus scan): 3,000 of them one after another took
+    # 12 s of every 10th update, 32 at a time half a millisecond each (12-23)
+    with ThreadPoolExecutor(32) as pool:
+        _BOSS_OBS.update((f, o) for f, o in pool.map(read, [f for f in names if f not in _BOSS_OBS]) if o is not None)
     names, obs = list(_BOSS_OBS), list(_BOSS_OBS.values())
     was = model.training
     model.eval()
@@ -677,13 +682,7 @@ def _boss_labels(trajs) -> None:
             if t.get("ep") is not None:
                 ep = t["ep"]
                 cur = (bool(ep.get("player_won")), ep.get("act") or 0)
-            act = t["obs"].get("act")
-            t["boss"] = -1.0 if cur is None or act is None else float(cur[0] or cur[1] > act)
-
-
-def is_combat(o: dict) -> bool:
-    """A combat decision offers an end-turn or play-card candidate (cand_kind 0/1)."""
-    return bool((np.asarray(o["cand_kind"]) <= 1).any())
+            t["boss"] = -1.0 if cur is None or t["act"] is None else float(cur[0] or cur[1] > t["act"])
 
 
 def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc):
@@ -694,7 +693,7 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc):
     out-of-combat decision it reaches about an act ahead. Steps get t["ooc"] for separate normalizing."""
     data = _gae(trajs, last_values, gamma, lam)
     for i, tr in trajs.items():
-        ooc = [j for j, t in enumerate(tr) if not is_combat(t["obs"])]
+        ooc = [j for j, t in enumerate(tr) if not t["combat"]]
         adv, nxt_v, nonterm = 0.0, last_values[i], 1.0
         end = len(tr)  # steps [j, end) belong to decision j
         for j in reversed(ooc):
@@ -973,9 +972,9 @@ def ppo(a) -> None:
 
     amp = half_precision(dev) if a.amp and dev == "cuda" else contextlib.nullcontext()
 
-    def update(data):
+    def update(data, obs):
         with amp:  # --amp: bf16 learner, ~2x faster; logits differ from fp32 by < 0.05, gradient cosine 0.9997
-            out = _ppo_update(model, opt, data, a, dev, anchor, value_only=run.upd < a.value_warmup, steps=run.steps,
+            out = _ppo_update(model, opt, data, a, dev, anchor, obs=obs, value_only=run.upd < a.value_warmup, steps=run.steps,
                               held=None if teach_phase(a, run.steps) else held)  # the pupil learns the teacher's play, offsets included
         if dev == "cuda":  # pieces of many shapes fragment the allocator's cache (2 -> 12 GB reserved for 3 GB
             torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
@@ -985,11 +984,12 @@ def ppo(a) -> None:
         cut_t = time.time()
         while not run.done():
             t = time.time()
-            trajs = data = None  # the last rollout (2 GB at --rollout 65536) goes before the next one arrives, not after
+            trajs = data = obs = None  # the last rollout goes before the next one arrives, not after
             if a.overlap:  # the engines play on: labels, advantages, the update and the checkpoint happen meanwhile
                 # --alternate stops them for the update, but not while teaching: who imitates may learn from older play
                 col.strict = a.alternate and not teach_phase(a, run.steps)
-                trajs, last, count = col.cut()
+                trajs, last, parts, count = col.cut()
+                obs, parts = Flat(parts, dev), None
                 wait_s, collect_s, cut_t = time.time() - t, time.time() - cut_t, time.time()
                 failed = [t["ep"] for tr in trajs.values() for t in tr if "ep" in t and t["ep"].get("engine_error")]
                 if failed:  # what the engine was asked when it failed (env.py), for the next fix
@@ -997,17 +997,18 @@ def ppo(a) -> None:
                         f.writelines(json.dumps({"update": run.upd + 1, **ep}, ensure_ascii=False) + chr(10) for ep in failed)
             else:
                 trajs, last, collect_s = rollout()
+                obs = flat([t["obs"] for tr in trajs.values() for t in tr], dev)
             t = time.time()
             if getattr(a, "aux_boss", 0):
                 _boss_labels(trajs)
-            priv = _priv_values(model, trajs, dev, amp) if getattr(a, "priv_critic", False) else {}
+            priv = _priv_values(model, trajs, obs, amp) if getattr(a, "priv_critic", False) else {}
             data = (_gae_two_chains(trajs, last, a.gamma, a.lam, a.lam_ooc) if getattr(a, "ooc_chain", False)
                     else _gae(trajs, last, a.gamma, a.lam))
             teach = teach_phase(a, run.steps)
             if teach:  # straight down from --teach-lr to --lr, after five updates of warm-up
                 for g in opt.param_groups:
                     g["lr"] = (a.lr + (a.teach_lr - a.lr) * (1 - run.steps / a.teach)) * min(1.0, (run.upd + 1) / 5)
-            stats = {**update(data), **priv, **({"teach": teach} if teach else {})}
+            stats = {**update(data, obs), **priv, **({"teach": teach} if teach else {})}
             update_s = time.time() - t
             warm = run.upd < a.value_warmup or teach  # nothing steers the offsets or the learning rate yet
             # Before the actor takes the weights: it plays the next rollout with the offsets the next update reads.
@@ -1046,7 +1047,7 @@ def ppo(a) -> None:
             if cur is not None:
                 stats.update(cur.update(col.episodes[seen:]))
             if start is not None and run.upd % a.save_every == 0:
-                stats.update(health(model, data, dev, start))
+                stats.update(health(model, obs, start))
             if not run.end_update(len(data), col, **stats):
                 break
             seen = len(col.episodes)  # after end_update: it drops the oldest
@@ -1058,7 +1059,7 @@ def ppo(a) -> None:
 
 
 @torch.no_grad()
-def health(model, data: list[dict], dev, start, n: int = 512) -> dict:
+def health(model, obs: Flat, start, n: int = 512) -> dict:
     """Does the network still learn, and does the policy get anywhere? On n decisions of this rollout:
     dorm_<place>: share of hidden units whose mean |activation| is at most 0.1 of their layer's mean (Sokar et al.
     2023), in the layers' MLPs (l0..) and the heads; srank: directions that hold 99% of the global feature's singular
@@ -1074,9 +1075,9 @@ def health(model, data: list[dict], dev, start, n: int = 512) -> dict:
     model.train()  # in eval mode a TransformerEncoderLayer may take a fast path that skips its parts
     total, count, g, res, kl, same = {}, Counter(), [], 0.0, 0.0, 0
     try:
-        ids = np.random.permutation(len(data))[:n]
-        for piece in chunks(ids, data):
-            b = collate([data[j]["obs"] for j in piece], dev)
+        ids = np.random.permutation(len(obs))[:n]
+        for piece in chunks(ids, obs.n_tok):
+            b = obs.batch(piece)
             now = torch.log_softmax(model(b)[0].float(), -1)
             ref = torch.log_softmax(start(b)[0].float(), -1)
             kl += torch.where(b["cand_mask"], ref.exp() * (ref - now), torch.zeros_like(now)).sum().item()
@@ -1159,25 +1160,31 @@ def adapt_lr(lr: float, kl: float, target: float, gain: float = 0.5, lo: float =
 ATTN_BUDGET = 96 * 96 * 96
 
 
-def chunks(ids, data, budget: int = ATTN_BUDGET) -> list[list[int]]:
-    """Split a minibatch so each piece holds at most *budget* samples x tokens^2. A Crystal Sphere
-    sample has ~300 tokens: padded into a whole 512 minibatch it took ~12 GB of GPU memory, and past
-    the card's 16 GB the Windows driver spills into system RAM (the main process grew to 18 GB)."""
-    ids = sorted(ids, key=lambda j: len(data[j]["obs"]["tok_type"]))  # similar lengths pad less
-    out, cur = [], []
-    for j in ids:
-        t = len(data[j]["obs"]["tok_type"])
-        if cur and (len(cur) + 1) * t * t > budget:
-            out.append(cur)
-            cur = []
-        cur.append(j)
-    return out + [cur] if cur else out
+def chunks(ids: np.ndarray, n_tok: np.ndarray, budget: int = ATTN_BUDGET) -> list[np.ndarray]:
+    """Split a minibatch (indices into *n_tok*, the tokens of each sample) so each piece holds at most *budget* samples
+    x tokens^2. A Crystal Sphere sample has ~300 tokens: padded into a whole 512 minibatch it took ~12 GB of GPU memory,
+    and past the card's 16 GB the Windows driver spills into system RAM (the main process grew to 18 GB)."""
+    ids = ids[np.argsort(n_tok[ids], kind="stable")]  # similar lengths pad less
+    cuts, start = [], 0
+    for i, t in enumerate(n_tok[ids].tolist()):
+        if i > start and (i - start + 1) * t * t > budget:
+            cuts.append(i)
+            start = i
+    return np.split(ids, cuts)
 
 
-def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, steps: int = 0, held: dict | None = None) -> dict:
-    """*held*: the KEEP_ALIVE offsets each version of the acting weights played with. With --overlap the first part of a
+def flat(obs: list[dict], dev) -> Flat:
+    return Flat([flatten(obs)], dev)
+
+
+def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, steps: int = 0, held: dict | None = None,
+                obs: Flat | None = None) -> dict:
+    """*obs*: the observations of the steps in *data*, in their order (None: the steps hold them). *held*: the KEEP_ALIVE
+    offsets each version of the acting weights played with. With --overlap the first part of a
     rollout was played before the last update; read with today's offset, a played Elite or removal would start at a ratio
     past the clip because the offset had moved, not the policy."""
+    if obs is None:
+        obs = flat([t["obs"] for t in data], dev)
     model.train()
     teach = teach_phase(a, steps)
     pull = anchor_coef(a, steps) if anchor is not None and not value_only else 0.0
@@ -1221,10 +1228,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
         for mb_ids in np.array_split(order, max(1, round(len(order) / a.minibatch))):
             opt.zero_grad()
             mb_kl = torch.zeros(2, device=dev)
-            for ids in chunks(mb_ids, data):  # gradient accumulation: same step as one whole minibatch
+            for ids in chunks(mb_ids, obs.n_tok):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
-                b = collate([data[j]["obs"] for j in ids], dev)
-                sel = torch.as_tensor(ids, device=dev)
+                b, sel = obs.batch(ids), torch.as_tensor(ids, device=dev)
                 res_m = model({**b, "bias": offsets[sel]} if held else b, aux=bool(aux_coef), dist=hl, plain=priv)
                 logits, value = res_m[0], res_m[1]
                 boss_logit = res_m[2] if aux_coef else None

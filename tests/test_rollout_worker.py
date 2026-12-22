@@ -160,7 +160,7 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
     import torch
 
     from sts2_env.game.entities import encode_entities
-    from sts2_env.game.entity_model import SIZES, EntityPolicy, collate
+    from sts2_env.game.entity_model import SIZES, EntityPolicy, Flat
     from sts2_env.game.env import legal_actions
     sys.path.insert(0, "scripts")
     from train_entity import SharedCollector
@@ -192,24 +192,28 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
                           spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start(), threads=2)
     col.strict = strict
     try:
-        trajs, last, count = col.cut()
+        trajs, last, obs, count = col.cut()
         if strict:  # train_entity --alternate: after a cut the engines wait until the learner lets them go
             time.sleep(0.05)
             served = col.served
             time.sleep(0.05)
             assert col.hold and col.served == served
             col.hold = False
-        again, _, _ = col.cut()
+        again, _, _, _ = col.cut()
     finally:
         col.close()
-    steps = [t for tr in trajs.values() for t in tr]
+    steps, obs = [t for tr in trajs.values() for t in tr], Flat(obs)
+    assert len(obs) == len(steps)
     # a worker that reads its answer after the cut was called keeps that step for the next piece
     assert len(steps) >= 40 - 3 and count["rows"] >= 40 and set(last) == {0, 1, 2}
-    for t in steps[::3]:  # what a worker recorded is what the model says about that observation
-        logits, value = model(collate([t["obs"]]))
+    actions = {e["cand_kind"].tobytes() + e["cand_src"].tobytes() + e["tok_id"].tobytes(): e["cand_action"] for e in enc}
+    for j, t in list(enumerate(steps))[::3]:  # what a worker recorded is what the model says about that observation
+        b = obs.batch(np.array([j]))
+        logits, value = model(b)
         assert abs(float(torch.log_softmax(logits[0], -1)[t["k"]]) - t["logp"]) < 1e-4
         assert abs(float(value[0]) - t["value"]) < 1e-4
-        assert t["reward"] == float(t["obs"]["cand_action"][t["k"]])  # the step it chose is the step it took
+        key = b["cand_kind"].numpy().tobytes() + b["cand_src"].numpy().tobytes() + b["tok_id"].numpy().tobytes()
+        assert t["reward"] == float(actions[key][t["k"]])  # the step it chose is the step it took
     assert sum(t["done"] for t in steps) == sum("ep" in t for t in steps) > 0
     assert len(col.episodes) == sum("ep" in t for tr in (trajs, again) for ts in tr.values() for t in ts)
     for i, tr in again.items():  # a cut hands over the value of the observation the next piece starts with
@@ -220,9 +224,9 @@ def test_a_packed_observation_makes_the_same_batch():
     import json
     from pathlib import Path
 
-    from sts2_env.game.entities import encode_entities
-    from sts2_env.game.entity_model import collate
-    from sts2_env.game.rollout_worker import pack
+    from sts2_env.game.entities import PRIV_KEYS, encode_entities
+    from sts2_env.game.entity_model import Flat, collate
+    from sts2_env.game.rollout_worker import flatten, pack
     states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))
     obs = [encode_entities(s, env_mod.legal_actions(s)) for s in states.values()]
     raw, packed = collate(obs, shape=(0, 64, 32)), collate([pack(e) for e in obs], shape=(0, 64, 32))
@@ -230,6 +234,14 @@ def test_a_packed_observation_makes_the_same_batch():
     assert raw["tok_num"].any() and raw["tok_num3"].any()
     size = lambda e: sum(x.nbytes for v in e.values() for x in (v if isinstance(v, tuple) else (v,)) if hasattr(x, "nbytes"))
     assert sum(size(pack(e)) for e in obs) < 0.4 * sum(size(e) for e in obs)
+    # a rollout of several hand-overs, packed or not, some with the privileged critic's draw order: any batch of it
+    obs[1].update({"p_" + k: obs[1][k][:3] for k in PRIV_KEYS}, explore=1.0)
+    n, whole = len(obs), Flat([flatten(obs[:2]), flatten([pack(e) for e in obs[2:]]), flatten(obs)])
+    assert len(whole) == 2 * n
+    for ids in (np.arange(n), np.array([n + 1, 0, 1, n - 1]), np.array([2])):
+        want, got = collate([(obs + obs)[j] for j in ids]), whole.batch(ids)
+        assert want.keys() == got.keys() and ("p_mask" in got) == (1 in ids % n)
+        assert all(want[k].dtype == got[k].dtype and (want[k] == got[k]).all() for k in want)
 
 
 def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
@@ -278,7 +290,7 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
     try:
         for _ in range(8):
             t = time.time()
-            trajs, last, count = col.cut()
+            trajs, last, _, count = col.cut()
             waited.append(time.time() - t)
             late += count["late"]
             for i, tr in trajs.items():

@@ -301,8 +301,8 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     import sys
     sys.path.insert(0, "scripts")
     from train_entity import _gae_two_chains
-    C, O = {"cand_kind": [0, 1]}, {"cand_kind": [5]}  # combat / out-of-combat candidates
-    step = lambda o, r, v, done=False: {"obs": o, "reward": r, "value": v, "done": done}  # noqa: E731
+    C, O = True, False  # combat / out-of-combat decisions
+    step = lambda o, r, v, done=False: {"combat": o, "reward": r, "value": v, "done": done}  # noqa: E731
     # map pick (ooc), a 3-step fight paying 1.0, rest site (ooc), a fight that ends the run with -1
     tr = [step(O, 0.0, 0.2), step(C, 0.5, 0.3), step(C, 0.0, 0.3), step(C, 0.5, 0.4),
           step(O, 0.0, 0.6), step(C, 0.0, 0.5), step(C, -1.0, 0.1, done=True)]
@@ -316,7 +316,7 @@ def test_boss_labels_per_act_and_unfinished_tail():
     import sys
     sys.path.insert(0, "scripts")
     from train_entity import _boss_labels
-    st = lambda act, ep=None: {"obs": {"act": act}, "ep": ep}  # noqa: E731
+    st = lambda act, ep=None: {"act": act, "ep": ep}  # noqa: E731
     # run 1 dies in act 1 (0-based); run 2 is still going when the rollout ends
     tr = [st(0), st(1), st(1, {"act": 1, "player_won": False}), st(0)]
     _boss_labels({0: tr})
@@ -766,14 +766,14 @@ def test_priv_values_replace_the_fight_values_before_the_advantages():
     import contextlib
     import sys
     sys.path.insert(0, "scripts")
-    from train_entity import _priv_values
+    from train_entity import _priv_values, flat
     fights, priv = _fights_with_draw_order()
     torch.manual_seed(0)
     m = EntityPolicy(d=32, layers=1, heads=2, priv=True)
     with torch.no_grad():
         m.priv_out[2].weight.normal_()
     steps = [{"obs": encode_entities(s, legal_actions(s)), "value": 7.0} for s in priv + fights]
-    res = _priv_values(m, {0: steps[:3], 1: steps[3:]}, "cpu", contextlib.nullcontext(), n=2)
+    res = _priv_values(m, {0: steps[:3], 1: steps[3:]}, flat([t["obs"] for t in steps], "cpu"), contextlib.nullcontext(), n=2)
     with torch.no_grad():
         want = m(collate([t["obs"] for t in steps[:len(priv)]]))[1]
     assert res["priv_steps"] == len(priv) and res["priv_dv"] > 0
