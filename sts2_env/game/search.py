@@ -125,13 +125,16 @@ class Search:
             self.free.put(c)
 
     def _rollout(self, shell, action: int) -> tuple[float, bool]:
-        """Score of *action* in this copy, and whether the copy got past the fight (won it, or the run)."""
+        """Score of *action* in this copy, and whether its engine must be restarted: the copy got past the fight (won
+        it, or the run) or ended inside a card choice."""
         start = (shell._state or {}).get("round")
         fight = shell.total_floor
         _, total, term, trunc, _ = shell.step(action)
         for _ in range(self.max_rollout):
             st = shell._state or {}
-            if term or trunc or not shell._in_combat or st.get("round") != start:
+            # A card choice carries no round: play through it. Stopping there (until 12-22) cut the look-ahead short,
+            # and the open choice broke every later fight rebuilt on that engine (the "13% mismatches" of 12-21).
+            if term or trunc or not shell._in_combat or (st.get("decision") == "combat_play" and st.get("round") != start):
                 break
             e = shell.entities()
             if len(e["cand_action"]) == 0:
@@ -142,6 +145,7 @@ class Search:
             _, r, term, trunc, _ = shell.step(a)
             total += r
         left = (shell._won if term else not shell._in_combat) or shell.total_floor != fight
+        left = left or (not term and (shell._state or {}).get("decision") == "card_select")
         if term or trunc:
             return float(total), left
         return float(total) + self._forward(shell.entities())[1], left
