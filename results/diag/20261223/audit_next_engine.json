@@ -1,0 +1,2309 @@
+{
+ "cut": {
+  "event_choice:options": [
+   547,
+   0,
+   0
+  ],
+  "map:choices": [
+   2324,
+   0,
+   0
+  ],
+  "combat:playable_cards": [
+   20927,
+   50,
+   133
+  ],
+  "combat:hand_size": [
+   20927,
+   0,
+   0
+  ],
+  "combat:potions": [
+   20927,
+   1163,
+   1204
+  ],
+  "combat:enemies": [
+   20927,
+   0,
+   0
+  ],
+  "card_reward:cards": [
+   1066,
+   0,
+   0
+  ],
+  "card_reward:skip_offered": [
+   1066,
+   0,
+   0
+  ],
+  "rest_site:options": [
+   491,
+   23,
+   23
+  ],
+  "shop:affordable": [
+   640,
+   85,
+   126
+  ],
+  "card_select:cards": [
+   923,
+   214,
+   719
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=0": [
+   12,
+   12,
+   12
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=1": [
+   11,
+   11,
+   11
+  ],
+  "card_hidden:Bludgeon|AnyEnemy|enemies=0|idx=2": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=2": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=3": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Bash|AnyEnemy|enemies=0|idx=4": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=6": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Ultimate Strike|AnyEnemy|enemies=0|idx=7": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=8": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=1": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=2": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Bash|AnyEnemy|enemies=0|idx=3": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=5": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Ultimate Strike|AnyEnemy|enemies=0|idx=6": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=7": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=0": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=1": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=4": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Ultimate Strike|AnyEnemy|enemies=0|idx=5": [
+   1,
+   1,
+   1
+  ],
+  "potion_hidden:Fairy in a Bottle|Self|full=False": [
+   985,
+   985,
+   985
+  ],
+  "potion_hidden:Blood Potion|AnyPlayer|full=True": [
+   140,
+   140,
+   140
+  ],
+  "card_hidden:Body Slam|AnyEnemy|enemies=0|idx=0": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=0": [
+   5,
+   5,
+   5
+  ],
+  "potion_hidden:Fairy in a Bottle|Self|full=True": [
+   66,
+   66,
+   66
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=3": [
+   6,
+   6,
+   6
+  ],
+  "card_hidden:Twin Strike|AnyEnemy|enemies=0|idx=1": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=4": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Twin Strike|AnyEnemy|enemies=0|idx=0": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=2": [
+   8,
+   8,
+   8
+  ],
+  "card_hidden:Thrumming Hatchet|AnyEnemy|enemies=0|idx=0": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Dark Shackles|AnyEnemy|enemies=0|idx=1": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=2": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=3": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=4": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Taunt|AnyEnemy|enemies=0|idx=1": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Ashen Strike|AnyEnemy|enemies=0|idx=2": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=5": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=4": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=6": [
+   4,
+   4,
+   4
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=6": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=5": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=1": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=0": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Mind Blast|AnyEnemy|enemies=0|idx=3": [
+   3,
+   3,
+   3
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=7": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=6": [
+   1,
+   1,
+   1
+  ],
+  "bundle:bundles": [
+   2,
+   0,
+   0
+  ],
+  "card_hidden:Mind Blast|AnyEnemy|enemies=0|idx=0": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=5": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=3": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=4": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=5": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=5": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=4": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=2": [
+   1,
+   1,
+   1
+  ],
+  "potion_hidden:Beetle Juice|AnyEnemy|full=False": [
+   4,
+   4,
+   4
+  ],
+  "card_hidden:Cinder|AnyEnemy|enemies=0|idx=0": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Mad Science|AnyEnemy|enemies=0|idx=1": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Giant Rock|AnyEnemy|enemies=0|idx=0": [
+   2,
+   2,
+   2
+  ],
+  "card_hidden:Giant Rock|AnyEnemy|enemies=0|idx=1": [
+   2,
+   2,
+   2
+  ],
+  "potion_hidden:Potion-Shaped Rock|AnyEnemy|full=False": [
+   4,
+   4,
+   4
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=3": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=8": [
+   1,
+   1,
+   1
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=7": [
+   1,
+   1,
+   1
+  ],
+  "potion_hidden:Fire Potion|AnyEnemy|full=False": [
+   5,
+   5,
+   5
+  ]
+ },
+ "misc": {
+  "decisions": 26941,
+  "stat_pairs_cut": 4512,
+  "piles:states": 20927,
+  "piles:count_mismatch": 0,
+  "piles:cards_not_in_deck": 29439,
+  "piles:cards": 460636,
+  "forecast:fixed_hit": 4191,
+  "forecast:cond_hit": 238,
+  "select_purpose_none:Elite": 121,
+  "forecast:skipped_enemies_changed": 176,
+  "select_purpose_none:Boss": 199,
+  "runs": 60,
+  "engine_error": 0,
+  "truncated": 0,
+  "select_purpose_none:Monster": 222,
+  "forecast:roll_hit": 408,
+  "forecast:roll_chance_of_seen_x1000": 198956,
+  "forecast:roll_options": 852,
+  "forecast:cond_miss": 28,
+  "stuck5:card_select": 17,
+  "forecast:none": 1,
+  "forecast:fixed_miss": 10,
+  "select_purpose_none:Event": 39,
+  "forecast:roll_miss": 2
+ },
+ "fallback_reasons": {},
+ "env_stats": {},
+ "examples": {
+  "shop:affordable": [
+   {
+    "seed": "1000000",
+    "floor": 39,
+    "eng": 10,
+    "exp": 9,
+    "legal": [
+     "{'cmd': 'action', 'action': 'leave_room'}",
+     "{'cmd': 'action', 'action': 'remove_card'}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'buy_relic', 'args': {'relic_index': 2}}",
+     "{'cmd': 'action', 'action': 'buy_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'buy_potion', 'args': {'potion_index': 2}}"
+    ]
+   },
+   {
+    "seed": "1000000",
+    "floor": 39,
+    "eng": 9,
+    "exp": 8,
+    "legal": [
+     "{'cmd': 'action', 'action': 'leave_room'}",
+     "{'cmd': 'action', 'action': 'remove_card'}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'buy_relic', 'args': {'relic_index': 2}}",
+     "{'cmd': 'action', 'action': 'buy_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'buy_potion', 'args': {'potion_index': 2}}"
+    ]
+   },
+   {
+    "seed": "1000000",
+    "floor": 39,
+    "eng": 9,
+    "exp": 7,
+    "legal": [
+     "{'cmd': 'action', 'action': 'leave_room'}",
+     "{'cmd': 'action', 'action': 'remove_card'}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'buy_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'buy_relic', 'args': {'relic_index': 2}}",
+     "{'cmd': 'action', 'action': 'buy_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "combat:playable_cards": [
+   {
+    "seed": "1000000",
+    "floor": 49,
+    "eng": 3,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   },
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 9,
+    "exp": 3,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 8,
+    "exp": 2,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000000",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   },
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000000",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   },
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}"
+    ]
+   }
+  ],
+  "card_hidden:Bludgeon|AnyEnemy|enemies=0|idx=2": [
+   {
+    "seed": "1000000",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "forecast_cond_miss": [
+   {
+    "seed": "1000005",
+    "floor": 21,
+    "enemy": "Bowlbug (Rock)",
+    "round": 2,
+    "forecast": [
+     [
+      "HEADBUTT_MOVE",
+      1
+     ]
+    ],
+    "came": "STUNNED"
+   },
+   {
+    "seed": "1000005",
+    "floor": 21,
+    "enemy": "Slumbering Beetle",
+    "round": 4,
+    "forecast": [
+     [
+      "SNORE_MOVE",
+      1
+     ]
+    ],
+    "came": "ROLL_OUT_MOVE"
+   },
+   {
+    "seed": "1000005",
+    "floor": 23,
+    "enemy": "Bowlbug (Rock)",
+    "round": 2,
+    "forecast": [
+     [
+      "HEADBUTT_MOVE",
+      1
+     ]
+    ],
+    "came": "STUNNED"
+   }
+  ],
+  "card_select:cards": [
+   {
+    "seed": "1000005",
+    "floor": 28,
+    "eng": 6,
+    "exp": 5,
+    "legal": [
+     "{'toggle': 1}",
+     "{'toggle': 3}",
+     "{'toggle': 4}",
+     "{'toggle': 5}",
+     "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '0,2'}}"
+    ]
+   },
+   {
+    "seed": "1000005",
+    "floor": 28,
+    "eng": 6,
+    "exp": 4,
+    "legal": [
+     "{'toggle': 1}",
+     "{'toggle': 4}",
+     "{'toggle': 5}",
+     "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '0,2,3'}}"
+    ]
+   },
+   {
+    "seed": "1000005",
+    "floor": 31,
+    "eng": 6,
+    "exp": 5,
+    "legal": [
+     "{'toggle': 0}",
+     "{'toggle': 3}",
+     "{'toggle': 4}",
+     "{'toggle': 5}",
+     "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '1,2'}}"
+    ]
+   }
+  ],
+  "stuck": [
+   {
+    "seed": "1000005",
+    "decision": "card_select",
+    "cmd": "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '0,2,3,4,5'}}"
+   },
+   {
+    "seed": "1000020",
+    "decision": "card_select",
+    "cmd": "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '0,1,2,3,4'}}"
+   },
+   {
+    "seed": "1000020",
+    "decision": "card_select",
+    "cmd": "{'cmd': 'action', 'action': 'select_cards', 'args': {'indices': '0,1,2,3,4'}}"
+   }
+  ],
+  "rest_site:options": [
+   {
+    "seed": "1000015",
+    "floor": 40,
+    "eng": 2,
+    "exp": 1,
+    "legal": [
+     "{'cmd': 'action', 'action': 'choose_option', 'args': {'option_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000015",
+    "floor": 42,
+    "eng": 2,
+    "exp": 1,
+    "legal": [
+     "{'cmd': 'action', 'action': 'choose_option', 'args': {'option_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000006",
+    "floor": 24,
+    "eng": 2,
+    "exp": 1,
+    "legal": [
+     "{'cmd': 'action', 'action': 'choose_option', 'args': {'option_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=2": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=3": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000023",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Bash|AnyEnemy|enemies=0|idx=4": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=6": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Ultimate Strike|AnyEnemy|enemies=0|idx=7": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=8": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000049",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000049",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=2": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000023",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000023",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "card_hidden:Bash|AnyEnemy|enemies=0|idx=3": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=5": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "card_hidden:Ultimate Strike|AnyEnemy|enemies=0|idx=6": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=7": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=4": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   },
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}"
+    ]
+   }
+  ],
+  "card_hidden:Ultimate Strike|AnyEnemy|enemies=0|idx=5": [
+   {
+    "seed": "1000015",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "combat:potions": [
+   {
+    "seed": "1000030",
+    "floor": 4,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4, 'target_index"
+    ]
+   },
+   {
+    "seed": "1000030",
+    "floor": 4,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4, 'target_index"
+    ]
+   },
+   {
+    "seed": "1000030",
+    "floor": 4,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "potion_hidden:Fairy in a Bottle|Self|full=False": [
+   {
+    "seed": "1000030",
+    "floor": 4,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4, 'target_index"
+    ]
+   },
+   {
+    "seed": "1000030",
+    "floor": 4,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4, 'target_index"
+    ]
+   },
+   {
+    "seed": "1000030",
+    "floor": 4,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "potion_hidden:Blood Potion|AnyPlayer|full=True": [
+   {
+    "seed": "1000030",
+    "floor": 30,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4, 'target_index"
+    ]
+   },
+   {
+    "seed": "1000030",
+    "floor": 30,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000030",
+    "floor": 30,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2, 'target_index",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "forecast_fixed_miss": [
+   {
+    "seed": "1000035",
+    "floor": 48,
+    "enemy": "Test Subject #C{Count}",
+    "round": 3,
+    "forecast": [
+     [
+      "BITE_MOVE",
+      1
+     ]
+    ],
+    "came": "MULTI_CLAW_MOVE"
+   },
+   {
+    "seed": "1000045",
+    "floor": 48,
+    "enemy": "Test Subject #C{Count}",
+    "round": 3,
+    "forecast": [
+     [
+      "BITE_MOVE",
+      1
+     ]
+    ],
+    "came": "MULTI_CLAW_MOVE"
+   },
+   {
+    "seed": "1000006",
+    "floor": 28,
+    "enemy": "Thieving Hopper",
+    "round": 4,
+    "forecast": [
+     [
+      "NAB_MOVE",
+      1
+     ]
+    ],
+    "came": "STUNNED"
+   }
+  ],
+  "card_hidden:Body Slam|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000045",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000045",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000050",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   },
+   {
+    "seed": "1000023",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000023",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "potion_hidden:Fairy in a Bottle|Self|full=True": [
+   {
+    "seed": "1000016",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4, 'target_index",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000016",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000016",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3, 'target_index"
+    ]
+   }
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=3": [
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Twin Strike|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=4": [
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000056",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Twin Strike|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=2": [
+   {
+    "seed": "1000041",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}"
+    ]
+   },
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "card_hidden:Thrumming Hatchet|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Dark Shackles|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=2": [
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=3": [
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000044",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=4": [
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000046",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Taunt|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000056",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000044",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Ashen Strike|AnyEnemy|enemies=0|idx=2": [
+   {
+    "seed": "1000056",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   }
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=5": [
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Iron Wave|AnyEnemy|enemies=0|idx=4": [
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=6": [
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}"
+    ]
+   }
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=6": [
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=5": [
+   {
+    "seed": "1000007",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000009",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "card_hidden:Mind Blast|AnyEnemy|enemies=0|idx=3": [
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}"
+    ]
+   },
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   },
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=7": [
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=6": [
+   {
+    "seed": "1000052",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "forecast_roll_miss": [
+   {
+    "seed": "1000003",
+    "floor": 15,
+    "enemy": "Two-Tailed Rat",
+    "round": 3,
+    "forecast": [
+     [
+      "DISEASE_BITE_MOVE",
+      0.5
+     ],
+     [
+      "SCRATCH_MOVE",
+      0.5
+     ]
+    ],
+    "came": "CALL_FOR_BACKUP_MOVE"
+   },
+   {
+    "seed": "1000028",
+    "floor": 13,
+    "enemy": "Two-Tailed Rat",
+    "round": 3,
+    "forecast": [
+     [
+      "DISEASE_BITE_MOVE",
+      0.5
+     ],
+     [
+      "SCRATCH_MOVE",
+      0.5
+     ]
+    ],
+    "came": "CALL_FOR_BACKUP_MOVE"
+   }
+  ],
+  "card_hidden:Mind Blast|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=5": [
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=3": [
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=4": [
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   }
+  ],
+  "card_hidden:Strike|AnyEnemy|enemies=0|idx=5": [
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 1}}"
+    ]
+   },
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 7}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 9}}"
+    ]
+   }
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=5": [
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 6}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Pommel Strike|AnyEnemy|enemies=0|idx=4": [
+   {
+    "seed": "1000018",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "card_hidden:Perfected Strike|AnyEnemy|enemies=0|idx=2": [
+   {
+    "seed": "1000023",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ],
+  "potion_hidden:Beetle Juice|AnyEnemy|full=False": [
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   },
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   }
+  ],
+  "card_hidden:Cinder|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000004",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   }
+  ],
+  "card_hidden:Mad Science|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000009",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "card_hidden:Giant Rock|AnyEnemy|enemies=0|idx=0": [
+   {
+    "seed": "1000009",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000009",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "card_hidden:Giant Rock|AnyEnemy|enemies=0|idx=1": [
+   {
+    "seed": "1000009",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 3}}"
+    ]
+   },
+   {
+    "seed": "1000009",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}"
+    ]
+   }
+  ],
+  "potion_hidden:Potion-Shaped Rock|AnyEnemy|full=False": [
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 1}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 5}}"
+    ]
+   },
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 7}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 9}}"
+    ]
+   },
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "card_hidden:Setup Strike|AnyEnemy|enemies=0|idx=3": [
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 7}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 9}}"
+    ]
+   }
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=8": [
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 7}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 9}}"
+    ]
+   }
+  ],
+  "card_hidden:Anger|AnyEnemy|enemies=0|idx=7": [
+   {
+    "seed": "1000014",
+    "floor": 49,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 4}}"
+    ]
+   }
+  ],
+  "potion_hidden:Fire Potion|AnyEnemy|full=False": [
+   {
+    "seed": "1000049",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000049",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   },
+   {
+    "seed": "1000049",
+    "floor": 48,
+    "eng": 1,
+    "exp": 0,
+    "legal": [
+     "{'cmd': 'action', 'action': 'end_turn'}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 0}}",
+     "{'cmd': 'action', 'action': 'play_card', 'args': {'card_index': 2}}",
+     "{'cmd': 'action', 'action': 'use_potion', 'args': {'potion_index': 0}}"
+    ]
+   }
+  ]
+ }
+}
