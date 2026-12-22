@@ -2,8 +2,9 @@ Combat search (plan P4) commands for the engine, on top of sts2-cli fec723a + pa
 keep_room_saves {on}, get_room_save (the save in front of the current room, its map coordinate and the action
 commands since), rebuild {json (left out: the last one), col, row, actions, seed}: that fight once more in one command, only
 its last answer made, then everything hidden rolled anew from seed (= reseed {seed}: every RNG stream re-seeded in place,
-draw pile reshuffled); load_save keeps the saved "?" room odds (EnterAct had put them back to base, so a rebuilt "?" room
+draw pile and the order of the relics to come reshuffled, the open event's own stream and the run's seed for later ones new); load_save keeps the saved "?" room odds (EnterAct had put them back to base, so a rebuilt "?" room
 rolled another room type).
+A spent relic (Lava Rock, melted ones) shows as disabled after a load too: the game does not save that status.
 Build: "C:/Program Files/dotnet/dotnet.exe" build src/Sts2Headless/Sts2Headless.csproj (the SDK; .dotnet9 is a runtime only).
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-search.patch   then rebuild (CRLF sources).
 Checks: scripts/search_engine_check.py (replay equal, deterministic, reseed changes draws and rolls),
@@ -80,9 +81,8 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/Program.cs sts2-cli-1223s
              case "write_continue_save":
              {
                  var outputPath = cmd.TryGetProperty("path", out var op) ? op.GetString() : null;
-diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-1223s/src/Sts2Headless/RunSimulator.cs
 --- sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs	2026-12-23 04:46:34.005974700 +0900
-+++ sts2-cli-1223s/src/Sts2Headless/RunSimulator.cs	2026-12-23 05:11:41.012983900 +0900
++++ sts2-cli-1223s/src/Sts2Headless/RunSimulator.cs	2026-12-23 07:06:45.740770100 +0900
 @@ -261,6 +261,9 @@
      /// returns to the main menu (RunManager.CleanUp), and this simulator's own per-run state.</summary>
      private void ResetForNextRun()
@@ -93,7 +93,7 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
          if (_runState == null) return;  // first run of this process (CleanUp itself skips a cleared manager)
          RunManager.Instance.CleanUp(graceful: true);
          _syncCtx.Pump();
-@@ -663,6 +666,98 @@
+@@ -663,6 +666,108 @@
          return d;
      }
  
@@ -163,6 +163,8 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
 +    // real run's future (draws, enemy move rolls, random card effects). Only for a copy of the fight: the run's
 +    // own future after the fight changes too. ponytail: the whole draw pile is reshuffled, so a card an effect
 +    // put on top loses its known place (search then plays a little worse, it never learns the real order).
++    // Also what the save had rolled beforehand: the order of the relics to come, the open event's own stream and the
++    // seed later streams are made from. Not re-rolled: the encounters and events behind the map's rooms.
 +    public Dictionary<string, object?> Reseed(ulong seed)
 +    {
 +        try
@@ -173,6 +175,14 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
 +            foreach (var p in _runState.Players)
 +                foreach (var t in Enum.GetValues<MegaCrit.Sts2.Core.Entities.Rngs.PlayerRngType>())
 +                    p.PlayerRng.GetRng(t).LoadFromSerializable(new MegaCrit.Sts2.Core.Random.Rng(seed, "reseed_player_" + t).ToSerializable());
++            typeof(RunRngSet).GetField("<Seed>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(_runState.Rng, seed);
++            var relics = new MegaCrit.Sts2.Core.Random.Rng(seed, "reseed_relics");
++            var deques = typeof(RelicGrabBag).GetField("_deques", BindingFlags.NonPublic | BindingFlags.Instance)!;
++            foreach (var bag in _runState.Players.Select(p => p.RelicGrabBag).Append(_runState.SharedRelicGrabBag))
++                foreach (var kv in (Dictionary<MegaCrit.Sts2.Core.Entities.Relics.RelicRarity, List<RelicModel>>)deques.GetValue(bag)!)
++                    MegaCrit.Sts2.Core.Extensions.ListExtensions.UnstableShuffle(kv.Value, relics);
++            if (_runState.CurrentRoom is EventRoom)
++                RunManager.Instance.EventSynchronizer?.GetLocalEvent()?.Rng.LoadFromSerializable(new MegaCrit.Sts2.Core.Random.Rng(seed, "reseed_event").ToSerializable());
 +            int reshuffled = 0;
 +            var pcs = _runState.Players[0].PlayerCombatState;
 +            var drawList = pcs?.DrawPile == null ? null : GetBackingList<CardModel>(pcs.DrawPile, "_cards");
@@ -192,7 +202,7 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
      public Dictionary<string, object?> SetDrawOrder(List<string> cardIds)
      {
          try
-@@ -759,6 +854,16 @@
+@@ -759,6 +864,16 @@
                      _runState.ExtraFields.StartedWithNeow = false;
                  Await(RunManager.Instance.EnterAct(_runState.CurrentActIndex, doTransition: false));
                  _syncCtx.Pump();
@@ -209,7 +219,7 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  Log($"Entered Act {_runState.CurrentActIndex}");
  
                  if (shouldResumeInitialNeow && _runState.Map?.StartingMapPoint != null)
-@@ -1170,6 +1275,7 @@
+@@ -1170,6 +1285,7 @@
  
          // Call EnterMapCoord directly (same as what MoveToMapCoordAction does in TestMode)
          // This avoids the action executor which can swallow errors silently.
@@ -217,7 +227,7 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
          Await(RunManager.Instance.EnterMapCoord(coord));
          _syncCtx.Pump();
          WaitForActionExecutor();
-@@ -1917,6 +2023,7 @@
+@@ -1917,6 +2033,7 @@
          _pendingRewards = null;
          WaitForActionExecutor();
          _syncCtx.Pump();
@@ -225,7 +235,7 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
          Await(RunManager.Instance.EnterMapCoord(map.SecondBossMapPoint.coord));
          _syncCtx.Pump();
          WaitForActionExecutor();
-@@ -2360,6 +2467,7 @@
+@@ -2360,6 +2477,7 @@
          // Track last known HP for accurate game_over reporting (BUG-005)
          if (player.Creature != null && player.Creature.CurrentHp > 0)
              _lastKnownHp = player.Creature.CurrentHp;
@@ -233,3 +243,14 @@ diff -ru -x bin -x obj sts2-cli-1223b/src/Sts2Headless/RunSimulator.cs sts2-cli-
  
          // Alive enemies in the same order play_card's AnyEnemy targeting uses, so
          // damage_by_target[i].target_index aligns with the target_index clients pass.
+@@ -3445,7 +3563,9 @@
+     {
+         int? counter = null;
+         try { if (r.ShowCounter) counter = r.DisplayAmount; } catch { }
+-        return (counter, r.Status, r.IsUsedUp);
++        // The game sets Disabled when a relic melts or is spent and does not save it: a loaded run showed it as working.
++        bool spent = r.IsMelted || r.IsUsedUp || r is MegaCrit.Sts2.Core.Models.Relics.LavaRock { HasTriggered: true };
++        return (counter, spent ? MegaCrit.Sts2.Core.Entities.Relics.RelicStatus.Disabled : r.Status, r.IsUsedUp);
+     }
+ 
+     // The deck, the piles and the relics go out with every answer and hardly ever change (12-23: 80% of an answer, 90% of

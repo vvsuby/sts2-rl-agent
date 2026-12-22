@@ -38,11 +38,10 @@ def test_a_copy_plays_through_card_choices():
     assert s._rollout(shell, 0) == 3 * 1.0 + 5.0 and shell.at == 4
 
 
-def test_outside_a_fight_a_copy_plays_on_to_the_map_and_from_the_map_into_the_room():
+def test_outside_a_fight_a_copy_plays_on_to_the_map():
     s, shell = Search(lambda env, e: (np.array([1.0, 0.0]), 5.0)), Shell()
     shell._in_combat, shell.states = False, [{"decision": d} for d in ("card_reward", "rest_site", "map_select", "shop", "shop", "map_select")]
     assert s._rollout(shell, 0) == 2 * 1.0 + 5.0 and shell.at == 2
-    assert s._rollout(shell, 0) == 1.0 + 5.0 and shell.at == 3
 
 
 def test_another_move_is_played_only_if_clearly_better():
@@ -64,6 +63,9 @@ def test_another_move_is_played_only_if_clearly_better():
     for more, want in ((0.01, 1), (0.02, 0)):  # log(0.6 / 0.3) = 0.69 against 0.5 and 1
         scores = {8: iter([1.0] * 2), 7: iter([1.0 + more] * 2), 9: iter([0.0] * 2)}
         assert s.choose(env, e, logits) == want and s.last[2].shape == (3, 2)  # no dice on the way: two worlds are enough
+    for hidden in ({"decision": "map_select"}, {"decision": "crystal_sphere"}, {"decision": "card_reward", "context": {"room_type": "Boss"}}):
+        env._state = hidden  # what comes was rolled beforehand: a copy would show it
+        assert s.choose(env, e, logits) is None
 
 
 def test_the_lesson_raises_the_move_that_scored_better():

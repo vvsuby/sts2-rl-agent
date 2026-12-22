@@ -3,14 +3,17 @@ keep_room_saves / get_room_save / reseed.
 
 1. replay: the room save + the same commands rebuild the real fight exactly (state JSON equal);
 2. control: without reseed, one more turn stays equal (the engine is deterministic);
-3. reseed: after reseed the draw order, the next hand and the enemies' next rolls differ from the real run.
+3. reseed: after reseed the draw order, the next hand and the enemies' next rolls differ from the real run;
+4. ... and so does the order of the relics to come, which the game shuffles once at the start of a run.
 Run from the repository root:  python scripts/search_engine_check.py SEED [N_ACTIONS] [FIGHT] [N_RESEEDS]
 (STS2_CLI_DIR at an engine built with patches/sts2-cli-search.patch)."""
 import copy
 import json
 import logging
+import os
 import random
 import sys
+import tempfile
 
 sys.path.insert(0, ".")
 logging.disable(logging.WARNING)
@@ -142,6 +145,18 @@ for r in range(int(sys.argv[4]) if len(sys.argv) > 4 else 6):
     print(f"3. reseed {1000 + r} ({rr.get('reshuffled')} cards reshuffled): " + " | ".join(
         f"turn {k + 2}: hand {'=' if a['hand'] == b2['hand'] else 'differs'}, intents {'=' if a['intents'] == b2['intents'] else 'differ'}"
         for k, (a, b2) in enumerate(zip(tt, real_turns))))
+bags = []
+for r in (None, 1000, 1001):
+    c, st = rebuild()
+    if r is not None:
+        c.request({"cmd": "reseed", "seed": r})
+    with tempfile.TemporaryDirectory() as tmp:
+        c.request({"cmd": "write_continue_save", "path": os.path.join(tmp, "x.save")})
+        save = json.load(open(os.path.join(tmp, "x.save"), encoding="utf-8"))
+    c.close()
+    bags.append([save["shared_relic_grab_bag"], save["players"][0]["relic_grab_bag"]])
+flat = lambda x: sorted(json.dumps(x).replace('"', "").replace("[", " ").replace("]", " ").replace(",", " ").split())
+print("4. relics to come: same ones", all(flat(b) == flat(bags[0]) for b in bags), "| another order each time", len({json.dumps(b) for b in bags}) == 3)
 print(f"summary: replay {'OK' if not d else 'DIFFERS'}, control {'OK' if not d2 else 'DIFFERS'}, "
       f"turns compared {total}: hands equal to the real run {same_hand}, enemy intents equal {same_intents}")
 env.close()

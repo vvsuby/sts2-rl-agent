@@ -4,8 +4,8 @@ The real engine keeps the save in front of the room and the action commands sinc
 (patches/sts2-cli-search.patch, keep_room_saves). A second engine rebuilds the fight from them (rebuild) and re-samples
 everything the player cannot know (draw order, enemy move rolls, random effects), so no copy follows the real run's
 future. Each of the candidates is played in the same W worlds, and the policy plays on to the start of the next turn (or
-the fight's end; outside fights to the map, from the map to the next room's first decision); score = the rewards on the
-way + the value there (the return the value head was trained on, gamma 1).
+the fight's end; outside fights to the map); score = the rewards on the way + the value there (the return the value head
+was trained on, gamma 1).
 
 The real env must have the training rewards (reward_shaping=True, the run's rewards file): the HP part of the
 return is shaped, so the value alone would favour the copy that lost HP. Both engines are built with the patch.
@@ -26,6 +26,9 @@ from sts2_env.game.client import GameClient
 logger = logging.getLogger(__name__)
 _NOT_COPIED = ("_client", "_spare")  # engine processes stay with their env
 _SAME = ("player", "hand", "enemies", "energy", "round", "decision")  # rebuilt fight must match the real one here
+# Decisions whose outcome was rolled beforehand and cannot be rolled anew in a copy: the encounters and events behind the
+# map's rooms, what lies under the sphere. Neither is the ancient after an act's boss: nothing is searched in its room.
+_ROLLED = ("map_select", "crystal_sphere")
 
 
 def keep_room_saves(env) -> None:
@@ -56,8 +59,8 @@ class Search:
     def choose(self, env, e: dict, logits: np.ndarray) -> int | None:
         """Index into e["cand_action"] of the move to play, or None (play the policy's own)."""
         self.last = None
-        fight = env._in_combat
-        if not fight and not self.tau:
+        fight, st = env._in_combat, env._state or {}
+        if not fight and (not self.tau or st.get("decision") in _ROLLED or (st.get("context") or {}).get("room_type") == "Boss"):
             return None
         p = np.exp(logits - logits.max())
         p /= p.sum()
@@ -136,13 +139,13 @@ class Search:
 
     def _rollout(self, shell, action: int) -> float:
         """Score of *action* in this copy: the policy plays on to the next turn's first move, or past the fight; outside
-        fights to the map or a fight, and from the map only into the room."""
+        fights to the map or a fight."""
         st = shell._state or {}
-        fight, turn, on_map = shell._in_combat, st.get("round"), st.get("decision") == "map_select"
+        fight, turn = shell._in_combat, st.get("round")
         _, total, term, trunc, _ = shell.step(action)
         for _ in range(self.max_rollout):
             st = shell._state or {}
-            if term or trunc or on_map or shell._in_combat != fight or (not fight and st.get("decision") == "map_select"):
+            if term or trunc or shell._in_combat != fight or (not fight and st.get("decision") == "map_select"):
                 break
             # A card choice carries no round: play through it. Stopping there (until 12-22) cut the look-ahead short,
             # and the open choice broke every later fight rebuilt on that engine (the "13% mismatches" of 12-21).
