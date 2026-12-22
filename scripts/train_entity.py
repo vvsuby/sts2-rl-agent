@@ -1267,9 +1267,12 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     if getattr(model, "gain", None) is not None and grp.any():  # --pick-gain: the change behind a pick, less what the policy's mix was
         gain_goal, mask = adv.to(dev, torch.float32), grp.to(dev)  # expected to bring: the value reads the same run differently on
         mix, own = _expected_gain(model, obs, np.flatnonzero(grp.numpy()), k_all, offsets)  # each kind of screen, whatever is picked
-        for name, x in (("ev_mix", mix), ("ev_gain", own)):
-            ev[name] = 1 - float(((gain_goal - x)[mask] ** 2).mean() / ((gain_goal[mask] ** 2).mean() + 1e-8))
-        adv = torch.where(grp, adv - mix.cpu().to(adv.dtype), adv)
+        y, m = gain_goal[mask], mix[mask]
+        c = float(((y - y.mean()) * (m - m.mean())).mean() / (m.var(correction=0) + 1e-8))  # as much of it as helps: a young
+        mix *= min(max(c, 0.0), 1.0)  # value moves faster than the head can follow, and the whole of it then added noise
+        for name, x in (("ev_mix", mix), ("ev_gain", own)):  # how much of the changes behind picks was foreseen: by it, and by
+            ev[name] = 1 - float((y - x[mask]).var() / (y.var() + 1e-8))  # what the head said of the pick itself
+        adv = torch.where(grp, adv - mix.cpu(), adv)
     for name, g in (("ev_ooc", grp), ("ev_combat", ~grp)):  # --ooc-chain: the two chains are normalized apart
         if g.sum() > 1:
             ev[name] = 1 - float((ret[g] - val[g]).var() / (ret[g].var() + 1e-8))
