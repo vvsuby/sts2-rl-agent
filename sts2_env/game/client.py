@@ -94,7 +94,9 @@ class GameClient:
             stderr=open(os.environ["STS2_ENGINE_LOG"], "a", encoding="utf-8") if os.environ.get("STS2_ENGINE_LOG") else subprocess.DEVNULL,
             bufsize=1 << 16,  # an answer (~19 KB) in one read
             cwd=str(self.cli_dir),
+            env={**os.environ, "STS2_DELTA": "1"},  # see _fill
         )
+        self._kept = {}
         self._finalizer = weakref.finalize(self, self._proc.kill)
         self._gave_up = False
         global _watchdog
@@ -129,9 +131,23 @@ class GameClient:
                 raise GameEngineError(f"no engine response within {timeout:.0f}s" if self._gave_up else "engine process exited")
             if line.startswith(b"{"):
                 try:
-                    return json.loads(line.decode("utf-8", "replace"))
+                    ans = json.loads(line.decode("utf-8", "replace"))
                 except json.JSONDecodeError:
                     continue  # engine log line that happens to start with "{"
+                self._fill(ans, ("draw_pile", "discard_pile", "exhaust_pile"))
+                self._fill(ans.get("player") or {}, ("deck", "relics"))
+                return ans
+
+    def _fill(self, d: dict, names: tuple) -> None:
+        """STS2_DELTA: the engine sends 0 for a list that is the same as in its last answer that had it (the deck alone
+        is 60% of an answer). An engine that does not know the setting sends the lists."""
+        for k in names:
+            v = d.get(k)
+            if v is not None:
+                if v == 0:
+                    d[k] = self._kept[k]
+                else:
+                    self._kept[k] = v
 
     def _give_up(self) -> None:
         """The watchdog's: end the engine, so that the read of its answer ends."""

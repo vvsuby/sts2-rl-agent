@@ -145,6 +145,12 @@ asked (`FastHooks.cs`). The export and the JSON took more than half of the rest.
 | first 20 runs of a process | 3.1 ms | 1.8 ms |
 | after 60 runs | 1.4 ms, 399 MB | 0.6 ms, 111 MB |
 
+Since 12-23 (warm process, two engines side by side with the 12-22 copy) it takes 0.36 ms instead of
+0.69: the walks over all listeners leave out models without any hook, the map's path pruning makes
+each piece of path once, and the text of a card or relic is kept until the card changes. The client
+sets `STS2_DELTA=1`: deck, relics and piles come as `0` when they are the same as last time (58% of
+an answer was the deck, 93% of the time unchanged) and `GameClient._fill` puts the last ones back.
+
 The fast copy does not grow with play, so one process can serve many runs and keep the code .NET
 has compiled well. Train with `STS2_CLI_DIR=<the copy> STS2_LEAN=1 STS2_REUSE_RUNS=500`:
 `STS2_LEAN` leaves out rules texts the agent does not read. It holds `sts2-cli-priv.patch` as well.
