@@ -40,6 +40,7 @@ def encode(enc: nn.TransformerEncoder, x: torch.Tensor, mask: torch.Tensor) -> t
 
 class EntityPolicy(nn.Module):
     half = False  # the encoder in bf16, the rest in float32: train_entity's acting copy under --amp
+    critic_pull = 1.0  # share of the critic's (and the boss head's) gradient that reaches the shared body (train_entity --critic-pull)
 
     def __init__(self, d: int = 128, layers: int = 4, heads: int = 4, hl_bins: int = 0, hl_range=(-4.0, 12.0),
                  priv: bool = False, gain: bool = False):
@@ -176,10 +177,13 @@ class EntityPolicy(nn.Module):
                     return torch.softmax(vl, -1) @ self.hl_centers, vl
             return torch.where(combat, self.value(x).squeeze(-1), self.value_ooc(x).squeeze(-1)), None
 
-        gv = g
+        def weak(x):  # the same number; of the critic's gradient only critic_pull goes further back
+            return x if self.critic_pull == 1 else x.detach() + self.critic_pull * (x - x.detach())
+
+        gv = g = weak(g)  # the logits are done: from here on only the critic and the boss head read g
         if self.priv and "p_mask" in b:  # the critic's input only: logits and the boss head read g
             n = b["p_mask"].shape[1]
-            keys = torch.cat([self.priv_pos.weight[:1].expand(B, 1, -1), self._embed(b, "p_") + self.priv_pos.weight[1:n + 1]], 1)
+            keys = torch.cat([self.priv_pos.weight[:1].expand(B, 1, -1), weak(self._embed(b, "p_")) + self.priv_pos.weight[1:n + 1]], 1)
             ignore = torch.cat([torch.zeros_like(b["p_mask"][:, :1]), ~b["p_mask"]], 1)
             att = self.priv_attn(g.unsqueeze(1), keys, keys, key_padding_mask=ignore, need_weights=False)[0].squeeze(1)
             gv = g + b["p_mask"].any(-1, keepdim=True) * self.priv_out(torch.cat([g, att], -1))

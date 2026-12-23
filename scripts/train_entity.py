@@ -1023,6 +1023,7 @@ def ppo(a) -> None:
         model.cand_num.requires_grad_(False)
     if not a.obs_v3:  # observation v3 stays unused unless asked for (its layer stays 0): older runs resume unchanged
         model.num3.requires_grad_(False)
+    model.critic_pull = getattr(a, "critic_pull", 1.0)
     opt = (AdamMuon(model, a.lr, a.muon) if a.muon else
            torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=a.lr, weight_decay=0.0))
     run = Run(a, model, opt, "ppo")
@@ -1581,6 +1582,9 @@ def main() -> None:
                        help="privileged critic: in fights the value heads also read the next cards of the draw pile "
                             "(engine sts2-cli-priv as STS2_CLI_DIR; this sets STS2_PRIVILEGED=1 for its engines); "
                             "the policy never does. Start the run with fork_run.py --priv")
+        p.add_argument("--critic-pull", type=float, default=1.0,
+                       help="share of the critic's and the boss head's gradient that reaches the body they share with the policy (their own "
+                            "layers learn in full): a young critic errs much and pulled five times as hard as the policy (12-23)")
         p.add_argument("--seed", type=int, default=0)
         p.add_argument("--resume", action="store_true", help="continue from <out>/last.pt (model + optimizer)")
         p.add_argument("--min-free-gb", type=float, default=3.0, help="save and stop below this much free RAM")

@@ -980,6 +980,32 @@ def test_priv_critic_reads_the_draw_order_and_the_policy_never_does():
     assert (v[:n] != v0[:n]).all() and torch.equal(v[n:], v0[n:])
 
 
+def test_critic_pull_weakens_only_the_critics_pull_on_the_shared_body():
+    """--critic-pull: the outputs and the critic's own gradients stay the same; the body gets that share of the critic's gradient and
+    all of the policy's."""
+    fights, priv = _fights_with_draw_order()
+    b = collate([encode_entities(s, legal_actions(s)) for s in priv])
+    torch.manual_seed(0)
+    m = EntityPolicy(d=32, layers=1, heads=2, priv=True)
+    m.priv_out[2].weight.data.normal_()
+    grads, outs = {}, {}
+    for pull in (1.0, 0.25, 0.0):
+        m.critic_pull = pull
+        for part in ("critic", "policy"):
+            m.zero_grad()
+            l, v, boss, plain, _ = m(b, aux=True, plain=True)
+            (v.sum() + boss.sum() + plain.sum() if part == "critic" else torch.log_softmax(l, -1)[:, 0].sum()).backward()
+            grads[pull, part] = {n: q.grad.clone() if q.grad is not None else torch.zeros_like(q) for n, q in m.named_parameters()}
+            outs[pull] = torch.cat([l.flatten(), v, boss, plain]).detach()
+    own = ("value.", "value_ooc.", "boss_head.", "priv_")
+    for pull in (0.25, 0.0):
+        assert torch.equal(outs[1.0], outs[pull])
+        for n, g in grads[1.0, "critic"].items():
+            assert torch.allclose(grads[pull, "critic"][n], g * (1 if n.startswith(own) else pull), atol=1e-4), n
+            assert torch.equal(grads[pull, "policy"][n], grads[1.0, "policy"][n]), n
+    assert grads[1.0, "critic"]["enc.layers.0.linear1.weight"].abs().sum() > 0
+
+
 def test_priv_values_replace_the_fight_values_before_the_advantages():
     import contextlib
     import sys
