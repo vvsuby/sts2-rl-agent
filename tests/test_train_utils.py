@@ -64,14 +64,15 @@ def test_old_runs_leave_memory_but_stay_counted(tmp_path, monkeypatch):
 
 
 def test_a_resumed_run_takes_the_rate_it_is_given(tmp_path):
-    """... and with --kl-target, which steers it, the one it had."""
+    """... and with --kl-target, which steers it, the one it had: also from a checkpoint older than the newest KEEP_ALIVE option."""
     from types import SimpleNamespace as NS
 
     import torch
-    model = torch.nn.Linear(1, 1)
-    model.config = {}
+    from sts2_env.game.entity_model import EntityPolicy
+    model = EntityPolicy(d=32, layers=2, heads=2)
     old = torch.optim.Adam(model.parameters(), lr=3e-4)
-    torch.save({"state": model.state_dict(), "opt": old.state_dict(), "meta": {}}, tmp_path / "last.pt")
+    state = {k: v[:-1] if k == "alive_bias" else v for k, v in model.state_dict().items()}
+    torch.save({"state": state, "opt": old.state_dict(), "meta": {}}, tmp_path / "last.pt")
     for target, lr in ((0.0, 1e-4), (0.006, 3e-4)):
         a = NS(out=str(tmp_path), resume=True, seed=0, kl_target=target)
         opt = torch.optim.Adam(model.parameters(), lr=1e-4)

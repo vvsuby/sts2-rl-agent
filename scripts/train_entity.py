@@ -951,7 +951,7 @@ class Run:
             if unexpected or any(not k.startswith(ZERO_INIT) for k in missing):
                 raise RuntimeError(f"{last}: missing {missing}, unexpected {unexpected}")
             frozen = {n for n, q in model.named_parameters() if not q.requires_grad}
-            same = all(v.shape == ck["state"][k].shape for k, v in model.state_dict().items() if k in ck["state"])
+            same = all(v.shape == ck["state"][k].shape for k, v in model.named_parameters() if k in ck["state"])
             # Adam's moments only fit the same parameters: a fork with a new head (--pick-gain) starts them over
             fits = "opt" in ck and same and all(k in frozen for k in missing) and _groups(ck["opt"]) == _groups(opt.state_dict())
             if fits:
