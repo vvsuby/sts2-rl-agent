@@ -15,6 +15,7 @@ COMBAT_CKPT: this checkpoint plays the decisions inside a fight, CKPT the rest (
 Same seeds and greedy play as train_entity.py eval, so results pair seed by seed.
 On a GPU no other Python process computes on, one model there answers EVAL_GPU engines (default 44; 0 = never, use the
 WORKERS, each with its own model on the CPU): 2,400 runs in minutes instead of 25. If that fails, the WORKERS play.
+STS2_STALL=20: a fight without a new low of the enemies' HP for 20 turns is lost ("stalled" in the results; for young networks).
 """
 import json
 import logging

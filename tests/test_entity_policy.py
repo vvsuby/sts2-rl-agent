@@ -723,6 +723,46 @@ def test_an_offset_moved_after_the_play_shows_as_the_played_choices_first_ratio(
     assert _ppo_update(model, opt, data * 2 + data[:1], a, "cpu", None)["steps_taken"] == 2
 
 
+def test_floor_own_ends_the_race_between_the_offset_and_the_policy():
+    """--floor-own: a shop decision as a bandit, card removal is worth 1 less than the rest, outcomes with noise 1. The offset has
+    it played 5% of the time; without the rule its own log-probability falls for good, with it stays near the rule's share."""
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, "scripts")
+    from train_entity import _ppo_update, hold_open, spare
+    s = json.loads(json.dumps(STATES["shop"]))
+    s["player"] = {**(s.get("player") or {}), "gold": 999}
+    e = encode_entities(s, legal_actions(s))
+    n, R = len(e["cand_flag"]), e["cand_flag"].tolist().index(3)
+
+    def run(own):
+        torch.manual_seed(0)
+        rng = np.random.default_rng(0)
+        model = EntityPolicy(**SIZES["student"])
+        opt = torch.optim.AdamW(model.parameters(), lr=3e-4)
+        a = SimpleNamespace(epochs=1, minibatch=96, clip=0.2, vf_coef=0.0, ent_coef=0.05, floor_own=own)
+        for _ in range(45):
+            with torch.no_grad():
+                lp = torch.log_softmax(model(collate([e]))[0][0, :n].double(), -1).numpy()
+            p = np.exp(lp) / np.exp(lp).sum()
+            data = [{"obs": e, "k": int(k), "logp": float(lp[k]), "adv": float(rng.normal() - (k == R) + p[R]), "ret": 0.0}
+                    for k in rng.choice(n, 96, p=p)]
+            _ppo_update(model, opt, data, a, "cpu", None)
+            model.alive_bias[3] = hold_open(float(model.alive_bias[3]), float(p[R]), floor=0.05, most=40.0)
+        with torch.no_grad():
+            model.alive_bias[3] = 0.0
+            return float(torch.log_softmax(model(collate([e]))[0][0], -1)[R])
+    raced, held = run(0.0), run(0.005)
+    assert raced < -9 and held > -7.5
+    # by hand: row 0 plays the option and it paid, row 1 plays it and it did not, row 2 plays another one, row 3's option is likely
+    z = torch.tensor([[0.0, -9.0], [0.0, -9.0], [0.0, -9.0], [0.0, -1.0]], requires_grad=True)
+    flag, k, A = torch.tensor([[0, 3]] * 4), torch.tensor([1, 1, 0, 1]), torch.tensor([1.0, -1.0, 1.0, -1.0])
+    out, adv = spare(z, torch.zeros(4, 2), flag, k, A, 0.005)
+    assert adv.tolist() == [1.0, 0.0, 1.0, -1.0] and torch.equal(out, z)
+    (-(torch.log_softmax(out, -1).gather(1, k[:, None])[:, 0] * adv).sum()).backward()
+    assert z.grad[0, 1] < 0 and z.grad[1:3, 1].abs().sum() == 0 and z.grad[3, 1] > 0  # up, left alone twice, down as ever
+
+
 def test_curriculum_follows_the_win_rate(tmp_path):
     import sys
     sys.path.insert(0, "scripts")

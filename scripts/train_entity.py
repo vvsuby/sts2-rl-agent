@@ -1180,7 +1180,7 @@ def health(model, obs: Flat, start, n: int = 512) -> dict:
     return {**out, "res": res, "kl_start": kl / len(ids), "same_start": same / len(ids)}
 
 
-def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: float = 2.0) -> float:
+def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: float = 2.0, most: float = 20.0) -> float:
     """--floor: the logit offset of an entities.KEEP_ALIVE option after one update in which the policy gave
     it the mean probability *p* where it was offered. The offset moves by gain * log(floor / p), at most
     max_step, and never below 0: it climbs until the option is tried about *floor* of the time, and
@@ -1188,7 +1188,19 @@ def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: 
     No reward is attached: what the option earns decides whether PPO takes it up.
     (A loss term for the same purpose overshot: Adam's momentum carried 5% to 60% in two updates, 12-18.)"""
     step = gain * (np.log(floor) - np.log(max(p, 1e-9)))
-    return float(min(max(bias + min(max(step, -max_step), max_step), 0.0), 20.0))
+    return float(min(max(bias + min(max(step, -max_step), max_step), 0.0), most))
+
+
+def spare(logits, bent, flag, k, A, own: float):
+    """--floor-own: (logits, advantages) for the policy loss that leave a KEEP_ALIVE option alone once the policy's own logits,
+    without the offset *bent*, give it less than *own*: neither its bad outcomes nor the others' good ones push it down any
+    further; where it was played (index *k* per row) and paid, it rises as ever. Without this the two raced: the offset kept the
+    option at 5%, so every update took its own logit lower, to -31 for an Elite and -20 for card removal after 5M decisions
+    from scratch (12-23), and greedy play, which has no offset, could never come back to it."""
+    low = (flag > 0) & (torch.log_softmax(logits - bent, -1) < np.log(own))
+    played = low.gather(1, k[:, None])[:, 0]
+    logits = torch.where(low & ~(played & (A > 0))[:, None], logits.detach(), logits)
+    return logits, torch.where(played, A.clamp(min=0), A)
 
 
 def hold_all_open(offsets, stats: dict, a) -> None:
@@ -1197,7 +1209,8 @@ def hold_all_open(offsets, stats: dict, a) -> None:
     for i, name in enumerate(KEEP_ALIVE, start=1):
         floor = getattr(a, "floor_commit", 0.0) if name == "commit" else a.floor
         if floor > 0 and "p_" + name in stats:
-            offsets[i] = hold_open(float(offsets[i]), stats["p_" + name], floor, a.floor_gain)
+            offsets[i] = hold_open(float(offsets[i]), stats["p_" + name], floor, a.floor_gain,
+                                   most=40.0 if getattr(a, "floor_own", 0.0) else 20.0)  # with it 3 is enough; more to fetch back one lost before
         stats["bias_" + name] = float(offsets[i])
 
 
@@ -1343,11 +1356,15 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 logits, value = res_m[0], res_m[1]
                 boss_logit = res_m[2] if aux_coef else None
                 i_vl = 2 + bool(aux_coef)  # then the value logits (--hl-bins), then the plain critic's (--priv-critic)
-                logp_all = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0))
-                logp = logp_all.gather(1, k_all[sel][:, None]).squeeze(1)
+                logp_all = lp = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0))
+                A = adv[sel]
+                if getattr(a, "floor_own", 0.0):
+                    bent = (offsets[sel] if held else model.alive_bias.expand(len(sel), -1)).gather(1, b["cand_flag"])
+                    z, A = spare(logits.float(), bent, b["cand_flag"], k_all[sel], A, a.floor_own)
+                    lp = mixed_log_softmax(z, b["explore"], getattr(a, "explore_eps", 0.0))  # the same numbers, other gradients
+                logp = lp.gather(1, k_all[sel][:, None]).squeeze(1)
                 log_ratio = logp - logp_old[sel]
                 ratio = torch.exp(log_ratio)
-                A = adv[sel]
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
                 goal = ret_all[sel]  # what the critic learns
                 if pull:
@@ -1635,6 +1652,9 @@ def main() -> None:
                            help="with --floor and --commit-frac: the same for taking or buying a committed card the deck "
                                 "does not hold yet, e.g. 0.5; 0 = off")
             p.add_argument("--floor-gain", type=float, default=0.5)
+            p.add_argument("--floor-own", type=float, default=0.0,
+                           help="with --floor: once the policy itself, without the offset, gives such an option less than this, bad "
+                                "outcomes no longer push it down (spare), e.g. 0.005; 0 = off")
             p.add_argument("--asc-curriculum", action="store_true",
                            help="fresh runs across ascensions, around the highest one still won often enough (Curriculum)")
             p.add_argument("--asc-win", type=float, default=0.15, help="win rate an ascension needs to be the frontier")
