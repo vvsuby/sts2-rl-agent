@@ -228,7 +228,8 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
             conn.send((traj, flatten([t.pop("obs") for t in traj]) if traj else None, value, spent))
 
     threading.Thread(target=sender, daemon=True).start()
-    traj, epoch = [], int(S["epoch"][0])
+    traj, epoch = [], 0  # not the epoch of now: an engine that starts after the first cut owes that one too (else it counted as
+    # late in every cut, and each cut waited out its grace of 0.3 s for it: 2 of 56 engines, 8 of 72, until 12-23)
     # seconds: waiting for the model (of that: asked -> a forward took the row, answered -> awake), in a step, in a step that ended a run
     spent = {"model": 0.0, "queue": 0.0, "wake": 0.0, "step": 0.0, "end": 0.0, "longest": 0.0}  # longest: one step
     while True:
