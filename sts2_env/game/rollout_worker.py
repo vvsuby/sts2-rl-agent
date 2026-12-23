@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, PRIV_KEYS, STAT_SLOTS, T as TYPE
+from sts2_env.game.entities import CAND_DIM, KEEP_ALIVE, NUMS, NUMS_ROOM, PRIV_KEYS, STAT_SLOTS, T as TYPE
 
 BOSS_SAVES_KEPT = 4000  # newest saves kept in the folder (~70 KB each)
 # What the practice fights are (train_entity --practice), by save group: a1-a4 the bosses, a5-a7 an Elite of act 1, 2, 3, a8-a10 a
@@ -172,7 +172,7 @@ def option_kinds(s: dict, cmds: list[dict], fight: bool) -> np.ndarray:
     return np.array([OPTION.get(name(c.get("action"), c.get("args") or {}), rest) for c in cmds], np.int64)
 
 
-def against(kinds: np.ndarray, logits: np.ndarray, k: int, flag: np.ndarray, keep: float) -> np.ndarray:
+def against(kinds: np.ndarray, logits: np.ndarray, k: int, flag: np.ndarray, keep) -> np.ndarray:
     """The kind played minus how likely each kind was: on average 0 in every state, whatever the state."""
     p = np.exp(behaviour(logits, 0.0, flag, keep))
     u = -np.bincount(kinds, p / p.sum(), len(OPTIONS))
@@ -180,20 +180,26 @@ def against(kinds: np.ndarray, logits: np.ndarray, k: int, flag: np.ndarray, kee
     return u.astype(np.float32)
 
 
-def behaviour(logits: np.ndarray, eps: float, flag: np.ndarray | None, keep: float) -> np.ndarray:
+def least(keep) -> np.ndarray:
+    """train_entity --keep as the least probability of a candidate by its cand_flag; a number: every flagged one's."""
+    return np.array(keep if np.ndim(keep) else [0.0] + [keep] * len(KEEP_ALIVE))
+
+
+def behaviour(logits: np.ndarray, eps: float, flag: np.ndarray | None, keep) -> np.ndarray:
     """What the worker draws from: log-softmax of the logits, the flagged candidates at least *keep* of it
-    (entity_model.raised), a share eps of it uniform (entity_model.mixed_log_softmax)."""
+    (least, entity_model.raised), a share eps of it uniform (entity_model.mixed_log_softmax)."""
     lp = logits.astype(np.float64)
     lp -= lp.max()
     lp -= np.log(np.exp(lp).sum())
-    if keep > 0 and (low := (flag > 0) & (lp < np.log(keep))).any():
-        lp = np.where(low, np.log(keep), lp - np.log(np.exp(lp[~low]).sum()) + np.log1p(-keep * low.sum()))
+    if keep and (low := np.exp(lp) < (floor := least(keep)[flag])).any():
+        lp += np.log1p(-floor[low].sum()) - np.log(np.exp(lp[~low]).sum())
+        lp[low] = np.log(floor[low])
     if eps > 0:
         lp = np.logaddexp(lp + np.log1p(-eps), np.log(eps / len(lp)))
     return lp
 
 
-def choose(logits: np.ndarray, rng, eps: float = 0.0, flag: np.ndarray | None = None, keep: float = 0.0) -> tuple[int, float]:
+def choose(logits: np.ndarray, rng, eps: float = 0.0, flag: np.ndarray | None = None, keep=0.0) -> tuple[int, float]:
     """Draw a candidate: (index, its log-probability)."""
     lp = behaviour(logits, eps, flag, keep)
     p = np.exp(lp)

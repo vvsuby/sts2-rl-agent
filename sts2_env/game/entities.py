@@ -81,7 +81,9 @@ COMMIT = 21
 # "commit" = taking or buying a committed card the deck does not hold yet (train_entity --floor-commit; 12-22: after 10M
 # steps of commitment runs the cards the policy never takes anyway, CORRUPTION, DARK_EMBRACE, FEED ..., were still
 # taken 0 times: with nothing tried there is nothing to learn from).
-KEEP_ALIVE = ["elite", "smith", "remove", "commit"]
+# "card" = every option of a card reward (train_entity --keep-card; 12-24: the network taught by the old one had an option
+# above 99% on 47% of these screens, STOKE below 0.1% on 92% of its offers; the one learning from scratch on 4%).
+KEEP_ALIVE = ["elite", "smith", "remove", "commit", "card"]
 KEEP_ALIVE_HP = 0.5  # an Elite node or a Smith is only held open with at least this share of HP
 CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
 TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
@@ -690,6 +692,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             alive = "remove"
         elif name in ("select_card_reward", "buy_card") and args.get("card_index") in wanted and len(legal) > 1:
             alive = "commit"
+        elif d == "card_reward" and len(legal) > 1:
+            alive = "card"
         flag.append(1 + KEEP_ALIVE.index(alive) if alive else 0)
         if name == "play_card":
             s = hand.get(args.get("card_index"), -1)

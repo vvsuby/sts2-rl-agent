@@ -647,6 +647,8 @@ def test_a_committed_card_is_held_open_where_it_can_be_taken_until_the_deck_has_
     k = names.index("ANGER")
     assert [(c["action"], c["args"]["card_index"]) for c in flagged(r, ("ANGER", "RUPTURE"))] == [("select_card_reward", k)]
     assert not flagged(r, ()) and not flagged(r, ("RUPTURE",))
+    every = encode_entities(r, legal_actions(r), commit=("ANGER",))["cand_flag"].tolist()  # "card": all others, the way out too
+    assert sorted(every) == [mark] + [1 + KEEP_ALIVE.index("card")] * (len(every) - 1) and len(every) == len(names) + 1
     r["player"] = {**(r.get("player") or {}), "deck": [{"id": "CARD.ANGER"}]}
     assert not flagged(r, ("ANGER",))  # held already
     s = json.loads(json.dumps(STATES["shop"]))
@@ -785,6 +787,13 @@ def test_keep_plays_an_option_often_enough_without_pushing_it_down():
     for row, n in ((0, 4), (1, 3)):
         seen = dict(choose(z[row, :n].detach().numpy(), np.random.default_rng(i), 0.0, flag[row, :n].numpy(), 0.05) for i in range(400))
         assert len(seen) == n and all(abs(v - float(lp[row, k])) < 1e-5 for k, v in seen.items())
+    # --keep-card: a least probability of its own, by flag, and none for the unflagged; worker and learner agree
+    keep, flag = (0.0, 0.05, 0.05, 0.05, 0.05, 0.02), torch.tensor([[5, 1, 5, 5, 0], [0, 3, 5, 0, 0]])
+    acting, low = raised(z, flag, keep)
+    lp = torch.log_softmax(acting, -1)
+    assert low.tolist() == [[False, True, False, True, False], [False] * 5] and torch.allclose(lp.exp()[0, [1, 3]], torch.tensor([0.05, 0.02]))
+    seen = dict(choose(z[0, :4].detach().numpy(), np.random.default_rng(i), 0.0, flag[0, :4].numpy(), keep) for i in range(600))
+    assert len(seen) == 4 and all(abs(v - float(lp[0, k])) < 1e-5 for k, v in seen.items())
 
     s = json.loads(json.dumps(STATES["shop"]))
     s["player"] = {**(s.get("player") or {}), "gold": 999}

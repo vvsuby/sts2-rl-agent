@@ -1110,6 +1110,8 @@ def ppo(a) -> None:
         raise SystemExit("--pick-all needs --pick-gain, --pick-gain needs --ooc-chain")
     if a.keep and a.floor:
         raise SystemExit("--keep takes the place of --floor: give one of them")
+    if a.keep or a.keep_card:  # by cand_flag (rollout_worker.least)
+        a.keep = tuple([0.0] + [a.keep_card if k == "card" else a.keep for k in KEEP_ALIVE])
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     follow, ema_file = getattr(a, "prior_ema", 0.0), os.path.join(a.out, "ema.pt")
@@ -1558,7 +1560,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
                 flag, bonus = b["cand_flag"], ent_s  # flag: entities.KEEP_ALIVE options, their probability goes in the log (and to hold_open)
                 if prior:
-                    held_to = b["cand_mask"] & ~((flag > 0) & (ref.exp() < keep))  # what the teacher hardly ever took is --keep's to try out
+                    held_to = b["cand_mask"] & ~raised(ref, flag, keep)[1]  # what the teacher hardly ever took is --keep's to try out
                     q, t = (torch.log_softmax(x.masked_fill(~held_to, -1e9), -1) for x in (logits.float(), ref))
                     bonus = torch.where(held_to, q.exp() * (t.clamp(min=-7.0) - q), 0.0).sum(-1)  # -KL; a sure "never" weighs as 1 in 1,000
                     out["kl_prior"] -= w * bonus.detach().mean()
@@ -1868,6 +1870,8 @@ def main() -> None:
                            help="in place of --floor: such an option is played with at least this probability wherever it is offered, "
                                 "e.g. 0.05 (entity_model.raised). --floor's offset and the policy raced each other: every forced try that "
                                 "went wrong lowered the option's own logit, the offset followed, and at its limit the option was gone")
+            p.add_argument("--keep-card", type=float, default=0.0,
+                           help="--keep for every option of a card reward, e.g. 0.02: a card that is never taken is never learned")
             p.add_argument("--asc-curriculum", action="store_true",
                            help="fresh runs across ascensions, around the highest one still won often enough (Curriculum)")
             p.add_argument("--asc-win", type=float, default=0.15, help="win rate an ascension needs to be the frontier")

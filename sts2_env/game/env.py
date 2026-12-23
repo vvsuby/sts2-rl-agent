@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import threading
+import zlib
 from types import SimpleNamespace
 from collections import Counter
 from typing import Any
@@ -433,6 +434,13 @@ class STS2GameEnv(gymnasium.Env):
             state = (self._take_spare("load:" + load) or self._load_save(load)) if load else (
                 self._take_spare(f"{self._run_seed}@{self.ascension_level}"))
         loaded = bool(load) and state is not None
+        if loaded:  # the save holds its dice: without new ones the same save dealt the same first hand and the same enemy rolls at every try
+            try:
+                r = self._client.request({"cmd": "reseed", "seed": zlib.crc32(self._run_seed.encode())})
+            except GameEngineError as exc:  # the run's first step reports the dead engine
+                r = {"message": exc}
+            if r.get("type") != "ok":
+                logger.warning("STS2GameEnv: %s keeps its dice: %s", load, r.get("message"))
         self.practice = loaded and bool(opts.get("practice"))
         error = None
         for _ in range(0 if state is not None else 2):  # one retry with a fresh process

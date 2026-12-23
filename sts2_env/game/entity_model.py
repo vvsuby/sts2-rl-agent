@@ -17,7 +17,7 @@ from torch.nn import functional as F
 
 from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, NUMS, NUMS_ROOM, PRIV_KEYS, PRIV_MAX,
                                     STAT_SLOTS, STAT_VOCAB, TYPES, VOCAB)
-from sts2_env.game.rollout_worker import FLAT
+from sts2_env.game.rollout_worker import FLAT, least
 
 SIZES = {
     "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
@@ -389,14 +389,15 @@ def mixed_log_softmax(logits: torch.Tensor, explore: torch.Tensor, eps: float) -
     return torch.where(explore[:, None] > 0, mix, lp)
 
 
-def raised(logits: torch.Tensor, flag: torch.Tensor, keep: float) -> tuple[torch.Tensor, torch.Tensor]:
+def raised(logits: torch.Tensor, flag: torch.Tensor, keep) -> tuple[torch.Tensor, torch.Tensor]:
     """train_entity --keep: (the logits of the acting policy, the candidates it raised [B, C]). An entities.KEEP_ALIVE option
-    (*flag* > 0) the network gives less than *keep* is played exactly that often, the others share the rest as before."""
-    if keep <= 0:
+    (*flag* > 0) the network gives less than *keep* (rollout_worker.least) is played exactly that often, the others share the rest as before."""
+    if not keep:
         return logits, torch.zeros_like(flag, dtype=torch.bool)
-    low = (flag > 0) & (torch.log_softmax(logits, -1) < float(np.log(keep)))
+    floor = torch.as_tensor(least(keep), dtype=torch.float32, device=logits.device)[flag]
+    low = torch.softmax(logits, -1) < floor
     rest = torch.logsumexp(logits.masked_fill(low, -1e9), -1, keepdim=True)
-    goal = rest + float(np.log(keep)) - torch.log1p(-keep * low.sum(-1, keepdim=True).float())
+    goal = rest + floor.clamp(min=1e-9).log() - torch.log1p(-(floor * low).sum(-1, keepdim=True))
     return torch.where(low, logits + (goal - logits).detach(), logits), low
 
 
