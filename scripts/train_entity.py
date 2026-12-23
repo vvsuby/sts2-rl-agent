@@ -635,13 +635,19 @@ def _priv_values(model, trajs, obs: Flat, amp, n: int = 1024) -> dict:
     return {"priv_steps": len(ids), "priv_dv": dv / max(len(ids), 1)}
 
 
-def _gae(trajs, last_values, gamma, lam):
-    """Flatten trajectories with advantages and returns."""
+def _gae(trajs, last_values, gamma, lam, cut=False):
+    """Flatten trajectories with advantages and returns. *cut* (--cut-fights, as AlphaDefect does): a fight's credit ends with
+    the fight, in the value of the first decision behind it. Without it the luck of the rewards and of the next fight
+    reaches its last 20 or so decisions: on 900,000 of them (12-23) the policy gradient had a third more noise (squared)
+    for the same direction."""
     out = []
     for i, tr in trajs.items():
-        adv, nxt = 0.0, last_values[i]
+        adv, nxt, fight = 0.0, last_values[i], True  # fight: the decision behind this one belongs to a fight
         for t in reversed(tr):
             nonterm = 0.0 if t["done"] else 1.0
+            if cut and t["combat"] and not fight:
+                adv = 0.0
+            fight = t["combat"]
             delta = t["reward"] + gamma * nxt * nonterm - t["value"]
             adv = delta + gamma * lam * nonterm * adv
             t["adv"], t["ret"] = adv, adv + t["value"]
@@ -698,7 +704,7 @@ def _boss_labels(trajs) -> None:
             t["boss"] = -1.0 if cur is None or t["act"] is None else float(cur[0] or cur[1] > t["act"])
 
 
-def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None):
+def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None, cut=False):
     """--ooc-chain (AlphaDefect's two advantage chains): combat steps keep the per-step GAE; an
     out-of-combat decision (map, rest site, card pick, shop, event) is credited along the sequence of
     out-of-combat decisions only, with everything earned until the next one (the fights in between)
@@ -709,7 +715,7 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None):
     judged by the value of the state right behind it, without the luck of the fights that follow: greedy play improved
     that way (search outside fights, 12-23) won 336 of 1,800 runs against 237."""
     lam_pick = lam_ooc if lam_pick is None else lam_pick
-    data = _gae(trajs, last_values, gamma, lam)
+    data = _gae(trajs, last_values, gamma, lam, cut)
     for i, tr in trajs.items():
         ooc = [j for j, t in enumerate(tr) if not t["combat"]]
         adv, pick, nxt_v = 0.0, 0.0, last_values[i]
@@ -761,7 +767,8 @@ def _env_kwargs(a) -> dict:
     if getattr(a, "boss_restart", 0) > 0:  # restart a share of runs at saved act-boss map choices (Zero-Search idea)
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"),
                   restart_by_act=getattr(a, "restart_by_act", False), restart_learn=getattr(a, "restart_learn", 0.0),
-                  restart_act_weights=getattr(a, "restart_act_weights", None))
+                  restart_act_weights=getattr(a, "restart_act_weights", None),
+                  elite_saves=(getattr(a, "restart_act_weights", None) or "").count(",") > 3)
     if getattr(a, "stall_turns", 0):
         kw["stall_turns"] = a.stall_turns
     if getattr(a, "log_decks", False):  # finished runs' decks for card-synergy analysis
@@ -878,7 +885,8 @@ class Run:
         eps = [e for e in col.episodes if not e.get("start_floor") and not e.get("commit")][-200:]  # whole free runs only
         cs = [e for e in col.episodes if e.get("commit")][-200:]  # committed runs (--commit-frac): c_* below
         rs = [e for e in col.episodes if e.get("start_floor")][-200:]  # boss restarts
-        b2 = [e["player_won"] for e in rs if e.get("start_group", 0) > self.a.acts]  # ... at Ascension 10's second final boss
+        b2 = [e["player_won"] for e in rs if e.get("start_group", 0) == self.a.acts + 1]  # ... at Ascension 10's second final boss
+        el = [e["floor"] > e["start_floor"] + 1 for e in rs if e.get("start_group", 0) > 4]  # ... at an Elite
         rs = [e for e in rs if e.get("start_group", 0) <= self.a.acts]  # restart_pass: at an act's (first) boss, as before
         row = {"update": self.upd, "steps": self.steps,
                "sps": (self.steps - self.steps0) / (time.time() - self.t0),
@@ -888,6 +896,7 @@ class Run:
                **({"restart_pass": float(np.mean([e["floor"] > e["start_floor"] + 1 for e in rs])),
                    "restarts": len(rs)} if rs else {}),
                **({"boss2_win": float(np.mean(b2)), "boss2_n": len(b2)} if b2 else {}),
+               **({"elite_pass": float(np.mean(el)), "elite_n": len(el)} if el else {}),
                # committed runs: win, floor, share of (fight, committed card) pairs where the card was played,
                # share of the committed cards the deck still holds at the end, and of those it had to take when offered
                **({"c_win": float(np.mean([e["player_won"] for e in cs])), "c_floor": float(np.mean([e["floor"] for e in cs])),
@@ -1081,9 +1090,13 @@ def ppo(a) -> None:
             if getattr(a, "aux_boss", 0):
                 _boss_labels(trajs)
             priv = _priv_values(model, trajs, obs, amp) if getattr(a, "priv_critic", False) else {}
-            credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick)) if getattr(a, "ooc_chain", False)
-                      else (lambda tr, end: _gae(tr, end, a.gamma, a.lam)))
+            cut = getattr(a, "cut_fights", False)
+            credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick, cut)) if getattr(a, "ooc_chain", False)
+                      else (lambda tr, end: _gae(tr, end, a.gamma, a.lam, cut)))
             data, judged = _critic_credit(critic, trajs, last, obs, amp, credit) if critic else (credit(trajs, last), {})
+            if cut:  # how a fight's last decision looks on average: below 0 the two value heads disagree there and dragging on pays
+                ends = [t["adv"] for tr in trajs.values() for t, u in zip(tr, tr[1:]) if t["combat"] and not u["combat"] and not t["done"]]
+                judged["fight_end"] = float(np.mean(ends)) if ends else None
             teach = teach_phase(a, run.steps)
             if teach:  # straight down from --teach-lr to --lr, after five updates of warm-up
                 for g in opt.param_groups:
@@ -1566,6 +1579,7 @@ def main() -> None:
             p.add_argument("--ooc-chain", action="store_true",
                            help="credit out-of-combat decisions along their own sequence (see _gae_two_chains)")
             p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
+            p.add_argument("--cut-fights", action="store_true", help="a fight's credit ends with the fight (_gae)")
             p.add_argument("--lam-pick", type=float, default=None,
                            help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
             p.add_argument("--critic", default=None,
@@ -1632,7 +1646,8 @@ def main() -> None:
                            help="> 0: a training fight is lost after this many turns without a new low of the enemies' HP (env._no_progress)")
             p.add_argument("--restart-act-weights", default=None,
                            help="--restart-by-act: weights of the save groups a1,a2,a3,a4 (a4 = Ascension 10's second final "
-                                "boss), e.g. 1,1,2,2; default: uniform")
+                                "boss), e.g. 1,1,2,2; default: uniform. With a5,a6,a7 too (4,4,1,0,1,3,1): in front of an Elite "
+                                "of act 1, 2, 3, which the run then fights")
             p.add_argument("--restart-by-act", action="store_true",
                            help="boss restarts pick an act uniformly first (more act 2/3 boss practice)")
             p.add_argument("--commit-frac", type=float, default=0.0,

@@ -340,7 +340,7 @@ def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):
     env.boss_save_dir, env._run_seed, env.ascension_level, env._stats = str(tmp_path), "8", 10, {}
     env._act, env._floor_offset, env._saved_acts, env._boss_floor = 3, 33, set(), {}
     env._client = SimpleNamespace(request=lambda cmd: open(cmd["path"], "w").close() or {"success": True})
-    env.entities = dict
+    env.entities, env.elite_saves = dict, False
     boss_map = {"decision": "map_select", "choices": [{"type": "Boss"}]}
     fight = {"decision": "combat_play", "context": {"room_type": "Boss"}}
     for floor, s in [(14, boss_map), (15, fight), (15, fight), (16, fight), (16, fight)]:
@@ -356,3 +356,43 @@ def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):
     env._act_floor = 14
     env._save_at_boss(boss_map)
     assert len(os.listdir(tmp_path)) == 4
+    # elite_saves: one map choice with an Elite per act, as a<act + 4>, without .obs; no run starts there by a boss's weights
+    env._run_seed, env._act, env._floor_offset, env.elite_saves = "8", 2, 17, True
+    for floor in (5, 6, 7, 8, 9):
+        env._act_floor = floor
+        env._save_at_boss({"decision": "map_select", "choices": [{"type": "Monster"}, {"type": "Elite"}]})
+    assert [f for f in sorted(os.listdir(tmp_path)) if "_a6_" in f] == ["8_A10_a6_f22.save"]
+
+
+def test_a_run_saved_in_front_of_an_elite_goes_into_it(monkeypatch, tmp_path):
+    taken = []
+
+    class Env(FakeEnv):
+        CANDS = ([5, 6], [5, 6], [])
+
+        def __init__(self, **kw):
+            super().__init__()
+            self.boss_save_dir = kw["boss_save_dir"]
+            self._state = {"choices": [{"type": "Monster", "col": 0, "row": 3}, {"type": "Elite", "col": 2, "row": 3}]}
+
+        def reset(self, options=None):
+            super().reset(options)
+            self.start_group = 6 if "_a6_" in options.get("load_save", "") else 0
+
+        def _legal(self):
+            return {40 + i: {"action": "select_map_node", "args": {"col": c["col"], "row": c["row"]}} for i, c in enumerate(self._state["choices"])}
+
+        def step(self, a):
+            taken.append((self.start_group, self.t, a))
+            return super().step(a)
+
+    (tmp_path / "8_A10_a6_f22.save").touch()
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Env)
+    parent, child = Pipe()
+    kw = {"boss_restart": 1.0, "restart_by_act": True, "restart_act_weights": "1,1,1,1,1,1,1", "boss_save_dir": str(tmp_path)}
+    threading.Thread(target=worker, args=(child, kw, 0, 10_000_000), daemon=True).start()
+    assert parent.poll(10), "worker died"
+    parent.recv()
+    parent.send(5)
+    assert parent.poll(10), "worker died"
+    assert taken[:2] == [(6, 0, 41), (6, 1, 5)]  # first the Elite's node, then the policy's own move

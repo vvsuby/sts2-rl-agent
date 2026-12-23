@@ -350,6 +350,7 @@ class STS2GameEnv(gymnasium.Env):
         response_timeout: float = 30.0,
         prefetch_reset: bool = True,
         boss_save_dir: str | None = None,
+        elite_saves: bool = False,
         reuse_engine: bool = False,
         flat_obs: bool = True,
     ):
@@ -390,6 +391,7 @@ class STS2GameEnv(gymnasium.Env):
         self.prefetch_reset = prefetch_reset
         # Where to keep the game's own save at each act boss's map choice (boss restarts, train_entity --boss-restart)
         self.boss_save_dir = boss_save_dir
+        self.elite_saves = elite_saves  # ... and at map choices with an Elite among them (_save_at_boss, groups a5 to a7)
         # One engine process for many runs (the game's own RunManager.CleanUp between them, sts2-cli patch):
         # skips ~1 s of process start per run; same seed and actions give the same run as a fresh process.
         self.reuse_engine = reuse_engine
@@ -469,7 +471,7 @@ class STS2GameEnv(gymnasium.Env):
             self._act = ctx.get("act") or 1
             self.start_group, self.start_floor = map(int, re.search(r"_a(\d+)_f(\d+)\.save$", load).groups())
             self._floor_offset = self.start_floor - (ctx.get("floor") or 0)
-            self._saved_acts.add(self._act)
+            self._saved_acts.add(self.start_group if self.start_group > 4 else self._act)
         self._phase = RunManager.PHASE_MAP_CHOICE
         self._in_combat = False
         self._dead: set[str] = set()
@@ -543,7 +545,10 @@ class STS2GameEnv(gymnasium.Env):
         Ascension 10's second final boss has no map choice (the engine walks on from the first boss), and
         runs that reach it lose 19 times in 20 (long14, 12-19): its save is taken at the fight's first
         decision. The engine writes the state in front of the room, which loads as a map choice with that
-        boss alone. Named a<act + 1>: a group of its own for the workers' --restart-by-act."""
+        boss alone. Named a<act + 1>: a group of its own for the workers' --restart-by-act.
+        elite_saves: also a map choice with an Elite among its nodes, as a<act + 4>; a run that starts there goes into
+        the Elite (rollout_worker.fresh). A new policy meets Elites only by its own choice of path, stops going when
+        they kill it, and then never learns to beat them (p8_zero, 12-23)."""
         if not self.boss_save_dir:
             return
         if s.get("decision") == "map_select" and any(c.get("type") == "Boss" for c in s.get("choices") or []):
@@ -551,6 +556,9 @@ class STS2GameEnv(gymnasium.Env):
         elif (s.get("decision") == "combat_play" and (s.get("context") or {}).get("room_type") == "Boss"
               and self.total_floor > self._boss_floor.setdefault(self._act, self.total_floor)):
             group, floor = self._act + 1, self.total_floor - 1
+        elif (self.elite_saves and s.get("decision") == "map_select" and (int(self._run_seed) // 4 + self.total_floor) % 3 == 0
+              and any(c.get("type") == "Elite" for c in s.get("choices") or [])):  # a third of them: not always an act's first
+            group, floor = self._act + 4, self.total_floor
         else:
             return
         if group in self._saved_acts:
@@ -559,7 +567,7 @@ class STS2GameEnv(gymnasium.Env):
         # One run in four for the first two bosses (they fall 9 times in 10), one in two for the last ones. With every
         # run's saves the folder's 3,000 were replaced every 2.5 minutes, half of them never played, and the files took
         # 6% of the workers' time and a core of the virus scanner (12-23)
-        if int(self._run_seed) % (4 if group < 3 else 2):
+        if int(self._run_seed) % (4 if group in (1, 2, 5) else 2):
             return
         os.makedirs(self.boss_save_dir, exist_ok=True)
         path = os.path.join(self.boss_save_dir, f"{self._run_seed}_A{self.ascension_level}_a{group}_f{floor}.save")
@@ -567,6 +575,8 @@ class STS2GameEnv(gymnasium.Env):
         r = self._client.request({"cmd": "write_continue_save", "path": os.path.abspath(tmp)})
         if r.get("success"):
             os.replace(tmp, path)  # whole file or none for the workers that read the folder
+            if group > 4:
+                return
             # the decision's tokens beside it, for train_entity --restart-learn (boss_head scores the save)
             with open(f"{tmp}.obs", "wb") as f:
                 pickle.dump(self.entities(), f)

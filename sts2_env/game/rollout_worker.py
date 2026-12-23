@@ -258,7 +258,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
         if by_act and saves:
             acts = sorted({f.rsplit("_", 2)[1] for f in saves})  # name: <seed>_a<act>_f<floor>.save
             if act_w:
-                w = np.array([act_w.get(x, 1.0) for x in acts])
+                w = np.array([act_w.get(x, float(x < "a5")) for x in acts])
                 act = acts[int(rng.choice(len(acts), p=w / w.sum()))]
             else:
                 act = acts[int(rng.integers(len(acts)))]
@@ -322,6 +322,11 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
         else:
             nxt = {"next_run_seed": upcoming[0]["run_seed"], "next_ascension": upcoming[0].get("ascension")}
         env.reset(options={**cur, **nxt})
+        if env.start_group > 4:  # saved in front of an Elite (env._save_at_boss): into it
+            elites = [(c.get("col"), c.get("row")) for c in env._state.get("choices") or [] if c.get("type") == "Elite"]
+            into = [a for a, c in env._legal().items() if ((c.get("args") or {}).get("col"), (c.get("args") or {}).get("row")) in elites]
+            if not into or any(env.step(into[int(rng.integers(len(into)))])[2:4]):  # (an engine error on the way in)
+                fresh()
 
     def observe(reward):
         """(obs with a choice to make, reward, done, episode info). Steps with nothing to choose are

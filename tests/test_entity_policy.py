@@ -315,6 +315,11 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     _gae_two_chains({0: tr}, {0: 9.0}, gamma=1.0, lam=0.95, lam_ooc=1.0, lam_pick=0.0)
     assert abs(tr[0]["adv"] - (1.0 + 0.6 - 0.2)) < 1e-6 and abs(tr[0]["ret"]) < 1e-6
     assert abs(tr[4]["adv"] - (-1.0 - 0.6)) < 1e-6 and abs(tr[4]["ret"] - (-1.0)) < 1e-6
+    # --cut-fights: a fight's last step is judged by the value right behind it, the steps before it by lam from there
+    ooc = [tr[0]["adv"], tr[4]["adv"]]
+    _gae_two_chains({0: tr}, {0: 9.0}, gamma=1.0, lam=0.95, lam_ooc=1.0, lam_pick=0.0, cut=True)
+    assert abs(tr[3]["adv"] - (0.5 + 0.6 - 0.4)) < 1e-6 and abs(tr[2]["adv"] - (0.1 + 0.95 * 0.7)) < 1e-6
+    assert [tr[0]["adv"], tr[4]["adv"]] == ooc and abs(tr[5]["adv"] - (0.1 - 0.5 + 0.95 * -1.1)) < 1e-6
 
 
 def test_critic_judges_the_choices_and_the_own_value_learns_its_own_returns():
