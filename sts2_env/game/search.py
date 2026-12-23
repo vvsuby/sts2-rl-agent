@@ -29,6 +29,7 @@ _SAME = ("player", "hand", "enemies", "energy", "round", "decision", "cards")  #
 # Decisions whose outcome was rolled beforehand and cannot be rolled anew in a copy: the encounters and events behind the
 # map's rooms, what lies under the sphere. Neither is the ancient after an act's boss: nothing is searched in its room.
 _ROLLED = ("map_select", "crystal_sphere")
+ROOM_MAX = 40  # choices searched in one room outside fights: a card was turned on and off again without end (--eps, 12-23)
 
 
 def keep_room_saves(env) -> None:
@@ -50,6 +51,7 @@ class Search:
         self.eps, self.max_rollout = eps, max_rollout
         self.client, self.save = GameClient(cli_dir, timeout=30.0), None  # save: the one the engine holds
         self.bad = None  # the save of a room in which a copy failed: not searched any more
+        self.here = None, 0  # the save of the present room, choices searched there outside fights
         self.rng = np.random.default_rng(seed)  # world seeds: unrelated to the run's own seed
         self.stats = {"searched": 0, "changed": 0, "sure": 0, "mismatch": 0, "gain": 0.0, "outside": 0, "outside_changed": 0, "outside_gain": 0.0}
         self.reasons: Counter = Counter()  # why copies failed (a decision with any failed copy counts as a mismatch)
@@ -80,6 +82,11 @@ class Search:
         if room["json"] == self.bad:
             self.stats["mismatch"] += 1
             return None
+        if not fight:
+            self.here = room["json"], self.here[1] + 1 if room["json"] == self.here[0] else 1
+            if self.here[1] > ROOM_MAX:
+                self.reasons["the same room for too long"] += 1
+                return None
         snap = pickle.dumps({k: v for k, v in env.__dict__.items() if k not in _NOT_COPIED}, -1)
         seeds = [int(x) for x in self.rng.integers(1, 2**62, self.worlds)]
         scores, live = np.zeros((len(top), self.worlds)), list(range(len(top)))
