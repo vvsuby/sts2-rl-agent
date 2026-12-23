@@ -1520,6 +1520,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
             if name == "ev_combat":
                 ev |= {f"adv_{r}": float(adv[g & (place == i)].std(correction=0)) for i, r in rooms.items()}
             adv[g] = _scaled(adv[g], place[g] if getattr(a, "norm_rooms", False) else place[g] * 0, spread if name == "ev_ooc" and pick_all else None)
+    heavy = getattr(a, "ooc_weight", 1.0)  # --ooc-weight: the entropy bonus outside fights grows with it (below)
+    adv[grp] *= heavy
     adv = adv.to(dev)
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
     ret_all = ret.to(dev)
@@ -1592,7 +1594,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 # pays off floors later, so it may get its own entropy bonus (--ent-coef-ooc)
                 combat = in_fight(b)
                 ooc = getattr(a, "ent_coef_ooc", None)
-                coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
+                coef = torch.where(combat, a.ent_coef, heavy * (a.ent_coef if ooc is None else ooc))
                 flag, bonus = b["cand_flag"], ent_s  # flag: entities.KEEP_ALIVE options, their probability goes in the log (and to hold_open)
                 if prior:
                     held_to = b["cand_mask"] & ~raised(ref, flag, keep)[1]  # what the teacher hardly ever took is --keep's to try out
@@ -1814,6 +1816,9 @@ def main() -> None:
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--ent-coef-ooc", type=float, default=None,
                            help="entropy bonus for out-of-combat decisions (default: --ent-coef)")
+            p.add_argument("--ooc-weight", type=float, default=1.0,
+                           help="weight of the choices outside fights in the policy's loss, entropy bonus included: a sixth of the decisions, "
+                                "a tenth of an update's noise (12-24), and Adam and Muon take steps of one length whoever fills them")
             p.add_argument("--aux-boss", type=float, default=0.0,
                            help="weight of the auxiliary 'beats this act's boss' prediction (shared trunk)")
             p.add_argument("--anchor-coef", type=float, default=0.0, help="KL to the --init policy")

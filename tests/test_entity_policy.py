@@ -440,6 +440,28 @@ def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_dif
     assert rose[True] > 0.003 > rose[False], rose
 
 
+def test_ooc_weight_scales_the_whole_lesson_outside_fights_and_nothing_else(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, "scripts")
+    from train_entity import _ppo_update
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", lambda *a, **k: None)
+    for name, outside in (("shop", True), ("combat_multi", False)):
+        s = json.loads(json.dumps(STATES[name]))
+        e, moved = encode_entities(s, legal_actions(s)), []
+        for weight in (1.0, 3.0):
+            torch.manual_seed(0)
+            model = EntityPolicy(**SIZES["student"])
+            before = [p.detach().clone() for p in model.parameters()]
+            lp = torch.log_softmax(model(collate([e]))[0][0], -1).detach()
+            data = [{"obs": e, "k": i, "logp": float(q), "ooc": outside, "adv": float(i), "ret": 0.0} for i, q in enumerate(lp)]
+            _ppo_update(model, torch.optim.SGD(model.parameters(), lr=1e-3), data, SimpleNamespace(
+                epochs=1, minibatch=len(data), clip=0.2, vf_coef=0.0, ent_coef=0.5, ent_coef_ooc=0.7, ooc_weight=weight), "cpu", None)
+            moved.append(torch.cat([(p.detach() - q).flatten() for p, q in zip(model.parameters(), before)]))
+        want = moved[0] * (3 if outside else 1)
+        assert moved[0].norm() > 0 and (moved[1] - want).norm() < 1e-3 * want.norm(), name
+
+
 def test_boss_labels_per_act_and_unfinished_tail():
     import sys
     sys.path.insert(0, "scripts")
