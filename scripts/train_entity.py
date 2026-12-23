@@ -1089,9 +1089,7 @@ def ppo(a) -> None:
         while not run.done():
             t = time.time()
             trajs = data = obs = None  # the last rollout goes before the next one arrives, not after
-            if a.overlap:  # the engines play on: labels, advantages, the update and the checkpoint happen meanwhile
-                # --alternate stops them for the update, but not while teaching: who imitates may learn from older play
-                col.strict = a.alternate and not teach_phase(a, run.steps)
+            if a.overlap:  # the engines play on (--alternate: until the update): labels, advantages and the checkpoint happen meanwhile
                 trajs, last, parts, count = col.cut()
                 obs, parts = Flat(parts, dev), None
                 wait_s, collect_s, cut_t = time.time() - t, time.time() - cut_t, time.time()
