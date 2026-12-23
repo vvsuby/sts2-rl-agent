@@ -155,6 +155,11 @@ The fast copy does not grow with play, so one process can serve many runs and ke
 has compiled well. Train with `STS2_CLI_DIR=<the copy> STS2_LEAN=1 STS2_REUSE_RUNS=500`:
 `STS2_LEAN` leaves out rules texts the agent does not read. It holds `sts2-cli-priv.patch` as well.
 
+Since 12-24 (`patches/sts2-cli-tokens.patch`, on top of the fast and the search patch) the engine can make a
+fight's observation itself: with `STS2_TOKENS=1` the numbers of `entities.encode_entities` come as bytes behind
+the JSON line, and what only they need is left out of the JSON. `scripts/check_tokens.py` compares them with
+Python's, number for number; scripts that read the fight's state (audits, search) run without the variable.
+
 `scripts/audit_events.py` presses every unlocked option of every event, and
 `scripts/audit_encounters.py` fights every encounter at 999 HP; both report errors with the
 game frame that threw. 2026-12-10: 107 / 107 options and 88 / 88 encounters run (before the

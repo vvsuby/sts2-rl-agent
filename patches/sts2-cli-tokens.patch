@@ -1,0 +1,630 @@
+The engine makes a fight's observation itself (12-24), on top of sts2-cli fec723a + patches/sts2-cli-fec723a.patch +
+patches/sts2-cli-fast.patch + patches/sts2-cli-search.patch (engine folder sts2-cli-1224).
+- Tokens.cs: with STS2_TOKENS=1 game/env.py sends "observe" (the committed cards, the ascension) at the start of a run; from
+  then on every answer of a fight with a hand carries the numbers entities.encode_entities would make of it as bytes behind
+  the JSON line ("blob": how many), and the JSON leaves out what only those numbers need. Without "observe" nothing changes.
+- RunSimulator.cs: the piles are only counted then; a card of a pile gets a text only if the deck holds no copy of it. A choice
+  of a card inside a fight goes out as text as before.
+Checks: scripts/check_tokens.py (23,772 decisions from 300 starts and the practice fights: the engine's numbers and Python's equal,
+with the draw order for the critic too), scripts/regress_engine.py 5 (5 of 5 for all characters, with and without), scripts/
+engine_regression.py against the engine before (25 of 25 the same end), 12 greedy runs the same in every field.
+A worker's CPU for a fight decision 480-578 -> 201-259 us; a training cycle +7% faster.
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-tokens.patch   then build -c Release.
+
+diff -ruN -x bin -x obj sts2-cli-1223c/src/Sts2Headless/Program.cs sts2-cli-1224/src/Sts2Headless/Program.cs
+--- sts2-cli-1223c/src/Sts2Headless/Program.cs	2026-12-23 07:14:26.542957600 +0900
++++ sts2-cli-1224/src/Sts2Headless/Program.cs	2026-12-24 01:53:59.716902400 +0900
+@@ -255,6 +255,10 @@
+                 return sim.Reseed(seed);
+             }
+ 
++            case "observe":  // from here on a fight's answer brings the network's numbers with it (Tokens.cs)
++                Tokens.Observe(cmd.GetProperty("commit").EnumerateArray().Select(c => c.GetString() ?? "").ToArray(), cmd.GetProperty("ascension").GetDouble());
++                return new Dictionary<string, object?> { ["type"] = "ok" };
++
+             case "write_continue_save":
+             {
+                 var outputPath = cmd.TryGetProperty("path", out var op) ? op.GetString() : null;
+@@ -300,7 +304,7 @@
+     }
+ 
+     private static readonly Stream Out = Console.OpenStandardOutput();
+-    private static readonly System.Buffers.ArrayBufferWriter<byte> Line = new(1 << 16);
++    private static readonly System.Buffers.ArrayBufferWriter<byte> Line = new(1 << 16), Blob = new(1 << 16);
+     private static readonly Utf8JsonWriter Answer = new(Line);
+ 
+     // STS2_DELTA=1 (the agent's client sets it): a list of the player's things that is the same as in the last answer that
+@@ -324,11 +328,19 @@
+     static void WriteLine(Dictionary<string, object?> data)
+     {
+         Line.ResetWrittenCount();
++        Blob.ResetWrittenCount();
++        if (Tokens.On && data.TryGetValue("decision", out var d) && d is "combat_play" && data.ContainsKey("hand"))
++        {
++            Tokens.Write(data, Blob);
++            Tokens.Slim(data);
++            data["blob"] = Blob.WrittenCount;
++        }
+         Answer.Reset(Line);
+         Write(Answer, data);
+         Answer.Flush();
+         Line.GetSpan(1)[0] = (byte)'\n';
+         Line.Advance(1);
++        System.Buffers.BuffersExtensions.Write(Line, Blob.WrittenSpan);
+         Console.Out.Flush();  // what the game printed comes first, on lines of its own
+         Out.Write(Line.WrittenSpan);
+         Out.Flush();
+@@ -370,8 +382,8 @@
+     }
+ }
+ 
+-/// <summary>A piece of an answer that is text already. Two are the same only if they are the same object.</summary>
+-internal sealed class Text(byte[] json) { public readonly byte[] Json = json; }
++/// <summary>A piece of an answer that is text already, what it was made of and its token. Two are the same only if they are the same object.</summary>
++internal sealed class Text(byte[] json, Dictionary<string, object?> of) { public readonly byte[] Json = json; public readonly Dictionary<string, object?> Of = of; public Tokens.Token? Token; }
+ 
+ /// <summary>A list of such pieces and the name it goes out under.</summary>
+ internal sealed class Texts(string key, List<Text> items) { public readonly string Key = key; public readonly List<Text> Items = items; }
+diff -ruN -x bin -x obj sts2-cli-1223c/src/Sts2Headless/RunSimulator.cs sts2-cli-1224/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-1223c/src/Sts2Headless/RunSimulator.cs	2026-12-23 07:14:26.539876200 +0900
++++ sts2-cli-1224/src/Sts2Headless/RunSimulator.cs	2026-12-24 02:15:13.896199000 +0900
+@@ -2210,7 +2210,7 @@
+             // A choice inside a fight (the cards of a potion, Headbutt, the opening hand): the fight comes with it (round,
+             // energy, hand, enemies, powers, piles). Until 12-23 the agent chose without seeing any of them.
+             if (_runState.CurrentRoom is CombatRoom && CombatManager.Instance.IsInProgress)
+-                foreach (var (key, value) in CombatPlayState(player))
++                foreach (var (key, value) in CombatPlayState(player, asText: true))
+                     select.TryAdd(key, value);
+             return select;
+         }
+@@ -2456,10 +2456,10 @@
+         return c.Id.Entry == "HEAVENLY_DRILL" && x >= Var("energy", 4) ? 2 * x : x;
+     }
+ 
+-    private Dictionary<string, object?> CombatPlayState(Player player)
++    private Dictionary<string, object?> CombatPlayState(Player player, bool asText = false)
+     {
+         FastHooks.Freeze(player.Creature?.CombatState);
+-        try { return ExportCombat(player); }
++        try { return ExportCombat(player, asText || !Tokens.On); }
+         finally { FastHooks.Thaw(); }
+     }
+ 
+@@ -2469,7 +2469,7 @@
+ 
+     private static string? Desc(string table, string entry) => Lean ? null : _loc.Bilingual(table, entry + ".description");
+ 
+-    private Dictionary<string, object?> ExportCombat(Player player)
++    private Dictionary<string, object?> ExportCombat(Player player, bool asText)
+     {
+         var pcs = player.PlayerCombatState;
+         var combatState = CombatManager.Instance.DebugOnlyGetState();
+@@ -2657,9 +2657,9 @@
+             ["player_powers"] = playerPowers?.Count > 0 ? playerPowers : null,
+             ["draw_pile_count"] = pcs?.DrawPile?.Cards?.Count ?? 0,
+             ["discard_pile_count"] = pcs?.DiscardPile?.Cards?.Count ?? 0,
+-            ["draw_pile"] = PileCards("draw_pile", pcs?.DrawPile),
+-            ["discard_pile"] = PileCards("discard_pile", pcs?.DiscardPile),
+-            ["exhaust_pile"] = PileCards("exhaust_pile", pcs?.ExhaustPile),
++            ["draw_pile"] = Pile("draw_pile", pcs?.DrawPile, asText),
++            ["discard_pile"] = Pile("discard_pile", pcs?.DiscardPile, asText),
++            ["exhaust_pile"] = Pile("exhaust_pile", pcs?.ExhaustPile, asText),
+         };
+         if (Privileged) result["draw_order"] = PileCards("draw_order", pcs?.DrawPile, inOrder: true, max: 10);
+ 
+@@ -3470,6 +3470,11 @@
+     // its policy never does. Unset, the state is as before.
+     private static readonly bool Privileged = Environment.GetEnvironmentVariable("STS2_PRIVILEGED") == "1";
+ 
++    // Tokens.cs only counts the cards the deck has a copy of: no text and no order for them
++    private object Pile(string key, CardPile? pile, bool asText) => asText ? PileCards(key, pile) : (pile?.Cards?.ToList() ?? new()).Where(c => c != null)
++        .Select(c => new Tokens.InPile(c.Id.ToString(), c.IsUpgraded, c.Enchantment == null ? null : _loc.Bilingual("enchantments", c.Enchantment.Id.Entry + ".title"),
++            () => TextOf(_pileTexts, c, PileCard))).ToList();
++
+     private Texts PileCards(string key, CardPile? pile, bool inOrder = false, int max = int.MaxValue)
+     {
+         var cards = new List<CardModel>();
+@@ -3570,7 +3575,11 @@
+ 
+     // The deck, the piles and the relics go out with every answer and hardly ever change (12-23: 80% of an answer, 90% of
+     // that as in the answer before): the text of each is kept beside what it was made from, and made anew when that differs.
+-    private sealed class Written { public int[] State = []; public object?[] Parts = []; public Text? Json; }
++    private sealed class Written
++    {
++        public int[] State = []; public object?[] Parts = []; public Text? Json;
++        public static Text Of(Dictionary<string, object?> made) => new(Program.ToJson(made), made);
++    }
+     private readonly Dictionary<AbstractModel, Written> _deckTexts = new(ReferenceEqualityComparer.Instance), _pileTexts = new(ReferenceEqualityComparer.Instance);
+ 
+     // (Not generic over the model: a constraint "where T : AbstractModel" is loaded with this class, before Main has said
+@@ -3611,7 +3620,7 @@
+         }
+         if (vars != null)
+         {
+-            if (vars.Count > Most - n) return new Text(Program.ToJson(make(model)));
++            if (vars.Count > Most - n) return Written.Of(make(model));
+             foreach (var dv in vars.Values)
+             {
+                 state[n++] = (int)dv.BaseValue;
+@@ -3627,7 +3636,7 @@
+         }
+         w.State = state[..n].ToArray();
+         w.Parts = parts.ToArray();
+-        return w.Json = new Text(Program.ToJson(make(model)));
++        return w.Json = Written.Of(make(model));
+     }
+ 
+     private readonly List<object?> _parts = new();
+diff -ruN -x bin -x obj sts2-cli-1223c/src/Sts2Headless/Tokens.cs sts2-cli-1224/src/Sts2Headless/Tokens.cs
+--- sts2-cli-1223c/src/Sts2Headless/Tokens.cs	1970-01-01 09:00:00.000000000 +0900
++++ sts2-cli-1224/src/Sts2Headless/Tokens.cs	2026-12-24 02:10:08.931004500 +0900
+@@ -0,0 +1,469 @@
++using System.Runtime.InteropServices;
++using System.Text;
++
++namespace Sts2Headless;
++
++using Data = Dictionary<string, object?>;
++
++/// <summary>
++/// sts2-rl-agent: a fight's answer as its network reads it, what encode_entities (sts2_env/game/entities.py) makes of the same
++/// answer. That Python code was half of a worker's time (12-24); here the tokens of the deck, the piles and the relics are kept with
++/// their text. The numbers go out behind the line ("blob": how many bytes; entities.from_engine reads them). entities.py is the
++/// reference: change both, scripts/check_tokens.py compares them. The command "observe" turns it on.
++/// </summary>
++internal static class Tokens
++{
++    private const int Global = 1, Hand = 2, Deck = 3, Enemy = 5, Intent = 6, Power = 7, Relic = 8, Potion = 9, Option = 11, Move = 12;
++    private static readonly int[] First = { 0, 0, 18, 39, 60, 81, 91, 95, 98, 100, 104, 107, 111 };  // where a type's numbers start (WIDTH)
++    private const int Wide = 119, Wide3 = 24, StatSlots = 8, CandDim = 10, Pile0 = 16, Commit = 21, Doubt = 13, Count = 19;
++    private const int MaxHand = 10, MaxEnemies = 5, MaxPotions = 9;  // legal_actions
++    private const long Sentinel = 999_999_999;
++    private static readonly string[] CardTypes = { "Attack", "Skill", "Power", "Status", "Curse" }, Targets = { "AnyEnemy", "AllEnemies", "Self", "None" };
++    private static readonly string[] PotionTargets = { "AnyEnemy", "AllEnemies", "AnyPlayer", "None" };
++    private static readonly HashSet<string> EndTurnBlock = new() { "RELIC.ORICHALCUM", "RELIC.FAKE_ORICHALCUM", "RELIC.RIPPLE_BASIN", "RELIC.CLOAK_CLASP" };
++    private static readonly Dictionary<string, (string Kind, int Base)> EndTurnInHand = new()
++    {
++        ["CARD.BURN"] = ("damage", 2), ["CARD.DECAY"] = ("damage", 2), ["CARD.TOXIC"] = ("damage", 5), ["CARD.INFECTION"] = ("damage", 3),
++        ["CARD.WITHER"] = ("damage", 3), ["CARD.BECKON"] = ("hploss", 6), ["CARD.BAD_LUCK"] = ("hploss", 13), ["CARD.REGRET"] = ("regret", 0),
++    };
++
++    public static bool On;
++    private static string[] _commit = [];
++    private static double _ascension;
++
++    public static void Observe(string[] commit, double ascension) => (On, _commit, _ascension) = (true, commit, ascension);
++
++    /// <summary>A card of a pile: what tells it from the others, and its text.</summary>
++    internal readonly record struct InPile(string Id, bool Upgraded, string? Enchantment, Func<Text> Text);
++
++    // ─── one token ───
++
++    internal sealed class Token
++    {
++        public readonly short Type, Id, Id2;
++        public readonly List<(int At, float Val)> Num = new(), Num3 = new();
++        public readonly List<(short Row, float Val)> Stats = new();
++        public int Pairs;
++
++        public Token(int type, string? key)
++        {
++            Type = (short)type;
++            if (!string.IsNullOrEmpty(key)) (Id, Id2) = (Row(key, "", 4095), Row(key, "2|", 16383));
++        }
++
++        public Token F(int place, double x) { if (x != 0) Num.Add((First[Type] + place, (float)x)); return this; }
++        public Token F(int place, bool x) => F(place, x ? 1 : 0);
++        public Token V(int place, double x) { if (x != 0) Num3.Add((place, (float)x)); return this; }
++
++        public Token Stat(string name, double value)
++        {
++            if (Pairs++ < StatSlots) { Stats.Add((Row(name, "s|", 4095), (float)value)); Stats.Add((Row(name, "t|", 4095), (float)value)); }
++            return this;
++        }
++
++        /// <summary>_numbers: every number of *d* that is not 0.</summary>
++        public Token Numbers(Data? d, string prefix)
++        {
++            if (d != null)
++                foreach (var (k, v) in d)
++                    if (v is not null and not bool and not string && N(v) is var x && x != 0) Stat(prefix + k.ToLowerInvariant(), SymLog(x));
++            return this;
++        }
++    }
++
++    private static readonly Dictionary<(string, string), short> _rows = new();
++    private static readonly uint[] _crc = Enumerable.Range(0, 256).Select(i =>
++    {
++        uint c = (uint)i;
++        for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320u ^ c >> 1 : c >> 1;
++        return c;
++    }).ToArray();
++
++    /// <summary>hid, hid2, stat_rows: 1 + crc32(salt + key) % rows.</summary>
++    private static short Row(string key, string salt, uint rows)
++    {
++        if (_rows.TryGetValue((salt, key), out var row)) return row;
++        uint c = 0xFFFFFFFF;
++        foreach (var b in Encoding.UTF8.GetBytes(salt + key)) c = _crc[(c ^ b) & 0xFF] ^ c >> 8;
++        return _rows[(salt, key)] = (short)(1 + (c ^ 0xFFFFFFFF) % rows);
++    }
++
++    private static double SymLog(double v) => Math.Sign(v) * Math.Log(1 + Math.Abs(v)) / 3.0;
++
++    private static double N(object? x) => x switch { null => 0, int i => i, bool b => b ? 1 : 0, double d => d, decimal m => (double)m, _ => Convert.ToDouble(x) };
++    private static double N(Data? d, string key) => d != null && d.TryGetValue(key, out var x) ? N(x) : 0;
++    private static string? S(Data? d, string key) => d != null && d.TryGetValue(key, out var x) ? x as string : null;
++    private static bool B(Data? d, string key) => d != null && d.TryGetValue(key, out var x) && x is true;
++    private static Data? D(Data? d, string key) => d != null && d.TryGetValue(key, out var x) ? x as Data : null;
++    private static IReadOnlyList<Data> L(Data? d, string key) => d != null && d.TryGetValue(key, out var x) && x is IReadOnlyList<Data> l ? l : [];
++    private static IReadOnlyList<string> Words(Data? d, string key) => d != null && d.TryGetValue(key, out var x) && x is IReadOnlyList<string> l ? l : [];
++    private static double Or(double a, double b) => a != 0 ? a : b;
++    private static string Bare(string? id) => id == null ? "" : id[(id.IndexOf('.') + 1)..];
++    private static bool Pinned(string? id) => _commit.Length > 0 && Array.IndexOf(_commit, Bare(id)) >= 0;
++
++    // ─── what the tokens say ───
++
++    private static double Total(Data it) => Or(N(it, "total_damage"), N(it, "damage") * Or(N(it, "hits"), 1));
++    private static double Total(IReadOnlyList<Data> intents) { double sum = 0; foreach (var it in intents) sum += Total(it); return sum; }
++
++    private static (double Hp, double Max) EnemyHp(Data e)
++    {
++        double hp = N(e, "hp"), max = N(e, "max_hp");
++        return Math.Max(hp, max) >= Sentinel ? (0, 0) : (hp, max);
++    }
++
++    /// <summary>_card_feats (count apart), _upgrade_feats and _card_stats of a card of the hand or the deck.</summary>
++    private static Token Card(int type, string? key, Data c)
++    {
++        var t = new Token(type, key);
++        var stats = D(c, "stats");
++        double best = 0;
++        var rows = L(c, "damage_by_target");
++        for (int i = 0; i < rows.Count; i++) best = i == 0 ? N(rows[i], "damage") : Math.Max(best, N(rows[i], "damage"));
++        var words = Words(c, "keywords");
++        t.F(0, N(c, "cost") / 5).F(1, B(c, "upgraded")).F(2, B(c, "can_play"));
++        for (int i = 0; i < CardTypes.Length; i++) t.F(3 + i, S(c, "type") == CardTypes[i]);
++        for (int i = 0; i < Targets.Length; i++) t.F(8 + i, S(c, "target_type") == Targets[i]);
++        t.F(12, Or(N(stats, "damage"), N(stats, "calculateddamage")) / 30).F(13, N(stats, "block") / 30).F(14, best / 30).F(15, N(stats, "repeat") / 5)
++            .F(16, !string.IsNullOrEmpty(S(c, "enchantment"))).F(20, words.Contains("Exhaust"));
++        if (!B(c, "upgraded") && D(c, "after_upgrade") is { Count: > 0 } up)
++        {
++            var next = D(up, "stats");
++            double By(string k) => N(next, k) - N(stats, k);
++            double other = 0;
++            foreach (var k in (stats?.Keys ?? Enumerable.Empty<string>()).Union(next?.Keys ?? Enumerable.Empty<string>()))
++                if (k is not ("damage" or "block" or "calculationbase" or "extradamage" or "calculateddamage")) other += Math.Abs(By(k));
++            t.V(0, 1).V(1, Math.Max(By("damage"), Math.Max(By("calculationbase"), By("extradamage"))) / 10).V(2, By("block") / 10)
++                .V(3, (N(c, "cost") - N(up, "cost")) / 3).V(4, other / 5).V(5, (Words(up, "added_keywords").Count + Words(up, "removed_keywords").Count) / 2.0);
++        }
++        foreach (var k in words) t.Stat("kw:" + k, 1);
++        if (!string.IsNullOrEmpty(S(c, "rarity"))) t.Stat("rarity:" + S(c, "rarity"), 1);
++        foreach (var field in (ReadOnlySpan<string>)["enchantment", "affliction"])
++            if (!string.IsNullOrEmpty(S(c, field))) t.Stat($"{field}:{S(c, field)}", SymLog(Or(N(c, field + "_amount"), 1)));
++        if (N(c, "star_cost") != 0) t.Stat("star_cost", SymLog(N(c, "star_cost")));
++        return t.Numbers(stats, "stat:");
++    }
++
++    private static Token DeckCard(Text text) => text.Token ??= Card(Deck, S(text.Of, "id") + (S(text.Of, "enchantment") is { Length: > 0 } e ? "|" + e : ""), text.Of!);
++
++    private static Token RelicToken(Text text)
++    {
++        if (text.Token != null) return text.Token;
++        var r = text.Of!;
++        var vars = D(r, "vars");
++        double first = vars == null ? 0 : N(vars.Values.FirstOrDefault(v => v is not null and not string));
++        var shows = new Data { ["counter"] = r.GetValueOrDefault("counter") };
++        if (!string.IsNullOrEmpty(S(r, "status"))) shows[S(r, "status")!] = 1;
++        shows["used"] = B(r, "used") ? 1 : 0;
++        return text.Token = new Token(Relic, S(r, "id") ?? $"relic:{S(r, "name")}").F(0, first / 10).F(1, vars is { Count: > 0 }).Numbers(shows, "relic:").Numbers(vars, "var:");
++    }
++
++    private static Token PowerToken(Data pw, bool foe)
++    {
++        var t = new Token(Power, "power:" + S(pw, "name")).F(0, N(pw, "amount") / 10).F(1, foe).F(2, N(pw, "amount") < 0);
++        return pw.GetValueOrDefault("shown") is { } shown ? t.Stat("power:shown", SymLog(N(shown) + 1)) : t;
++    }
++
++    private static Token MoveToken(string? enemy, string? id, double step, bool random, bool cond, double chance, IReadOnlyList<Data> intents)
++    {
++        double most = double.NegativeInfinity, hits = most;
++        foreach (var it in intents)
++            if (N(it, "damage") != 0) (most, hits) = (Math.Max(most, N(it, "damage")), Math.Max(hits, Or(N(it, "hits"), 1)));
++        bool hit = !double.IsNegativeInfinity(most);
++        return new Token(Move, $"move:{enemy}:{id}").F(0, step / 3).F(1, random).F(2, cond).F(3, Total(intents) / 50).F(4, hit ? most / 30 : 0).F(5, hit ? hits / 5 : 0)
++            .F(6, hit).F(7, intents.Count / 3.0).V(Doubt, 1.0 - chance);
++    }
++
++    // ─── the answer ───
++
++    private sealed class Column<T> where T : unmanaged
++    {
++        private T[] _x = new T[1024];
++        public int Count;
++        public void Add(T x) { if (Count == _x.Length) Array.Resize(ref _x, 2 * Count); _x[Count++] = x; }
++        public Span<T> More(int n)
++        {
++            while (Count + n > _x.Length) Array.Resize(ref _x, 2 * _x.Length);
++            var room = _x.AsSpan(Count, n);
++            room.Clear();
++            Count += n;
++            return room;
++        }
++        public ReadOnlySpan<byte> Bytes => MemoryMarshal.AsBytes(_x.AsSpan(0, Count));
++    }
++
++    private static readonly Column<int> At = new(), At3 = new();
++    private static readonly Column<float> Val = new(), Val3 = new(), StatVal = new(), CandNum = new();
++    private static readonly Column<short> Type = new(), Id = new(), Id2 = new(), Slot = new(), StatRow = new(), Kind = new(), Src = new(), Tgt = new(), Action = new();
++    private static int _cut;
++
++    private static int Put(Token t, int slot = 0)
++    {
++        int i = Type.Count;
++        Type.Add(t.Type); Id.Add(t.Id); Id2.Add(t.Id2); Slot.Add((short)slot);
++        foreach (var (at, x) in t.Num) { At.Add(i * Wide + at); Val.Add(x); }
++        foreach (var (at, x) in t.Num3) { At3.Add(i * Wide3 + at); Val3.Add(x); }
++        var rows = StatRow.More(2 * StatSlots);
++        var values = StatVal.More(2 * StatSlots);
++        for (int k = 0; k < t.Stats.Count; k++) (rows[k], values[k]) = t.Stats[k];
++        _cut += Math.Max(0, t.Pairs - StatSlots);
++        return i;
++    }
++
++    private static void Also(int token, int place, double x) { if (x != 0) { At3.Add(token * Wide3 + place); Val3.Add((float)x); } }
++
++    /// <summary>The fight *s* as bytes behind the line: five counts (tokens, numbers, numbers of v3, candidates, pairs that did not
++    /// fit), then the arrays, the four-byte ones first. The first nine places of v3 are the route, the style and the practice
++    /// flag (6 - 14 of the first token), which the agent alone knows and fills in.</summary>
++    public static void Write(Data s, System.Buffers.IBufferWriter<byte> to)
++    {
++        At.Count = At3.Count = Val.Count = Val3.Count = StatVal.Count = CandNum.Count = Type.Count = Id.Count = Id2.Count = Slot.Count = StatRow.Count = 0;
++        Kind.Count = Src.Count = Tgt.Count = Action.Count = _cut = 0;
++        Data p = D(s, "player")!, ctx = D(s, "context")!;
++        IReadOnlyList<Data> hand = L(s, "hand"), enemies = L(s, "enemies"), potions = L(p, "potions");
++
++        var g = new Token(Global, $"decision:combat_play|char:{S(p, "name")}");
++        int f = 0;
++        foreach (var x in (ReadOnlySpan<double>)[N(p, "hp") / 100, N(p, "max_hp") / 100, N(p, "hp") / Math.Max(Or(N(p, "max_hp"), 1), 1), N(p, "block") / 50,
++                     N(s, "energy") / 5, N(s, "max_energy") / 5, N(p, "gold") / 500, N(ctx, "floor") / 20, N(ctx, "act") / 3, N(s, "round") / 20,
++                     N(s, "draw_pile_count") / 40, N(s, "discard_pile_count") / 40, N(p, "deck_size") / 50, potions.Count / 5.0, _ascension / 10,
++                     N(s, "stars") / 10, 0, 1]) g.F(f++, x);
++        for (int i = 6; i < 15; i++) { At3.Add(i); Val3.Add(0); }
++        Put(g);
++        foreach (var (key, second) in (ReadOnlySpan<(string, int)>)[("boss", 0), ("second_boss", 1)])
++            if (S(D(ctx, key), "id") is { Length: > 0 } boss) Put(new Token(Option, "boss:" + boss).F(2, second).F(3, 1));
++
++        var cardAt = new Dictionary<int, int>();
++        for (int i = 0; i < hand.Count; i++)
++        {
++            var c = hand[i];
++            var t = Card(Hand, S(c, "id"), c).F(Count, 1 / 5.0);
++            cardAt[(int)N(c, "index")] = Put(t);
++            if (Pinned(S(c, "id"))) Also(Type.Count - 1, Commit, 1);
++        }
++
++        // The deck's cards, copies together, and after them the cards only the piles hold: how many of each are where
++        var place = new Dictionary<(string?, bool, string?), int>();
++        var cards = new List<(Text Card, int[] Copies)>();  // copies: deck, draw, discard, exhaust pile, hand
++        void Add((string?, bool, string?) same, Func<Text> text, int where)
++        {
++            if (!place.TryGetValue(same, out var i)) { place[same] = i = cards.Count; cards.Add((text(), new int[5])); }
++            cards[i].Copies[where]++;
++        }
++        if (p.GetValueOrDefault("deck") is Texts deck) foreach (var t in deck.Items) Add((S(t.Of, "id"), B(t.Of, "upgraded"), S(t.Of, "enchantment")), () => t, 0);
++        int where = 0;
++        foreach (var name in (ReadOnlySpan<string>)["draw_pile", "discard_pile", "exhaust_pile"])
++        {
++            where++;
++            List<InPile>? others = null;  // in the order the answer's text has them (PileCards)
++            foreach (var c in (List<InPile>)s[name]!)
++                if (place.TryGetValue((c.Id, c.Upgraded, c.Enchantment), out var i)) cards[i].Copies[where]++;
++                else (others ??= new()).Add(c);
++            if (others != null) foreach (var c in others.OrderBy(c => c.Id, StringComparer.Ordinal).ThenBy(c => c.Upgraded)) Add((c.Id, c.Upgraded, c.Enchantment), c.Text, where);
++        }
++        foreach (var c in hand)
++            if (place.TryGetValue((S(c, "id"), B(c, "upgraded"), S(c, "enchantment")), out var i)) cards[i].Copies[4]++;
++        foreach (var (card, copies) in cards)
++        {
++            int i = Put(DeckCard(card));
++            if (copies[0] > 0) { At.Add(i * Wide + First[Deck] + Count); Val.Add((float)(copies[0] / 5.0)); }
++            for (int k = 1; k < 5; k++) Also(i, Pile0 + k - 1, copies[k] / 5.0);
++            Also(i, Pile0 + 4, 1);
++            if (Pinned(S(card.Of, "id"))) Also(i, Commit, 1);
++        }
++        foreach (var name in _commit)
++            if (!cards.Any(c => Bare(S(c.Card.Of, "id")) == name)) Also(Put(new Token(Deck, "CARD." + name)), Commit, 1);
++
++        var enemyAt = new int[enemies.Count];
++        for (int j = 0; j < enemies.Count; j++)
++        {
++            var e = enemies[j];
++            var intents = L(e, "intents");
++            double total = Total(intents);
++            var (hp, max) = EnemyHp(e);
++            enemyAt[j] = Put(new Token(Enemy, "monster:" + S(e, "name")).F(0, hp / 100).F(1, max / 100).F(2, hp / Math.Max(max, 1)).F(3, N(e, "block") / 50)
++                .F(4, B(e, "intends_attack")).F(5, total / 50).F(6, intents.Count / 3.0).F(7, j / 5.0).F(8, N(e, "hp") > 0), j + 1);
++            foreach (var it in intents)
++                Put(new Token(Intent, "intent:" + S(it, "type")).F(0, N(it, "damage") / 30).F(1, N(it, "hits") / 5).F(2, total / 50).F(3, 1), j + 1);
++            foreach (var pw in L(e, "powers")) Put(PowerToken(pw, true), j + 1);
++            if (S(e, "move_id") is { Length: > 0 } now) Put(MoveToken(S(e, "name"), now, 0, false, false, 1, intents), j + 1);
++            foreach (var mv in L(e, "next_moves"))
++                Put(MoveToken(S(e, "name"), S(mv, "id"), N(mv, "step"), B(mv, "random"), B(mv, "cond"), N(mv, "prob"), L(mv, "intents")), j + 1);
++        }
++        int gone = enemies.Count;
++        foreach (var e in L(s, "fallen"))
++        {
++            Put(new Token(Enemy, "monster:" + S(e, "name")).F(1, N(e, "max_hp") / 100).F(7, gone / 5.0).F(9, 1), ++gone);
++            foreach (var pw in L(e, "powers")) Put(PowerToken(pw, true), gone);
++            if (S(e, "move_id") is { Length: > 0 } id) Put(new Token(Move, $"move:{S(e, "name")}:{id}"), gone);
++        }
++        foreach (var pw in L(s, "player_powers")) Put(PowerToken(pw, false));
++        if (p.GetValueOrDefault("relics") is Texts relics) foreach (var r in relics.Items) Put(RelicToken(r));
++        var potionAt = new int[potions.Count];
++        for (int k = 0; k < potions.Count; k++)
++        {
++            var t = new Token(Potion, S(potions[k], "id") ?? $"potion:{S(potions[k], "name")}");
++            for (int i = 0; i < PotionTargets.Length; i++) t.F(i, S(potions[k], "target_type") == PotionTargets[i]);
++            potionAt[k] = Put(t.Numbers(D(potions[k], "vars"), "var:"));
++        }
++
++        Candidates(s, p, hand, enemies, potions, cardAt, enemyAt, potionAt);
++
++        foreach (var n in (ReadOnlySpan<int>)[Type.Count, At.Count, At3.Count, Kind.Count, _cut])
++        {
++            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(to.GetSpan(4), n);
++            to.Advance(4);
++        }
++        Out(to, At.Bytes); Out(to, Val.Bytes); Out(to, At3.Bytes); Out(to, Val3.Bytes); Out(to, StatVal.Bytes); Out(to, CandNum.Bytes);
++        Out(to, Type.Bytes); Out(to, Id.Bytes); Out(to, Id2.Bytes); Out(to, Slot.Bytes); Out(to, StatRow.Bytes);
++        Out(to, Kind.Bytes); Out(to, Src.Bytes); Out(to, Tgt.Bytes); Out(to, Action.Bytes);
++    }
++
++    /// <summary>Leaves of the answer what the agent itself still reads (env.py, rollout_worker.py); the rest went out as numbers.</summary>
++    public static void Slim(Data s)
++    {
++        foreach (var key in (ReadOnlySpan<string>)["draw_pile", "discard_pile", "exhaust_pile", "player_powers", "fallen"]) s.Remove(key);
++        s["hand"] = L(s, "hand").Select(c => Only(c, "index", "id", "type", "target_type", "can_play")).ToList();
++        s["enemies"] = L(s, "enemies").Select(e => Only(e, "index", "id", "name", "hp", "max_hp", "intents")).ToList();
++    }
++
++    private static Data Only(Data d, params string[] keys)
++    {
++        var few = new Data(keys.Length);
++        foreach (var k in keys) if (d.TryGetValue(k, out var x)) few[k] = x;
++        return few;
++    }
++
++    private static void Out(System.Buffers.IBufferWriter<byte> to, ReadOnlySpan<byte> bytes) => System.Buffers.BuffersExtensions.Write(to, bytes);
++
++    /// <summary>legal_actions of a fight, in the order of their numbers, with _forecast's numbers.</summary>
++    private static void Candidates(Data s, Data p, IReadOnlyList<Data> hand, IReadOnlyList<Data> enemies, IReadOnlyList<Data> potions,
++        Dictionary<int, int> cardAt, int[] enemyAt, int[] potionAt)
++    {
++        var forecast = new Forecast(s, p, hand, enemies);
++        int foes = Math.Min(enemies.Count, MaxEnemies);
++        void Add(int kind, int src, int target, int action) { Kind.Add((short)kind); Src.Add((short)src); Tgt.Add((short)(target < 0 ? -1 : enemyAt[target])); Action.Add((short)action); }
++
++        Add(0, -1, -1, 0);
++        forecast.EndTurn(CandNum.More(CandDim));
++        for (int aimed = 0; aimed < 2; aimed++)
++            for (int i = 0; i < Math.Min(hand.Count, MaxHand); i++)
++            {
++                var c = hand[i];
++                if (!B(c, "can_play") || S(c, "target_type") == "AnyEnemy" != (aimed == 1)) continue;
++                for (int j = 0; j < (aimed == 1 ? foes : 1); j++)
++                {
++                    Add(1, cardAt[(int)N(c, "index")], aimed == 1 ? j : -1, aimed == 1 ? 1 + MaxHand + i * MaxEnemies + j : 1 + i);
++                    forecast.Play(c, aimed == 1 ? j : -1, CandNum.More(CandDim));
++                }
++            }
++        bool full = N(p, "hp") >= Or(N(p, "max_hp"), 1);
++        for (int slot = 0; slot < MaxPotions; slot++)
++            for (int k = 0; k < potions.Count; k++)
++            {
++                if ((int)N(potions[k], "index") != slot || S(potions[k], "id") is "POTION.FAIRY_IN_A_BOTTLE" || full && S(potions[k], "id") is "POTION.BLOOD_POTION") continue;
++                bool aimed = S(potions[k], "target_type") == "AnyEnemy";
++                for (int j = 0; j < (aimed ? foes : 1); j++)
++                {
++                    Add(2, potionAt[k], aimed ? j : -1, 1 + MaxHand + MaxHand * MaxEnemies + slot * (1 + MaxEnemies) + (aimed ? 1 + j : 0));
++                    CandNum.More(CandDim);
++                }
++            }
++    }
++
++    /// <summary>_forecast: what an action does this turn, see there.</summary>
++    private sealed class Forecast
++    {
++        private readonly IReadOnlyList<Data> _hand, _enemies;
++        private readonly double _energy, _hp, _had, _plating, _drained, _burning, _now, _need;
++        private readonly double[] _health, _planned;
++        private readonly List<(string Id, double Worth, bool Active)> _relics = new();
++
++        public Forecast(Data s, Data p, IReadOnlyList<Data> hand, IReadOnlyList<Data> enemies)
++        {
++            (_hand, _enemies, _energy, _hp, _had) = (hand, enemies, N(s, "energy"), N(p, "hp"), N(p, "block"));
++            var has = new Dictionary<string, double>();
++            foreach (var w in L(s, "player_powers")) has[S(w, "name") ?? ""] = N(w, "amount");
++            double Has(string name) => has.GetValueOrDefault(name);
++            (_plating, _drained) = (Has("Plating"), Has("Demise") - Has("Regen"));
++            _burning = Has("Constrict") + Has("Disintegration") + Has("Magic Bomb");
++            if (p.GetValueOrDefault("relics") is Texts relics)
++                foreach (var r in relics.Items)
++                    if (S(r.Of, "id") is { } id && EndTurnBlock.Contains(id)) _relics.Add((id, N(D(r.Of, "vars"), "Block"), S(r.Of, "status") == "Active"));
++            _health = enemies.Select(e => EnemyHp(e).Hp).ToArray();
++            _planned = enemies.Select(e => Total(L(e, "intents"))).ToArray();
++            var (left, drain) = Ends(null, _had, 0, false, _planned.Sum());
++            (_now, _need) = (Math.Max(0, Math.Max(0, left) + drain), Math.Max(0, left));
++        }
++
++        private (double Left, double Drain) Ends(Data? played, double block, double morePlating, bool attacked, double hits)
++        {
++            int inHand = _hand.Count - (played != null ? 1 : 0);
++            double gain = _plating, more = _burning, drain = _drained;
++            foreach (var (id, worth, active) in _relics)
++                if (id == "RELIC.CLOAK_CLASP") gain += worth * inHand;
++                else if (id == "RELIC.RIPPLE_BASIN" ? active && !attacked : block <= 0) gain += worth;
++            foreach (var h in _hand)
++            {
++                if (ReferenceEquals(h, played) || !EndTurnInHand.TryGetValue(S(h, "id") ?? "", out var hurt)) continue;
++                if (hurt.Kind == "damage") more += Or(N(D(h, "stats"), "damage"), hurt.Base);
++                else drain += hurt.Kind == "hploss" ? Or(N(D(h, "stats"), "hploss"), hurt.Base) : inHand;
++            }
++            return (hits + more - block - gain - morePlating, drain);
++        }
++
++        private float Lethal(double loss) => loss >= _hp && _hp > 0 ? 1 : 0;
++
++        public void EndTurn(Span<float> f) => (f[5], f[6], f[7], f[8], f[9]) = ((float)(_now / 30), Lethal(_now), (float)(_energy / 5), (float)(_now / 30), Lethal(_now));
++
++        public void Play(Data c, int target, Span<float> f)
++        {
++            var stats = D(c, "stats");
++            var rows = L(c, "damage_by_target");
++            double share = S(c, "target_type") == "RandomEnemy" ? rows.Count : 1, loss = 0, there = 0, dealt = 0;
++            int kills = 0;
++            var killed = new bool[_enemies.Count];
++            void Strike(int i, double damage)
++            {
++                dealt += damage;
++                if (i < 0 || i >= _enemies.Count) return;
++                double lost = Math.Min(_health[i], Math.Max(0, damage - N(_enemies[i], "block")));
++                (loss, there) = (loss + lost, there + _health[i]);
++                if (_health[i] > 0 && lost >= _health[i]) { killed[i] = true; kills++; }
++            }
++            double aimedAt = 0;
++            foreach (var t in rows)
++            {
++                double damage = N(t, t.ContainsKey("total_damage") ? "total_damage" : "damage") / share;
++                if (target < 0) Strike((int)N(t, "target_index"), damage);
++                else if ((int)N(t, "target_index") == target) aimedAt = damage;
++            }
++            if (target >= 0) Strike(target, aimedAt);
++            bool weak = N(stats, "weakpower") != 0 || S(c, "id") is "CARD.UPPERCUT" or "CARD.SHOCKWAVE";
++            double strength = N(stats, "enemystrength") - N(stats, "strengthloss");
++            double block = S(c, "id") == "CARD.FISTICUFFS" ? dealt : Or(N(stats, "block"), N(stats, "calculatedblock"));
++            double hits = 0;
++            for (int i = 0; i < _enemies.Count; i++)
++                if (!killed[i]) hits += (weak || strength != 0) && (target < 0 || i == target) ? Attack(_enemies[i], weak, strength) : _planned[i];
++            var (left, drain) = Ends(c, _had + block, N(stats, "platingpower"), S(c, "type") == "Attack", hits);
++            double then = Math.Max(0, Math.Max(0, left) + drain) + N(stats, "hploss");
++            f[0] = (float)(loss / 30);
++            f[1] = kills;
++            f[2] = (float)(loss / Math.Max(there, 1));
++            f[3] = (float)(Math.Min(block, _need) / 30);
++            f[4] = (float)(Math.Max(0, block - _need) / 30);
++            f[7] = (float)(Math.Max(0, _energy - Math.Max(0, N(c, "cost"))) / 5);
++            f[8] = (float)(then / 30);
++            f[9] = Lethal(then);
++        }
++
++        private static double Attack(Data e, bool weak, double strength)
++        {
++            if (weak) foreach (var w in L(e, "powers")) if (S(w, "name") == "Weak") { weak = false; break; }
++            double sum = 0;
++            foreach (var i in L(e, "intents"))
++                if (N(i, "damage") != 0) sum += (int)(Math.Max(0, N(i, "damage") + strength) * (weak ? 0.75 : 1)) * Or(N(i, "hits"), 1);
++            return sum;
++        }
++    }
++}
