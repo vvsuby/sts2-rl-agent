@@ -307,3 +307,21 @@ def test_every_option_of_a_state_has_a_kind():
     assert {"shop leave_room", "shop remove_card", "shop buy_card"} <= names["shop"] and {"fight end_turn", "fight Attack"} <= names["combat_multi"]
     u = against(np.array([0, 1, 1]), np.log([0.5, 0.3, 0.2]), 2, np.zeros(3, int), 0.05)
     assert np.allclose(u[:3], [-0.5, 0.5, 0.0])
+
+def test_stacked_muon_takes_the_steps_of_torchs():
+    """The matrices of one shape in one stack: the same weights and the same state as torch.optim.Muon one by one."""
+    import torch
+    shapes, gen = [(16, 8), (8, 16), (16, 8), (12, 12)], torch.Generator().manual_seed(0)
+    start = [torch.randn(s, generator=gen) for s in shapes]
+    a, b = ([torch.nn.Parameter(x.clone()) for x in start] for _ in range(2))
+    old = torch.optim.Muon(a, lr=1e-2, weight_decay=0.0, adjust_lr_fn="match_rms_adamw")
+    new = train_entity.StackedMuon(b, lr=1e-2, weight_decay=0.0, adjust_lr_fn="match_rms_adamw")
+    for _ in range(3):
+        for p, q in zip(a, b):
+            p.grad = torch.randn(p.shape, generator=gen)
+            q.grad = p.grad.clone()
+        old.step()
+        new.step()
+    for p, q, x in zip(a, b, start):
+        assert (p - x).norm() > 0.01 and torch.allclose(p, q, atol=1e-4)
+    new.load_state_dict(old.state_dict())

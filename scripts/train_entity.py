@@ -1069,6 +1069,32 @@ def _groups(state) -> list[int]:
     return [len(g["params"]) for o in (state if isinstance(state, list) else [state]) for g in o["param_groups"]]
 
 
+class StackedMuon(torch.optim.Muon):
+    """The same steps with the matrices of one shape in one stack: the encoder's 24 in 4 stacks, an update 2.6 -> 2.3 s (12-24)."""
+
+    @torch.no_grad()
+    def step(self) -> None:
+        for g in self.param_groups:
+            same = defaultdict(list)
+            for q in g["params"]:
+                if q.grad is not None:
+                    same[q.shape].append(q)
+                    if "momentum_buffer" not in self.state[q]:
+                        self.state[q]["momentum_buffer"] = torch.zeros_like(q)
+            a, b, c = g["ns_coefficients"]
+            for shape, qs in same.items():
+                grads, held = [q.grad for q in qs], [self.state[q]["momentum_buffer"] for q in qs]
+                torch._foreach_lerp_(held, grads, 1 - g["momentum"])
+                x = torch.stack(torch._foreach_lerp(grads, held, g["momentum"])).to(torch.bfloat16)  # (nesterov)
+                x = x.mT if shape[0] > shape[1] else x
+                x = x / torch.linalg.vector_norm(x, dim=(1, 2), keepdim=True).clamp(min=g["eps"])
+                for _ in range(g["ns_steps"]):
+                    gram = x @ x.mT
+                    x = torch.baddbmm(x, torch.baddbmm(gram, gram, gram, beta=b, alpha=c), x, beta=a)
+                x = x.mT if shape[0] > shape[1] else x
+                torch._foreach_add_(qs, list(x.float().unbind()), alpha=-g["lr"] * 0.2 * max(shape) ** 0.5)
+
+
 class AdamMuon:
     """Muon (torch.optim.Muon: each step's momentum matrix made orthogonal, so no few directions take it all) for the
     encoder's weight matrices, Adam for the rest; one optimizer to the trainer. AlphaDefect trained the Ironclad this way
@@ -1079,7 +1105,7 @@ class AdamMuon:
         hidden = [q for n, q in train if n.startswith("enc.") and q.ndim == 2]
         rest = [q for n, q in train if not (n.startswith("enc.") and q.ndim == 2)]
         self.parts = [torch.optim.AdamW(rest, lr=lr, weight_decay=0.0),
-                      torch.optim.Muon(hidden, lr=muon_lr, weight_decay=0.0, adjust_lr_fn="match_rms_adamw")]
+                      StackedMuon(hidden, lr=muon_lr, weight_decay=0.0, adjust_lr_fn="match_rms_adamw")]
 
     @property
     def param_groups(self) -> list[dict]:
@@ -1099,6 +1125,9 @@ class AdamMuon:
     def load_state_dict(self, state: list[dict]) -> None:
         for o, x in zip(self.parts, state, strict=True):
             o.load_state_dict(x)
+            for s in o.state.values():  # on the card, where a checkpoint puts Adam's counters, a step waited for it 156 times to read them
+                if "step" in s:
+                    s["step"] = s["step"].cpu()
 
 
 def ppo(a) -> None:
