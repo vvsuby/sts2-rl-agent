@@ -106,6 +106,7 @@ def test_teaching_phases_and_the_fading_anchor():
     phase = train_entity.teach_phase
     assert [phase(a, s) for s in (0, 49, 50, 99, 100, 10 ** 9)] == [1, 1, 2, 2, 0, 0]  # teacher plays, pupil plays, PPO
     assert phase(NS(), 0) == 0  # a run without --teach
+    assert [phase(NS(teach=100, init="a.pt"), s) for s in (0, 99, 100)] == [2, 2, 0]  # one that has learned before plays itself
     coef = train_entity.anchor_coef
     assert coef(a, 0) == coef(a, 99) == 1.0  # imitation only
     assert [round(coef(a, s), 6) for s in (100, 200, 300, 10 ** 9)] == [0.1, 0.05, 0.0, 0.0]

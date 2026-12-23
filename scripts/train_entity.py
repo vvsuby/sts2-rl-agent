@@ -1240,9 +1240,10 @@ def hold_all_open(offsets, stats: dict, a) -> None:
 def teach_phase(a, steps: int) -> int:
     """--teach: a new network takes over from --anchor, its teacher. 1 = the teacher plays and the pupil learns its
     choices and its critic's values; 2 = the pupil plays, still only imitates (its own mistakes lead it to places the
-    teacher does not visit) and its critic learns what its own runs earn; 0 = PPO, as without --teach."""
+    teacher does not visit) and its critic learns what its own runs earn; 0 = PPO, as without --teach. A pupil that has
+    learned before (--init) plays from the start."""
     n = getattr(a, "teach", 0)
-    return 0 if steps >= n else 1 if steps < n / 2 else 2
+    return 0 if steps >= n else 1 if steps < n / 2 and not getattr(a, "init", None) else 2
 
 
 def anchor_coef(a, steps: int) -> float:
