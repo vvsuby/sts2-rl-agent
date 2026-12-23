@@ -43,12 +43,13 @@ class Search:
     tau > 0: decisions outside fights too, where hardly any dice fall on the way to the map and the error is the value
     head's own: the move with the best log-probability + score / tau. eps > 0: there every option is tried, its probability
     mixed with this much of an even choice (the policy may have unlearned one, as card removal in the line until 12-23).
+    turns: a fight's copy plays on to the first move of the turn this many turns later.
     think(env, e) -> (logits, value)."""
 
     def __init__(self, think, k: int = 3, worlds: int = 8, p_min: float = 0.02, z: float = 1.0, tau: float = 0.0,
-                 eps: float = 0.0, seed: int = 0, cli_dir=None, max_rollout: int = 60):
+                 eps: float = 0.0, turns: int = 1, seed: int = 0, cli_dir=None, max_rollout: int = 60):
         self.think, self.k, self.worlds, self.p_min, self.z, self.tau = think, k, worlds, p_min, z, tau
-        self.eps, self.max_rollout = eps, max_rollout
+        self.eps, self.turns, self.max_rollout = eps, turns, max_rollout * turns
         self.client, self.save = GameClient(cli_dir, timeout=30.0), None  # save: the one the engine holds
         self.bad = None  # the save of a room in which a copy failed: not searched any more
         self.here = None, 0  # the save of the present room, choices searched there outside fights
@@ -150,7 +151,7 @@ class Search:
                 f.write(json.dumps(failed) + "\n")
 
     def _rollout(self, shell, action: int) -> float:
-        """Score of *action* in this copy: the policy plays on to the next turn's first move, or past the fight; outside
+        """Score of *action* in this copy: the policy plays on to the next turn's first move (*turns*), or past the fight; outside
         fights to the map or a fight."""
         st = shell._state or {}
         fight, turn = shell._in_combat, st.get("round")
@@ -163,7 +164,7 @@ class Search:
             # and the open choice broke every later fight rebuilt on that engine (the "13% mismatches" of 12-21).
             if fight and st.get("decision") == "combat_play":
                 turn = turn or st.get("round")
-                if st.get("round") != turn:
+                if st.get("round") - turn >= self.turns:
                     break
             e = shell.entities()
             if len(e["cand_action"]) == 0:

@@ -36,6 +36,9 @@ def test_a_copy_plays_through_card_choices():
     assert shell.at == 4  # through both choices (they carry no round), to the first move of round 2
     shell.at = 1  # from a choice in the fight: the same
     assert s._rollout(shell, 0) == 3 * 1.0 + 5.0 and shell.at == 4
+    s, shell = Search(lambda env, e: (np.array([1.0, 0.0]), 5.0), turns=2), Shell()
+    shell.states = Shell.states + [{"decision": "combat_play", "round": 3}]
+    assert s._rollout(shell, 0) == 6 * 1.0 + 5.0 and shell.at == 6  # --turns 2: to the first move of round 3
 
 
 def test_outside_a_fight_a_copy_plays_on_to_the_map():
