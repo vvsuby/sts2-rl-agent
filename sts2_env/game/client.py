@@ -134,7 +134,7 @@ class GameClient:
                     ans = json.loads(line.decode("utf-8", "replace"))
                 except json.JSONDecodeError:
                     continue  # engine log line that happens to start with "{"
-                self._fill(ans, ("draw_pile", "discard_pile", "exhaust_pile"))
+                self._fill(ans, ("draw_pile", "discard_pile", "exhaust_pile", "draw_order"))
                 self._fill(ans.get("player") or {}, ("deck", "relics"))
                 return ans
 

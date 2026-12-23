@@ -201,6 +201,22 @@ def test_a_fight_without_progress_is_noticed():
     assert not turn(1, 40, top=40) and env._stall[3] == 0  # the next fight
 
 
+def test_a_list_the_engine_sends_as_0_is_the_one_before():
+    """STS2_DELTA. Until 12-23 draw_order stayed 0: the privileged critic saw the draw order in a third of its states."""
+    import io
+    import types
+
+    from sts2_env.game.client import GameClient
+    piles, own = ("draw_pile", "discard_pile", "exhaust_pile", "draw_order"), ("deck", "relics")
+    full = {**{k: [k] for k in piles}, "player": {k: [k] for k in own}}
+    same = {**dict.fromkeys(piles, 0), "player": dict.fromkeys(own, 0)}
+    client = GameClient.__new__(GameClient)
+    client.timeout, client._kept, client._finalizer = 5.0, {}, None
+    client._proc = types.SimpleNamespace(stdout=io.BytesIO(b"".join(json.dumps(x).encode() + b"\n" for x in (full, same))))
+    assert client._read() == client._read() == full
+    client._proc = None
+
+
 def test_missing_cli_dir_is_a_clear_error(monkeypatch):
     from sts2_env.game.env import STS2GameEnv
 
