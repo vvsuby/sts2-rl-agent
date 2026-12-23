@@ -30,6 +30,14 @@ class Shell:
         return {"cand_action": [0, 1]}
 
 
+class Real(types.SimpleNamespace):
+    """The real env at a decision."""
+    _client = types.SimpleNamespace(request=lambda c: {"type": "room_save", "json": ""})
+
+    def _legal(self):
+        return self.legal
+
+
 def test_a_copy_plays_through_card_choices():
     s, shell = Search(lambda env, e: (np.array([1.0, 0.0]), 5.0)), Shell()
     assert s._rollout(shell, 0) == 4 * 1.0 + 5.0
@@ -48,7 +56,7 @@ def test_outside_a_fight_a_copy_plays_on_to_the_map():
 
 
 def test_another_move_is_played_only_if_clearly_better():
-    env = types.SimpleNamespace(_state={"decision": "combat_play"}, _in_combat=True, _client=types.SimpleNamespace(request=lambda c: {"type": "room_save", "json": ""}))
+    env = Real(_state={"decision": "combat_play"}, _in_combat=True, legal={a: {"action": "choose_option", "args": {"option_index": a}} for a in (7, 8, 9, 10)})
     e, logits = {"cand_action": [7, 8, 9, 10]}, np.log(np.array([0.3, 0.6, 0.09, 0.01]))
     s = Search(None, k=4, worlds=4, z=1.0)
     s._world = lambda env, snap, room, seed, action: float(next(scores[action]))
@@ -73,6 +81,23 @@ def test_another_move_is_played_only_if_clearly_better():
     for hidden in ({"decision": "map_select"}, {"decision": "crystal_sphere"}, {"decision": "card_reward", "context": {"room_type": "Boss"}}):
         env._state = hidden  # what comes was rolled beforehand: a copy would show it
         assert s.choose(env, e, logits) is None
+
+
+def test_two_copies_of_a_card_are_one_move():
+    strike, defend = {"id": "STRIKE", "upgraded": False}, {"id": "DEFEND", "upgraded": False}
+    hand = [{"index": i, **c} for i, c in enumerate((strike, strike, defend, {**strike, "upgraded": True}))]
+    play = lambda i, *t: {"action": "play_card", "args": {"card_index": i, **({"target_index": t[0]} if t else {})}}
+    legal = {1: play(0, 0), 2: play(1, 0), 3: play(1, 1), 4: play(2), 5: play(3, 0), 6: {"action": "end_turn"}}
+    env = Real(_state={"decision": "combat_play", "hand": hand}, _in_combat=True, legal=legal)
+    s = Search(None, k=4, worlds=2, p_min=0.0)
+    s._world = lambda env, snap, room, seed, action: 0.0
+    s.choose(env, {"cand_action": [1, 2, 3, 4, 5, 6]}, np.log([0.3, 0.25, 0.2, 0.12, 0.08, 0.05]))
+    assert s.last[0] == [0, 2, 3, 4]  # not the second Strike at the same enemy
+    env._state = {"decision": "card_select", "cards": hand}
+    for one in (lambda i: {"action": "select_cards", "args": {"indices": str(i)}}, lambda i: {"toggle": i}):
+        env.legal = {i: one(i) for i in range(4)}
+        s.choose(env, {"cand_action": [0, 1, 2, 3]}, np.log([0.3, 0.3, 0.2, 0.2]))
+        assert s.last[0] == [0, 2, 3]
 
 
 def test_the_lesson_raises_the_move_that_scored_better():

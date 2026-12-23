@@ -37,8 +37,20 @@ def keep_room_saves(env) -> None:
     env._client.request({"cmd": "keep_room_saves", "on": True})
 
 
+def twin_key(env, action: int) -> str:
+    """The same for two moves that do the same: another copy of the card, in the hand or among the cards to choose from. Of the best
+    three moves in a fight 2.4 were different, and of 8% of the choices none (12-24)."""
+    cmd, st = env._legal()[action], env._state or {}
+    args = dict(cmd.get("args") or {}, **{k: v for k, v in cmd.items() if k == "toggle"})
+    what = "toggle" if "toggle" in cmd else cmd["action"]
+    at, cards = {"play_card": ("card_index", "hand"), "select_cards": ("indices", "cards"), "toggle": ("toggle", "cards")}.get(what, (None, None))
+    if at:
+        args[at] = [{k: v for k, v in st[cards][int(i)].items() if k != "index"} for i in str(args[at]).split(",")]
+    return json.dumps([what, args], sort_keys=True)
+
+
 class Search:
-    """k: the policy's best k moves are tried, of those it gives at least p_min. worlds: copies per move. z: another move
+    """k: the policy's best k different moves are tried, of those it gives at least p_min. worlds: copies per move. z: another move
     than the policy's is played if it scores better by more than z standard errors (over the worlds) of the difference.
     tau > 0: decisions outside fights too, where hardly any dice fall on the way to the map and the error is the value
     head's own: the move with the best log-probability + score / tau. eps > 0: there every option is tried, its probability
@@ -72,7 +84,13 @@ class Search:
         k, p_min = self.k, self.p_min
         if self.eps and not fight:
             p, k, p_min = (1 - self.eps) * p + self.eps / len(p), len(p), 0.0
-        top = [int(j) for j in np.argsort(-p, kind="stable")[:k] if p[j] >= p_min]
+        top, seen = [], set()
+        for j in np.argsort(-p, kind="stable").tolist():
+            if len(top) == k or p[j] < p_min:
+                break
+            if (what := twin_key(env, int(e["cand_action"][j]))) not in seen:
+                seen.add(what)
+                top.append(j)
         if len(top) < 2:
             self.stats["sure"] += 1
             return None
