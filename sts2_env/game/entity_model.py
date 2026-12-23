@@ -13,6 +13,7 @@ import contextlib
 import numpy as np
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3, NUM_DIM, NUMS, NUMS_ROOM, PRIV_KEYS, PRIV_MAX,
                                     STAT_SLOTS, STAT_VOCAB, TYPES, VOCAB)
@@ -23,6 +24,18 @@ SIZES = {
     "teacher": dict(d=256, layers=6, heads=8),   # ~6M parameters: the RTX 4080 run
 }
 MAX_SLOT = 8
+
+
+def encode(enc: nn.TransformerEncoder, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """What *enc* (norm first, relu, no dropout) gives for x [B, T, d] where *mask* [B, T] is True, worked out from its weights
+    without nn.MultiheadAttention's bookkeeping: a PPO update took 5.1 s instead of 6.2 (12-23)."""
+    B, T, d = x.shape
+    for l in enc.layers:
+        a = l.self_attn
+        q, k, v = F.linear(l.norm1(x), a.in_proj_weight, a.in_proj_bias).view(B, T, 3, a.num_heads, -1).permute(2, 0, 3, 1, 4).unbind(0)
+        x = x + a.out_proj(F.scaled_dot_product_attention(q, k, v, attn_mask=mask[:, None, None]).transpose(1, 2).reshape(B, T, d))
+        x = x + l.linear2(F.relu(l.linear1(l.norm2(x)), inplace=True))
+    return x
 
 
 class EntityPolicy(nn.Module):
@@ -138,7 +151,7 @@ class EntityPolicy(nn.Module):
         B = x.shape[0]
         # cache_enabled=False: PyTorch supports half precision inside a CUDA graph (GraphedPolicy) only without the weight cache
         with torch.autocast(x.device.type, torch.bfloat16, cache_enabled=False) if self.half else contextlib.nullcontext():
-            h = self.norm(self.enc(x, src_key_padding_mask=~b["tok_mask"]))
+            h = self.norm(encode(self.enc, x, b["tok_mask"]))
         g = h[:, 0]
         hz = torch.cat([h, torch.zeros_like(h[:, :1])], 1)  # index T = "no token"
         T = h.shape[1]
