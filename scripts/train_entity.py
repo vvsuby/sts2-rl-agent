@@ -1020,7 +1020,7 @@ def ppo(a) -> None:
         raise SystemExit("--keep takes the place of --floor: give one of them")
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
-    anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach) else None
+    anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach or getattr(a, "prior", False)) else None
     critic = load(a.critic, dev).eval() if getattr(a, "critic", None) else None
     if a.teach and not (a.overlap and anchor):
         raise SystemExit("--teach needs --overlap (the teacher plays in the actor's place) and --anchor, the teacher")
@@ -1331,6 +1331,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     model.train()
     teach = teach_phase(a, steps)
     pull = anchor_coef(a, steps) if anchor is not None and not value_only else 0.0
+    prior = getattr(a, "prior", False) and not (value_only or teach)
     adv = torch.tensor([t["adv"] for t in data])
     grp = torch.tensor([t.get("ooc", False) for t in data])
     # --norm-rooms: a win is worth 4, a fight of act 1 a few hundredths: scaled together, the last bosses set the size of a step
@@ -1418,7 +1419,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 ratio = torch.exp(log_ratio)
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
                 goal = ret_all[sel]  # what the critic learns
-                if pull:
+                if pull or prior:
                     with torch.no_grad():
                         ref, ref_v = anchor(b)[:2]
                     ref = torch.log_softmax(ref, -1)
@@ -1442,8 +1443,13 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 combat = in_fight(b)
                 ooc = getattr(a, "ent_coef_ooc", None)
                 coef = a.ent_coef if ooc is None else torch.where(combat, a.ent_coef, ooc)
-                loss = pg + a.vf_coef * vloss - (coef * ent_s).mean()
-                flag = b["cand_flag"]  # entities.KEEP_ALIVE options: their probability goes in the log (and to hold_open)
+                flag, bonus = b["cand_flag"], ent_s  # flag: entities.KEEP_ALIVE options, their probability goes in the log (and to hold_open)
+                if prior:
+                    held_to = b["cand_mask"] & ~((flag > 0) & (ref.exp() < keep))  # what the teacher hardly ever took is --keep's to try out
+                    q, t = (torch.log_softmax(x.masked_fill(~held_to, -1e9), -1) for x in (logits.float(), ref))
+                    bonus = torch.where(held_to, q.exp() * (t.clamp(min=-7.0) - q), 0.0).sum(-1)  # -KL; a sure "never" weighs as 1 in 1,000
+                    out["kl_prior"] -= w * bonus.detach().mean()
+                loss = pg + a.vf_coef * vloss - (coef * bonus).mean()
                 with torch.no_grad():
                     own = torch.softmax(logits.float(), -1)  # the policy's own, without --explore-eps
                     hot = F.one_hot(flag, alive.shape[1]).float()
@@ -1663,6 +1669,9 @@ def main() -> None:
             p.add_argument("--teach-epochs", type=int, default=1, help="passes over a rollout while teaching: with --overlap "
                            "a second one costs as much time as new decisions do (3 passes, 12-22: the engines waited 23 of 35 s)")
             p.add_argument("--teach-lr", type=float, default=3e-4, help="falls to --lr over --teach")
+            p.add_argument("--prior", action="store_true",
+                           help="the entropy bonus pulls toward --anchor's choices instead of toward chance (-KL(policy || anchor) in its place, "
+                                "same coefficients): where nothing new is learned, what the teacher knew stays")
             p.add_argument("--anchor-combat", action="store_true",
                            help="--anchor-coef on the decisions inside a fight only: the rest is free to leave the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")

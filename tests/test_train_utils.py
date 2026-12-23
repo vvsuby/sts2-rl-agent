@@ -177,6 +177,39 @@ def test_imitation_leaves_an_option_under_the_floor_where_the_teacher_has_it():
     assert all(torch.allclose(x, y, atol=1e-5) for x, y in zip(pupil.parameters(), teacher.parameters()))
 
 
+def test_prior_holds_the_choices_near_the_teachers_where_nothing_is_learned():
+    """--prior: without an advantage to learn from, a copy of the teacher stays as it is (the entropy bonus flattens it), and another network comes
+    nearer to it. Card removal, which the teacher hardly ever takes and --keep holds open, is not held against the network."""
+    import copy, json
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+
+    import torch
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import EntityPolicy
+    from sts2_env.game.env import legal_actions
+    shop = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))["shop"]
+    data = [{"obs": encode_entities(shop, legal_actions(shop)), "k": 0, "logp": -1.0, "adv": 0.0, "ret": 0.0, "ooc": True}] * 8
+    torch.manual_seed(0)
+    teacher = EntityPolicy(d=32, layers=1, heads=2).eval()
+    with torch.no_grad():
+        teacher.score[2].weight.mul_(20)
+    teacher.alive_bias[1:] = -9.0
+    a = NS(epochs=1, minibatch=8, clip=0.2, vf_coef=0.0, ent_coef=1.0, keep=0.05, prior=True, anchor_coef=0.0, init="a.pt")
+    copied = copy.deepcopy(teacher)
+    copied.alive_bias[1:] = 0.0  # it removes cards
+    r = train_entity._ppo_update(copied, torch.optim.SGD(copied.parameters(), lr=0.1), data, a, "cpu", teacher)
+    assert abs(r["kl_prior"]) < 1e-5 and r["ent"] > 0.05
+    assert all(torch.allclose(x, y, atol=1e-5) for x, y in zip(copied.parameters(), teacher.parameters()))
+    other = EntityPolicy(d=32, layers=1, heads=2)
+    opt = torch.optim.Adam(other.parameters(), lr=3e-3)
+    kl = [train_entity._ppo_update(other, opt, data, a, "cpu", teacher)["kl_prior"] for _ in range(40)]
+    assert kl[-1] < 0.2 * kl[0]
+    a.prior = False
+    r = train_entity._ppo_update(copied, torch.optim.SGD(copied.parameters(), lr=0.1), data, a, "cpu", teacher)
+    assert "kl_prior" not in r and not all(torch.allclose(x, y, atol=1e-5) for x, y in zip(copied.parameters(), teacher.parameters()))
+
+
 def test_the_log_says_how_much_of_the_returns_the_critic_foresaw():
     import json
     from pathlib import Path
