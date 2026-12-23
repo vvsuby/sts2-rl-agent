@@ -1633,7 +1633,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     res["kl_combat"], res["kl_ooc"] = (kl2[0] / kl2[1].clamp(min=1)).tolist()
     moved = (kl8[0] / kl8[1].clamp(min=1)).tolist()
     res |= {f"kl_{r}": moved[i] for i, r in rooms.items()}
-    res["stale"], res["kl_lag"] = 1 - float(fresh.mean()), float(lag[0] / lag[1].clamp(min=1))
+    newest = max(held) if held else int(ver.max())  # engines that never wait: the data hold none of its rows
+    res["stale"], res["kl_lag"] = float((ver < newest).float().mean()), float(lag[0] / lag[1].clamp(min=1))
     alive, gap = alive.tolist(), gap.tolist()
     for i, name in enumerate(KEEP_ALIVE, start=1):  # mean probability the policy gave each option where it was offered
         if alive[1][i]:
@@ -1821,7 +1822,9 @@ def main() -> None:
                            help="--overlap: acting threads (each takes the rows that wait when it is free)")
             p.add_argument("--play-on", action="store_true",
                            help="--overlap: the engines wait for the update alone (--alternate: from the cut on, 0.5 s more of 6 in which "
-                                "nothing works); a seventh of a rollout is then played by the weights before the newest")
+                                "nothing works); a seventh of a rollout is then played by the weights before the newest. Without --alternate "
+                                "the engines never wait and all of it is: PPO's clip, which drops the good outcomes of an option that already "
+                                "rose and keeps the bad ones, then takes back every update 1.4 times as far as it went (12-23)")
             p.add_argument("--own-cores", type=int, default=0,
                            help="--overlap: processor cores this process keeps for itself, without the workers and engines (0: they share all)")
             p.add_argument("--engines-per-worker", type=int, default=1,
