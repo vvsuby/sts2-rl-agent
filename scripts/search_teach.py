@@ -24,7 +24,7 @@ import numpy as np
 sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), "scripts")]
 from eval_rules import at_home, gpu_free, on_gpu  # noqa: E402
 
-K = 4  # moves a row has room for
+K = 16  # moves a row has room for (--eps: every option)
 ROOMS = {"Boss": 0, "Elite": 1, "Monster": 2, "Outside": 4}
 
 
@@ -58,7 +58,7 @@ def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep,
                     if finder.last is not None or rng.random() < keep:
                         t, s, err = np.full(K, -1), np.zeros(K), np.zeros(K)
                         if finder.last is not None:
-                            moves, _, x = finder.last
+                            moves, _, x = (v[:K] for v in finder.last)
                             t[:len(moves)], s[:len(moves)] = moves, x.mean(1)
                             err[:len(moves)] = (x - x[0]).std(1, ddof=1) / np.sqrt(x.shape[1])  # of the difference to the policy's own
                             k = found
@@ -85,7 +85,7 @@ def collect(a) -> None:
     seeds = [rng.choice(rng.choice(saves)) if rng.random() < a.boss else str(rng.randrange(2_000_000, 1 << 30)) for _ in range(a.runs)]
     share = {k: float(v) for k, v in (x.split("=") for x in a.share.split(","))}
     run = functools.partial(record, out=os.path.abspath(a.data), until=time.time() + 10 + a.seconds, share=share, keep=a.keep,
-                            rewards=json.load(open(a.rewards, encoding="utf-8")), settings={"k": a.k, "worlds": a.worlds, "z": a.z, "tau": a.tau},
+                            rewards=json.load(open(a.rewards, encoding="utf-8")), settings={"k": a.k, "worlds": a.worlds, "z": a.z, "tau": a.tau, "eps": a.eps},
                             commit=a.commit, greedy=a.greedy)
     res = on_gpu(a.ckpt, seeds, 10, set(), a.workers, run)
     last = {r["pid"]: r["stats"] for r in res}
@@ -93,13 +93,17 @@ def collect(a) -> None:
     print(f"{sum(r['obs'] for r in res):,} observations of {sum(r['obs'] > 0 for r in res):,} runs, {sum(r['searched'] for r in res):,} searched; {tot}")
 
 
-def goal_of(lb, top, score, noise, tau: float, spread: float):
+def goal_of(lb, top, score, noise, tau: float, spread: float, eps: float = 0.0):
     """The lesson at a batch of decisions: log of the former policy (*lb*) times exp(score / tau), and each row's scores as
     they enter it. A score is that move's difference to the policy's own move, drawn towards 0 the less its few copies
-    agree (*spread*: how far apart true scores are); moves the search left out count as good as the policy's mix."""
+    agree (*spread*: how far apart true scores are); moves the search left out count as good as the policy's mix.
+    eps > 0: the former policy is mixed with this much of an even choice, as Search had it, so a move it had unlearned can come back."""
     import torch
     found = top >= 0
     at = top.clamp(min=0)
+    if eps:
+        tried = torch.zeros_like(lb).scatter_add_(1, at, found.to(lb.dtype))
+        lb = torch.log((1 - eps) * lb.exp() + eps * tried / tried.sum(1, keepdim=True).clamp(min=1)).clamp(min=-1e9)
     d = torch.where(found, (score - score[:, :1]) * spread ** 2 / (spread ** 2 + noise ** 2), 0.0)
     p = torch.where(found, lb.gather(1, at).exp(), 0.0)
     mean = (p * d).sum(1, keepdim=True) / p.sum(1, keepdim=True).clamp(min=1e-9)
@@ -143,7 +147,7 @@ def fit(a) -> None:
         with torch.no_grad():
             lb, vb = base(b)[:2]
             lb = torch.log_softmax(lb.float(), -1)
-            goal, diff = goal_of(lb, top, score, noise, a.tau, spread)
+            goal, diff = goal_of(lb, top, score, noise, a.tau, spread, a.eps)
             q = torch.where(top >= 0, goal.gather(1, top.clamp(min=0)).exp(), 0.0)
             v_goal = torch.where(looked, score[:, 0] + (q * diff).sum(1) / q.sum(1).clamp(min=1e-9), vb.float())
         l, v = model(b)[:2]
@@ -205,6 +209,7 @@ if __name__ == "__main__":
     c.add_argument("--boss", type=float, default=0.5, help="share of runs that start at one")
     c.add_argument("--share", default="Boss=1,Elite=0.5,Monster=0.3", help="how often an unsure decision is searched, by room; Outside=1 (with --tau): outside fights")
     c.add_argument("--tau", type=float, default=0.0, help="> 0: outside fights the best log-probability + score / tau (eval_search.py)")
+    c.add_argument("--eps", type=float, default=0.0, help="> 0: ... and every option is tried (eval_search.py)")
     c.add_argument("--commit", type=float, default=0.5, help="share of the runs from the start with a commitment")
     c.add_argument("--greedy", action="store_true", help="the policy's best move where nothing is searched, as in an evaluation, not one drawn from it")
     c.add_argument("--keep", type=float, default=0.15, help="share of the other decisions that are kept")
@@ -220,6 +225,7 @@ if __name__ == "__main__":
     f.add_argument("data", help="folders of collect, comma separated")
     f.add_argument("out")
     f.add_argument("--tau", type=float, default=0.02)
+    f.add_argument("--eps", type=float, default=0.0, help="as collected")
     f.add_argument("--lr", type=float, default=1e-4)
     f.add_argument("--vf-coef", type=float, default=0.25)
     f.add_argument("--epochs", type=int, default=1)

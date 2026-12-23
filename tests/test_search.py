@@ -87,3 +87,8 @@ def test_the_lesson_raises_the_move_that_scored_better():
     assert torch.isclose(odds(goal[1]) - odds(lb[1]), torch.tensor(2.0), atol=1e-3)  # 0.04 / tau
     assert torch.isclose(odds(goal[2]) - odds(lb[2]), torch.tensor(1.0), atol=1e-3)  # as uncertain as moves differ: half of it
     assert goal[1, 0] < lb[1, 0] and abs(float(goal[1].exp().sum()) - 1) < 1e-5
+    # --eps: a move the policy had unlearned comes back when it is worth it; empty places of the row (-1e9) stay empty
+    lb = torch.log_softmax(torch.tensor([[0.0, -40.0, -1e9]] * 2), -1)
+    top, score = torch.tensor([[0, 1, -1], [-1, -1, -1]]), torch.tensor([[5.0, 5.3, 0.0], [0.0, 0.0, 0.0]])
+    with_, without = (goal_of(lb, top, score, torch.zeros(2, 3), tau=0.02, spread=0.1, eps=e)[0].exp() for e in (0.05, 0.0))
+    assert with_[0, 1] > 0.99 and without[0, 1] < 1e-6 and with_[0, 2] == 0 and torch.allclose(with_[1], lb[1].exp())
