@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, STAT_SLOTS, T as TYPE
+from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, PRIV_KEYS, STAT_SLOTS, T as TYPE
 
 BOSS_SAVES_KEPT = 3000  # newest saves kept in the folder (~70 KB each)
 T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest shapes GraphedPolicy has graphs for
@@ -126,8 +126,9 @@ def flatten(obs: list[dict]) -> dict:
     at = np.flatnonzero(stat)
     f["tok_stat_at"], f["tok_stat_id"] = at.astype(np.int32), stat[at].astype(np.int16)
     f["tok_stat_val"] = np.concatenate([o["tok_stat_val"] for o in obs]).ravel()[at]
-    if any("p_tok_id" in o for o in obs):  # the privileged critic's few tokens (train_entity --priv-critic) stay as they are
-        f["priv"] = [{k: v for k, v in o.items() if k.startswith("p_")} for o in obs]
+    if any("p_tok_id" in o for o in obs):  # the privileged critic's tokens (train_entity --priv-critic): n_priv per observation
+        f["n_priv"] = np.array([len(o.get("p_tok_id", ())) for o in obs], np.int32)
+        f.update({"p_" + k: np.concatenate([o["p_" + k] for o in obs if "p_tok_id" in o]) for k in PRIV_KEYS})
     return f
 
 

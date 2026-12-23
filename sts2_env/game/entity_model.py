@@ -307,7 +307,14 @@ class Flat:
             wide = torch.zeros(int(start[-1] + 1) * width, dtype=val.dtype, device=device)
             wide[up(np.concatenate([p[places].astype(np.int64) + t * width for p, t in zip(parts, start)]))] = val
             self.f[k] = wide.view(-1, width)
-        self.priv = [s for p in parts for s in p.get("priv") or [{}] * len(p["n_tok"])] if any("priv" in p for p in parts) else None
+        self.n_priv, given = None, [p for p in parts if "n_priv" in p]
+        if given:
+            self.n_priv = np.concatenate([p.get("n_priv", np.zeros(len(p["n_tok"]), np.int32)) for p in parts])
+            self.count["p"] = up(self.n_priv.astype(np.int64))
+            self.first["p"] = self.count["p"].cumsum(0) - self.count["p"]
+            for k in PRIV_KEYS:
+                x = up(np.concatenate([p["p_" + k] for p in given]))
+                self.f["p_" + k] = torch.cat([x, x.new_zeros((1, *x.shape[1:]))])
 
     def __len__(self) -> int:
         return len(self.n_tok)
@@ -315,15 +322,15 @@ class Flat:
     def batch(self, ids: np.ndarray) -> dict[str, torch.Tensor]:
         sel = torch.as_tensor(ids, device=self.explore.device)
         out, at = {"explore": self.explore[sel]}, {}
-        for name, n in (("tok", self.n_tok), ("cand", self.n_cand)):
+        priv = self.n_priv is not None and self.n_priv[ids].any()
+        for name, n in (("tok", self.n_tok), ("cand", self.n_cand), *([("p", self.n_priv)] if priv else [])):
             i = torch.arange(int(n[ids].max()), device=sel.device)
             out[name + "_mask"] = mask = i < self.count[name][sel, None]
             at[name] = torch.where(mask, self.first[name][sel, None] + i, -1)
         for k, x in self.f.items():
-            x = x[at[k.split("_")[0]]]
-            out[k] = x if x.is_floating_point() else x.long()
-        if self.priv is not None:
-            out.update({k: torch.as_tensor(v, device=sel.device) for k, v in _pad_priv([self.priv[j] for j in ids], len(ids)).items()})
+            if (name := k.split("_")[0]) in at:
+                x = x[at[name]]
+                out[k] = x if x.is_floating_point() else x.long()
         return out
 
 

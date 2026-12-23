@@ -623,7 +623,7 @@ def _priv_values(model, trajs, obs: Flat, amp, n: int = 1024) -> dict:
     tokens). The bootstrap value at a cut stays the actor's: ponytail, ~32 of 32768 steps per update; send the
     cut's observation to the learner if that ever matters. priv_dv: mean |privileged - actor's value|."""
     steps = [t for tr in trajs.values() for t in tr]
-    ids = np.flatnonzero(["p_tok_id" in p for p in obs.priv or []])
+    ids = np.flatnonzero(obs.n_priv if obs.n_priv is not None else [])
     model.eval()
     dv = 0.0
     with torch.no_grad(), amp:
