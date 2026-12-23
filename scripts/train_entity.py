@@ -37,7 +37,7 @@ import torch.nn.functional as F
 
 from sts2_env.game.entities import KEEP_ALIVE, NUMS
 from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, in_fight, mixed_log_softmax,
-                                        n_params)
+                                        n_params, raised)
 from sts2_env.game.rollout_worker import flatten, is_combat
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
@@ -279,8 +279,8 @@ def resources() -> dict:
 class Collector:
     """N engine workers; collect(n) plays n decisions with *policy* and returns per-worker trajectories."""
 
-    def __init__(self, n: int, env_kwargs: dict, seed: int = 0, explore_eps: float = 0.0):
-        self.explore_eps = explore_eps  # see entity_model.mixed_log_softmax
+    def __init__(self, n: int, env_kwargs: dict, seed: int = 0, explore_eps: float = 0.0, keep: float = 0.0):
+        self.explore_eps, self.keep = explore_eps, keep  # see entity_model.mixed_log_softmax, raised
         import multiprocessing as mp
         import sys
         from sts2_env.game.rollout_worker import worker
@@ -325,6 +325,11 @@ class Collector:
                 # which --overlap keeps busy with the update (30% of the collector's time in a profile).
                 logits = logits.float().cpu()
                 explore = torch.tensor([self.obs[i].get("explore", 0.0) for i in ready])
+                if self.keep:
+                    flag = np.zeros(logits.shape, np.int64)
+                    for j, i in enumerate(ready):
+                        flag[j, :len(self.obs[i]["cand_flag"])] = self.obs[i]["cand_flag"]
+                    logits = raised(logits, torch.from_numpy(flag), self.keep)[0]
                 lp = mixed_log_softmax(logits, explore, self.explore_eps)
                 k = logits.argmax(-1) if greedy else torch.distributions.Categorical(logits=lp, validate_args=False).sample()
                 logp = lp.gather(1, k[:, None]).squeeze(1)
@@ -388,7 +393,7 @@ class SharedCollector:
     what it played since the last cut. *spawn* starts a worker (tests use threads)."""
 
     def __init__(self, n: int, env_kwargs: dict, seed: int, explore_eps: float, policy, n_steps: int,
-                 wait_ms: float = 3.0, frac: float = 0.8, spawn=None, threads: int = 1):
+                 wait_ms: float = 3.0, frac: float = 0.8, spawn=None, threads: int = 1, keep: float = 0.0):
         import multiprocessing as mp
         import sys
         import threading
@@ -405,7 +410,7 @@ class SharedCollector:
         try:
             for i in range(n):
                 a, b = ctx.Pipe()
-                args = (b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps))
+                args = (b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps, keep))
                 if spawn is None:
                     p = ctx.Process(target=worker, args=args, daemon=True)
                     p.start()
@@ -981,6 +986,8 @@ def ppo(a) -> None:
         hl["gain"] = True
     if (hl.get("gain") and not a.ooc_chain) or (getattr(a, "pick_all", False) and not hl.get("gain")):
         raise SystemExit("--pick-all needs --pick-gain, --pick-gain needs --ooc-chain")
+    if a.keep and a.floor:
+        raise SystemExit("--keep takes the place of --floor: give one of them")
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach) else None
@@ -1018,10 +1025,10 @@ def ppo(a) -> None:
         sys.setswitchinterval(2e-4)
         os.environ.setdefault("STS2_HANG_STACKS", os.path.join(a.out, "engine_hangs.txt"))  # see GameClient._dump_stacks
         col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
-                              a.infer_wait_ms, a.infer_frac, threads=a.infer_threads)
+                              a.infer_wait_ms, a.infer_frac, threads=a.infer_threads, keep=a.keep)
         col.strict = a.alternate
     else:
-        col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0))
+        col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), a.keep)
     if getattr(a, "priority", "normal") != "normal":
         # The acting thread is what 32 engines wait for: alone its forward takes 0.9 ms, in training 1.4 ms
         # (12-21), descheduled among 64 busy engine and worker processes. Set after the workers started:
@@ -1180,7 +1187,7 @@ def health(model, obs: Flat, start, n: int = 512) -> dict:
     return {**out, "res": res, "kl_start": kl / len(ids), "same_start": same / len(ids)}
 
 
-def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: float = 2.0, most: float = 20.0) -> float:
+def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: float = 2.0) -> float:
     """--floor: the logit offset of an entities.KEEP_ALIVE option after one update in which the policy gave
     it the mean probability *p* where it was offered. The offset moves by gain * log(floor / p), at most
     max_step, and never below 0: it climbs until the option is tried about *floor* of the time, and
@@ -1188,19 +1195,7 @@ def hold_open(bias: float, p: float, floor: float, gain: float = 0.5, max_step: 
     No reward is attached: what the option earns decides whether PPO takes it up.
     (A loss term for the same purpose overshot: Adam's momentum carried 5% to 60% in two updates, 12-18.)"""
     step = gain * (np.log(floor) - np.log(max(p, 1e-9)))
-    return float(min(max(bias + min(max(step, -max_step), max_step), 0.0), most))
-
-
-def spare(logits, bent, flag, k, A, own: float):
-    """--floor-own: (logits, advantages) for the policy loss that leave a KEEP_ALIVE option alone once the policy's own logits,
-    without the offset *bent*, give it less than *own*: neither its bad outcomes nor the others' good ones push it down any
-    further; where it was played (index *k* per row) and paid, it rises as ever. Without this the two raced: the offset kept the
-    option at 5%, so every update took its own logit lower and the offset higher. After 1M decisions from scratch the offset of
-    an Elite was at its limit of 20, its own logit went on to -40, and nobody tried one again (p 1e-7, p8_zero, 12-23)."""
-    low = (flag > 0) & (torch.log_softmax(logits - bent, -1) < np.log(own))
-    played = low.gather(1, k[:, None])[:, 0]
-    logits = torch.where(low & ~(played & (A > 0))[:, None], logits.detach(), logits)
-    return logits, torch.where(played, A.clamp(min=0), A)
+    return float(min(max(bias + min(max(step, -max_step), max_step), 0.0), 20.0))
 
 
 def hold_all_open(offsets, stats: dict, a) -> None:
@@ -1209,8 +1204,7 @@ def hold_all_open(offsets, stats: dict, a) -> None:
     for i, name in enumerate(KEEP_ALIVE, start=1):
         floor = getattr(a, "floor_commit", 0.0) if name == "commit" else a.floor
         if floor > 0 and "p_" + name in stats:
-            offsets[i] = hold_open(float(offsets[i]), stats["p_" + name], floor, a.floor_gain,
-                                   most=40.0 if getattr(a, "floor_own", 0.0) else 20.0)  # with it 3 is enough; more to fetch back one lost before
+            offsets[i] = hold_open(float(offsets[i]), stats["p_" + name], floor, a.floor_gain)
         stats["bias_" + name] = float(offsets[i])
 
 
@@ -1356,13 +1350,15 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 logits, value = res_m[0], res_m[1]
                 boss_logit = res_m[2] if aux_coef else None
                 i_vl = 2 + bool(aux_coef)  # then the value logits (--hl-bins), then the plain critic's (--priv-critic)
-                logp_all = lp = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0))
-                A = adv[sel]
-                if getattr(a, "floor_own", 0.0):
-                    bent = (offsets[sel] if held else model.alive_bias.expand(len(sel), -1)).gather(1, b["cand_flag"])
-                    z, A = spare(logits.float(), bent, b["cand_flag"], k_all[sel], A, a.floor_own)
-                    lp = mixed_log_softmax(z, b["explore"], getattr(a, "explore_eps", 0.0))  # the same numbers, other gradients
-                logp = lp.gather(1, k_all[sel][:, None]).squeeze(1)
+                k, keep, A = k_all[sel][:, None], getattr(a, "keep", 0.0), adv[sel]
+                z, low = raised(logits.float(), b["cand_flag"], keep)
+                logp_all = mixed_log_softmax(z, b["explore"], getattr(a, "explore_eps", 0.0))
+                logp = logp_all.gather(1, k).squeeze(1)
+                if keep:  # --keep: a raised option's own logit is not lowered by its bad outcomes, nor by the others' good ones
+                    hit = low.gather(1, k).squeeze(1)  # (they compete among themselves); a good outcome of its own lifts it
+                    rest = torch.log_softmax(z.masked_fill(low, -1e9), -1).gather(1, k).squeeze(1)
+                    logp = torch.where(hit, logp, logp.detach() + rest - rest.detach())
+                    A = torch.where(hit, A.clamp(min=0), A)
                 log_ratio = logp - logp_old[sel]
                 ratio = torch.exp(log_ratio)
                 pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
@@ -1652,9 +1648,10 @@ def main() -> None:
                            help="with --floor and --commit-frac: the same for taking or buying a committed card the deck "
                                 "does not hold yet, e.g. 0.5; 0 = off")
             p.add_argument("--floor-gain", type=float, default=0.5)
-            p.add_argument("--floor-own", type=float, default=0.0,
-                           help="with --floor: once the policy itself, without the offset, gives such an option less than this, bad "
-                                "outcomes no longer push it down (spare), e.g. 0.005; 0 = off")
+            p.add_argument("--keep", type=float, default=0.0,
+                           help="in place of --floor: such an option is played with at least this probability wherever it is offered, "
+                                "e.g. 0.05 (entity_model.raised). --floor's offset and the policy raced each other: every forced try that "
+                                "went wrong lowered the option's own logit, the offset followed, and at its limit the option was gone")
             p.add_argument("--asc-curriculum", action="store_true",
                            help="fresh runs across ascensions, around the highest one still won often enough (Curriculum)")
             p.add_argument("--asc-win", type=float, default=0.15, help="win rate an ascension needs to be the frontier")

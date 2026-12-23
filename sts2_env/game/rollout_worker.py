@@ -137,12 +137,14 @@ def is_combat(e: dict) -> bool:
     return bool((e["cand_kind"] <= 1).any() or (e["tok_type"] == TYPE["enemy"]).any())
 
 
-def choose(logits: np.ndarray, rng, eps: float = 0.0) -> tuple[int, float]:
-    """Sample a candidate from softmax(logits), a share eps of it uniform (entity_model.mixed_log_softmax):
-    (index, its log-probability)."""
+def choose(logits: np.ndarray, rng, eps: float = 0.0, flag: np.ndarray | None = None, keep: float = 0.0) -> tuple[int, float]:
+    """Sample a candidate from softmax(logits), the flagged ones at least *keep* of it (entity_model.raised), a share eps of it
+    uniform (entity_model.mixed_log_softmax): (index, its log-probability)."""
     lp = logits.astype(np.float64)
     lp -= lp.max()
     lp -= np.log(np.exp(lp).sum())
+    if keep > 0 and (low := (flag > 0) & (lp < np.log(keep))).any():
+        lp = np.where(low, np.log(keep), lp - np.log(np.exp(lp[~low]).sum()) + np.log1p(-keep * low.sum()))
     if eps > 0:
         lp = np.logaddexp(lp + np.log1p(-eps), np.log(eps / len(lp)))
     p = np.exp(lp)
@@ -160,7 +162,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
     import multiprocessing as mp
     import queue
     import threading
-    row, n, name, ask, go, eps = shared
+    row, n, name, ask, go, eps, keep = shared
     slots = Slots(n, name)
     S, parent, out = slots.a, mp.parent_process(), queue.Queue()
 
@@ -187,7 +189,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
             return
         spent["queue"] += S["t_take"][row] - asked            # the acting thread wrote when a forward took the row
         spent["wake"] += time.perf_counter() - S["t_done"][row]  # ... and when it answered (one clock for all processes)
-        k, logp = choose(S["logits"][row, :len(e["cand_kind"])], rng, eps if e.get("explore") else 0.0)
+        k, logp = choose(S["logits"][row, :len(e["cand_kind"])], rng, eps if e.get("explore") else 0.0, e["cand_flag"], keep)
         value, ver = float(S["value"][row]), int(S["ver"][row])
         if S["epoch"][0] != epoch:
             out.put((traj, value, spent))

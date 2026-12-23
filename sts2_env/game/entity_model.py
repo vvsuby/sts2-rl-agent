@@ -339,6 +339,17 @@ def mixed_log_softmax(logits: torch.Tensor, explore: torch.Tensor, eps: float) -
     return torch.where(explore[:, None] > 0, mix, lp)
 
 
+def raised(logits: torch.Tensor, flag: torch.Tensor, keep: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """train_entity --keep: (the logits of the acting policy, the candidates it raised [B, C]). An entities.KEEP_ALIVE option
+    (*flag* > 0) the network gives less than *keep* is played exactly that often, the others share the rest as before."""
+    if keep <= 0:
+        return logits, torch.zeros_like(flag, dtype=torch.bool)
+    low = (flag > 0) & (torch.log_softmax(logits, -1) < float(np.log(keep)))
+    rest = torch.logsumexp(logits.masked_fill(low, -1e9), -1, keepdim=True)
+    goal = rest + float(np.log(keep)) - torch.log1p(-keep * low.sum(-1, keepdim=True).float())
+    return torch.where(low, logits + (goal - logits).detach(), logits), low
+
+
 def spread(b: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     """The model's input from the arrays of GraphedPolicy.inputs(): the wide arrays (entities.NUMS) from their lists.
     Unused list places point one past the end."""
