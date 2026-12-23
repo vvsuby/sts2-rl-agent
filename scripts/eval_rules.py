@@ -167,7 +167,7 @@ def gpu_worker(shared, ckpt, seeds, asc, repo, rules, todo, out, run):
     seed when it is done with one. No torch here, so many of these fit in memory. run: play, or what else to do with them."""
     at_home(repo)
     from sts2_env.game.rollout_worker import C_MAX, T_MAX, Slots, pack, put
-    row, n, name, ask, go, _ = shared
+    row, n, name, ask, go, *_ = shared
     slots = Slots(n, name)
     S, own = slots.a, []
 
