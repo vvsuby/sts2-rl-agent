@@ -732,7 +732,7 @@ def _boss_labels(trajs) -> None:
             t["boss"] = -1.0 if cur is None or t["act"] is None else float(cur[0] or cur[1] > t["act"])
 
 
-def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None, cut=False):
+def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None, cut=False, lam_fight=None):
     """--ooc-chain (AlphaDefect's two advantage chains): combat steps keep the per-step GAE; an
     out-of-combat decision (map, rest site, card pick, shop, event) is credited along the sequence of
     out-of-combat decisions only, with everything earned until the next one (the fights in between)
@@ -741,9 +741,15 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None, cut=
 
     lam_pick (--lam-pick): another lambda for these decisions' advantages, the value targets keep lam_ooc. At 0 a pick is
     judged by the value of the state right behind it, without the luck of the fights that follow: greedy play improved
-    that way (search outside fights, 12-23) won 336 of 1,800 runs against 237."""
+    that way (search outside fights, 12-23) won 336 of 1,800 runs against 237.
+    lam_fight (--lam-fight): the same for the steps in fights, whose value targets keep lam. On 40 rollouts of p20_temp at
+    65M (12-24) the signal of a policy gradient was 0.11 of its noise at 0.95, 0.28 at 0.8 and 0.44 at 0.6."""
     lam_pick = lam_ooc if lam_pick is None else lam_pick
     data = _gae(trajs, last_values, gamma, lam, cut)
+    if lam_fight is not None:
+        ret = [t["ret"] for t in data]
+        for t, r in zip(_gae(trajs, last_values, gamma, lam_fight, cut), ret):
+            t["ret"] = r
     for i, tr in trajs.items():
         ooc = [j for j, t in enumerate(tr) if not t["combat"]]
         adv, pick, nxt_v = 0.0, 0.0, last_values[i]
@@ -1222,7 +1228,7 @@ def ppo(a) -> None:
                 _boss_labels(trajs)
             priv = _priv_values(model, trajs, obs, amp) if getattr(a, "priv_critic", False) else {}
             cut = getattr(a, "cut_fights", False)
-            credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick, cut)) if getattr(a, "ooc_chain", False)
+            credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick, cut, a.lam_fight)) if getattr(a, "ooc_chain", False)
                       else (lambda tr, end: _gae(tr, end, a.gamma, a.lam, cut)))
             data, judged = _critic_credit(critic, trajs, last, obs, amp, credit, a.critic_judge, a.critic_teach) if critic else (credit(trajs, last), {})
             if later:
@@ -1760,6 +1766,8 @@ def main() -> None:
             p.add_argument("--long-run-from", default=None, metavar="NPZ", help="... starting from the sums in this file")
             p.add_argument("--lam-pick", type=float, default=None,
                            help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
+            p.add_argument("--lam-fight", type=float, default=None,
+                           help="--ooc-chain: lambda of the advantages in fights; their value targets keep --lam (default: the same)")
             p.add_argument("--critic", default=None,
                            help="a checkpoint whose values judge the policy's choices (advantages) instead of the model's own: a new "
                                 "network with an old one's judgement (the idea of THOR, Sun, Bagnell & Boots 2018)")

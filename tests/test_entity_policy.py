@@ -320,6 +320,11 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     _gae_two_chains({0: tr}, {0: 9.0}, gamma=1.0, lam=0.95, lam_ooc=1.0, lam_pick=0.0, cut=True)
     assert abs(tr[3]["adv"] - (0.5 + 0.6 - 0.4)) < 1e-6 and abs(tr[2]["adv"] - (0.1 + 0.95 * 0.7)) < 1e-6
     assert [tr[0]["adv"], tr[4]["adv"]] == ooc and abs(tr[5]["adv"] - (0.1 - 0.5 + 0.95 * -1.1)) < 1e-6
+    # --lam-fight 0: a step in a fight is judged by the value of the next one; the value targets and the picks stay
+    ret = [t["ret"] for t in tr]
+    _gae_two_chains({0: tr}, {0: 9.0}, gamma=1.0, lam=0.95, lam_ooc=1.0, lam_pick=0.0, cut=True, lam_fight=0.0)
+    assert [t["ret"] for t in tr] == ret and [tr[0]["adv"], tr[4]["adv"]] == ooc
+    assert all(abs(tr[i]["adv"] - x) < 1e-6 for i, x in ((1, 0.5), (2, 0.1), (3, 0.7), (5, -0.4), (6, -1.1)))
 
 
 def test_scaled_gives_each_room_the_same_size():
