@@ -81,13 +81,12 @@ def take(S: dict, rows: np.ndarray, x: dict, tb: int, cb: int) -> None:
     x["tok_mask"][:n], x["cand_mask"][:n] = np.arange(tb) < S["n_tok"][rows, None], cm
     for k in ("cand_src", "cand_tgt"):  # past a row's candidates lies what an earlier observation left
         x[k][:n][~cm] = -1
-    for k, width in NUMS.items():
-        end, at, val = 0, x[k + "_at"], x[k + "_val"]
-        for j, i in enumerate(rows):
-            m = int(S[k + "_n"][i])
-            np.add(S[k + "_at"][i, :m], j * tb * width, out=at[end:end + m])
-            val[end:end + m] = S[k + "_val"][i, :m]
-            end += m
+    for k, width in NUMS.items():  # (all rows at once: a loop over them took 1.7 times as long, 12-24)
+        m, at, val = S[k + "_n"][rows], x[k + "_at"], x[k + "_val"]
+        most, end = int(m.max()), int(m.sum())
+        there = np.arange(most) < m[:, None]
+        at[:end] = (S[k + "_at"][rows, :most] + np.arange(0, n * tb * width, tb * width, dtype=np.int32)[:, None])[there]
+        val[:end] = S[k + "_val"][rows, :most][there]
         at[end:] = len(x["tok_mask"]) * tb * width  # entity_model.spread's spare place
 
 

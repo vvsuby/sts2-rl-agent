@@ -1230,3 +1230,11 @@ def test_adam_and_muon_are_one_optimizer_to_the_trainer(tmp_path):
     step(model, opt)
     step(twin, opt2)
     assert all(torch.equal(a, b) for a, b in zip(model.parameters(), twin.parameters()))
+
+
+def test_the_trials_entrant_number_is_not_shown():
+    """Unseeded dice for a greeting: as a number of the option it was 30 times larger than anything else there (12-24)."""
+    s = lambda n: {"decision": "event_choice", "event_name": "Trial", "player": {"hp": 50, "max_hp": 80}, "options": [
+        {"index": i, "text_key": f"TRIAL.{i}", "title": f"option {i}", "vars": {"EntrantNumber": n}} for i in range(2)]}
+    x, y = (encode_entities(s(n), legal_actions(s(n))) for n in (0, 818))
+    assert all(np.array_equal(x[k], y[k]) for k in x) and len(x["cand_kind"]) == 2

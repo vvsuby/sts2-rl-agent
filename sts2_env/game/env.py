@@ -41,7 +41,7 @@ from sts2_env.core.constants import (
 from sts2_env.core.enums import PotionUsageType
 from sts2_env.core.rng import INT_MAX_EXCLUSIVE
 from sts2_env.game.client import GameClient, GameEngineError
-from sts2_env.game.entities import encode_entities, enemy_hp
+from sts2_env.game.entities import encode_entities, enemy_hp, from_engine, unpacked
 from sts2_env.game.observation import UNMAPPED, encode_state, potion_id, relic_name
 from sts2_env.gym_env import run_env as R
 from sts2_env.potions.base import get_potion_model
@@ -435,12 +435,7 @@ class STS2GameEnv(gymnasium.Env):
                 self._take_spare(f"{self._run_seed}@{self.ascension_level}"))
         loaded = bool(load) and state is not None
         if loaded:  # the save holds its dice: without new ones the same save dealt the same first hand and the same enemy rolls at every try
-            try:
-                r = self._client.request({"cmd": "reseed", "seed": zlib.crc32(self._run_seed.encode())})
-            except GameEngineError as exc:  # the run's first step reports the dead engine
-                r = {"message": exc}
-            if r.get("type") != "ok":
-                logger.warning("STS2GameEnv: %s keeps its dice: %s", load, r.get("message"))
+            self._tell({"cmd": "reseed", "seed": zlib.crc32(self._run_seed.encode())})
         self.practice = loaded and bool(opts.get("practice"))
         error = None
         for _ in range(0 if state is not None else 2):  # one retry with a fresh process
@@ -461,6 +456,8 @@ class STS2GameEnv(gymnasium.Env):
             if r.get("type") != "ok":
                 raise GameEngineError(f"set_player failed: {r}")
             state = {**state, "player": r["player"]}
+        if os.environ.get("STS2_TOKENS") == "1":  # the engine makes the observation of a fight (entities.from_engine)
+            self._tell({"cmd": "observe", "commit": list(opts.get("commit") or ()), "ascension": self.ascension_level})
         # options={"commit": ["RUPTURE"]}: the run is committed to these cards (12-22): the policy sees them
         # (entities.COMMIT) and each fight that plays one pays SHAPING_COMMIT_BONUS once per card.
         self.commit = tuple(opts.get("commit") or ())
@@ -524,6 +521,15 @@ class STS2GameEnv(gymnasium.Env):
     # (12-22: 129 MB after 180 runs, the older one 399 MB after 60), and .NET needs some 50 runs to compile the game's
     # hot code well (CPU per command 1.84 -> 0.59 ms): with it, set STS2_REUSE_RUNS=500.
     REUSE_MAX_RUNS = int(os.environ.get("STS2_REUSE_RUNS", 12))
+
+    def _tell(self, cmd: dict) -> None:
+        """A command that sets something up; one that fails is only noted (a dead engine: the run's first step reports it)."""
+        try:
+            r = self._client.request(cmd)
+        except GameEngineError as exc:
+            r = {"message": exc}
+        if r.get("type") != "ok":
+            logger.warning("STS2GameEnv: %s failed: %s", cmd["cmd"], r.get("message"))
 
     def _reuse(self, cmd: dict) -> dict | None:
         """Start the next run in the engine process the last one used (None: start a fresh process)."""
@@ -769,6 +775,9 @@ class STS2GameEnv(gymnasium.Env):
 
     def entities(self, packed: bool = False) -> dict:
         """Token view of the current decision, one candidate per legal action (game/entities.py)."""
+        if self._state and "tokens" in self._state:  # never from the text: the engine left out what it gave as numbers
+            e = from_engine(self._state)
+            return e if packed else unpacked(e)
         return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self.commit, packed)
 
     def action_masks(self) -> np.ndarray:

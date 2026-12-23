@@ -136,6 +136,11 @@ class GameClient:
                     continue  # engine log line that happens to start with "{"
                 self._fill(ans, ("draw_pile", "discard_pile", "exhaust_pile", "draw_order"))
                 self._fill(ans.get("player") or {}, ("deck", "relics"))
+                if "blob" in ans:  # a fight's numbers for the network come behind the line (entities.from_engine)
+                    ans["tokens"] = blob = bytearray(ans["blob"])
+                    if self._proc.stdout.readinto(blob) < len(blob):
+                        self.close(kill=True)
+                        raise GameEngineError("engine process exited")
                 return ans
 
     def _fill(self, d: dict, names: tuple) -> None:

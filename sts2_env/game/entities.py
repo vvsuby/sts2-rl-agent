@@ -298,8 +298,9 @@ def _card_feats(c: dict, *, price: float = 0.0, selected: bool = False, count: i
 
 
 def _vars0(x: dict) -> float:
-    v = x.get("vars") or {}
-    return _n(next((x for x in v.values() if isinstance(x, (int, float))), 0), 10) if v else 0.0
+    """The first variable. Not the trial's EntrantNumber: up to 999, thrown by unseeded dice for the greeting alone, as 10 - 99.9 it
+    drowned everything else in its options' tokens (until 12-24)."""
+    return _n(next((v for k, v in (x.get("vars") or {}).items() if isinstance(v, (int, float)) and k != "EntrantNumber"), 0), 10)
 
 
 # Cards that hurt their holder at the end of the turn while in hand (sts2_env/cards/status.py):
@@ -513,6 +514,47 @@ def _relic_tokens(relics: list[dict]) -> _Tokens:
     return tk.finish()
 
 
+def from_engine(state: dict) -> dict:
+    """encode_entities(packed=True) of a fight, made by the engine (sts2-cli Tokens.cs, turned on by env.reset with STS2_TOKENS=1) from
+    the same answer in a fraction of the time: the one numpy view of its numbers, cut into the arrays (small types; they are read only
+    by value). Here only what the engine does not know: the route to the boss, the style, the practice flag."""
+    n, a, b, m, cut = np.frombuffer(state["tokens"], np.int32, 5).tolist()
+    w = 2 * STAT_SLOTS
+    whole = np.frombuffer(state["tokens"], np.int32, 5 + 2 * (a + b) + w * n + CAND_DIM * m)
+    real, small = whole.view(np.float32), np.frombuffer(state["tokens"], np.int16, offset=whole.nbytes)
+    i, j, k, c = 5 + 2 * a, 5 + 2 * (a + b), 5 + 2 * (a + b) + w * n, (4 + w) * n
+    known = real[i + b:j]  # its first nine: slots 6-14 of the global token
+    known[:6] = _global_route(state.get("route_here"))
+    known[6], known[8] = state.get("style") or 0.0, float(bool(state.get("practice")))
+    out = {
+        "tok_type": small[:n], "tok_id": small[n:2 * n], "tok_id2": small[2 * n:3 * n], "tok_slot": small[3 * n:4 * n],
+        "tok_num": (whole[5:5 + a], real[5 + a:i]), "tok_num3": (whole[i:i + b], known),
+        "tok_stat": small[4 * n:c].reshape(n, w), "tok_stat_val": real[j:k].reshape(n, w), "stat_cut": cut, "explore": 0.0,
+        "cand_kind": small[c:c + m], "cand_src": small[c + m:c + 2 * m], "cand_tgt": small[c + 2 * m:c + 3 * m],
+        "cand_action": small[c + 3 * m:], "cand_num": real[k:].reshape(m, CAND_DIM), "cand_flag": np.zeros(m, np.int16),
+    }
+    return _with_draw_order(state, out)
+
+
+def unpacked(e: dict) -> dict:
+    """A packed observation with the wide arrays (NUMS) written out."""
+    out = dict(e)
+    for k, width in NUMS.items():
+        out[k] = np.zeros(len(e["tok_type"]) * width, np.float32)
+        out[k][e[k][0]] = e[k][1]
+        out[k] = out[k].reshape(-1, width)
+    return out
+
+
+def _with_draw_order(state: dict, out: dict) -> dict:
+    if state.get("draw_order"):  # PRIV_MAX: for the critic only
+        pt = _Tokens()
+        for c in state["draw_order"][:PRIV_MAX]:
+            pt.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c), stats=_card_stats(c))
+        out.update(pt.arrays("p_"))
+    return out
+
+
 def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0,
                     commit: tuple[str, ...] = (), packed: bool = False) -> dict:
     """Token arrays plus candidates (one per *legal* action, in sorted action order).
@@ -722,7 +764,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         src.append(s)
         tgt.append(t)
         action.append(a)
-    out = {
+    return _with_draw_order(state, {
         **tk.arrays(packed=packed), "tok_slot": _array(tk.slot, np.int64),
         "stat_cut": tk.cut,
         "explore": float(d in EXPLORE_DECISIONS),
@@ -730,10 +772,4 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         "cand_tgt": _array(tgt, np.int64), "cand_action": _array(action, np.int64),
         "cand_num": _array(cnum, np.float32).reshape(-1, CAND_DIM),
         "cand_flag": _array(flag, np.int64),
-    }
-    if state.get("draw_order"):  # PRIV_MAX: for the critic only
-        pt = _Tokens()
-        for c in state["draw_order"][:PRIV_MAX]:
-            pt.add("hand", c.get("id"), _card_feats(c), v3=_upgrade_feats(c), stats=_card_stats(c))
-        out.update(pt.arrays("p_"))
-    return out
+    })
