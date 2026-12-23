@@ -740,9 +740,10 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None, cut=
     return data
 
 
-def _critic_credit(critic, trajs, last, obs, amp, credit) -> tuple[list, dict]:
+def _critic_credit(critic, trajs, last, obs, amp, credit, teach: float = 0.0) -> tuple[list, dict]:
     """--critic: *credit* (one of the two above) by the values of another, frozen network; the model's own value learns its own
-    returns as ever. The bootstrap at a cut is the actor's value, moved by how far the two were apart one step earlier."""
+    returns as ever, or (--critic-teach) that share of the other's values and the rest of its returns. The bootstrap at a cut is
+    the actor's value, moved by how far the two were apart one step earlier."""
     data = credit(trajs, last)
     own = [(t["value"], t["ret"]) for t in data]
     v = np.zeros(len(data))
@@ -753,8 +754,8 @@ def _critic_credit(critic, trajs, last, obs, amp, credit) -> tuple[list, dict]:
         t["value"] = float(x)
     ends = np.cumsum([len(tr) for tr in trajs.values()]) - 1
     data = credit(trajs, {i: last[i] + v[j] - own[j][0] for i, j in zip(trajs, ends)})
-    for t, (x, ret) in zip(data, own):
-        t["value"], t["ret"] = x, ret
+    for t, (x, ret), y in zip(data, own, v):
+        t["value"], t["ret"] = x, (1 - teach) * ret + teach * float(y)
     return data, {"critic_dv": float(np.mean([abs(x - y) for x, (y, _) in zip(v, own)]))}
 
 
@@ -1108,7 +1109,7 @@ def ppo(a) -> None:
             cut = getattr(a, "cut_fights", False)
             credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick, cut)) if getattr(a, "ooc_chain", False)
                       else (lambda tr, end: _gae(tr, end, a.gamma, a.lam, cut)))
-            data, judged = _critic_credit(critic, trajs, last, obs, amp, credit) if critic else (credit(trajs, last), {})
+            data, judged = _critic_credit(critic, trajs, last, obs, amp, credit, a.critic_teach) if critic else (credit(trajs, last), {})
             if cut:  # how a fight's last decision looks on average: below 0 the two value heads disagree there and dragging on pays
                 ends = [t["adv"] for tr in trajs.values() for t, u in zip(tr, tr[1:]) if t["combat"] and not u["combat"] and not t["done"]]
                 judged["fight_end"] = float(np.mean(ends)) if ends else None
@@ -1608,6 +1609,9 @@ def main() -> None:
             p.add_argument("--critic", default=None,
                            help="a checkpoint whose values judge the policy's choices (advantages) instead of the model's own: a new "
                                 "network with an old one's judgement (the idea of THOR, Sun, Bagnell & Boots 2018)")
+            p.add_argument("--critic-teach", type=float, default=0.0,
+                           help="--critic: the model's own value learns this share of that network's values and the rest of its own returns "
+                                "(a young critic copies an old one's knowledge without the noise of the returns)")
             p.add_argument("--pick-all", action="store_true",
                            help="--pick-gain: the policy also learns from what the head expects of every candidate, not only the "
                                 "one played (expected policy gradient; the played one adds only what the head did not foresee)")

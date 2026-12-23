@@ -349,6 +349,8 @@ def test_critic_judges_the_choices_and_the_own_value_learns_its_own_returns():
     data, log = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit)
     assert [t["adv"] for t in data] == pytest.approx(want_adv) and [t["ret"] for t in data] == pytest.approx(want_ret)
     assert [t["value"] for t in data] == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2] and log["critic_dv"] == pytest.approx(np.mean([0.5, 1.6, 0.9, 0.5, 0.7, 0.6]))
+    data, _ = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit, 0.75)  # --critic-teach: the same credit, other value targets
+    assert [t["adv"] for t in data] == pytest.approx(want_adv) and [t["ret"] for t in data] == pytest.approx(0.25 * np.array(want_ret) + 0.75 * theirs)
 
 
 def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_difference():
