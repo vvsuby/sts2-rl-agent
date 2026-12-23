@@ -74,8 +74,30 @@ def swap(tmp: str, path: str) -> None:
 ZERO_INIT = ("cand_num.", "num3.", "boss_head.", "alive_bias", "id_emb2.", "stat_emb.")
 
 
-def load(path: str, device="cpu", hl: dict | None = None) -> EntityPolicy:
-    """hl (hl_bins, hl_range): a scalar critic's checkpoint gets HL-Gauss heads that start at its values."""
+class Team(torch.nn.Module):
+    """Several networks as one player or teacher: the mean of their log-probabilities and of their values. All else (config,
+    offsets) is the first one's."""
+
+    def __init__(self, nets):
+        super().__init__()
+        self.nets = torch.nn.ModuleList(nets)
+
+    def __getattr__(self, k):
+        try:
+            return super().__getattr__(k)
+        except AttributeError:
+            return getattr(super().__getattr__("nets")[0], k)
+
+    def forward(self, b):
+        out = [net(b)[:2] for net in self.nets]
+        return sum(torch.log_softmax(x.float(), -1) for x, _ in out) / len(out), sum(v.float() for _, v in out) / len(out)
+
+
+def load(path: str, device="cpu", hl: dict | None = None) -> EntityPolicy | Team:
+    """hl (hl_bins, hl_range): a scalar critic's checkpoint gets HL-Gauss heads that start at its values.
+    "a.pt+b.pt": a Team of them."""
+    if "+" in path:
+        return Team([load(p, device, hl) for p in path.split("+")])
     ck = torch.load(path, map_location=device, weights_only=False)
     m = EntityPolicy(**{**ck["config"], **({k: v for k, v in hl.items() if k not in ck["config"]} if hl else {})}).to(device)
     missing, unexpected = m.load_state_dict(ck["state"], strict=False)

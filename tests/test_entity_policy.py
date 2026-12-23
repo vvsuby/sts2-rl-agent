@@ -371,6 +371,23 @@ def test_critic_judges_the_choices_and_teaches_the_own_value():
         assert get(data, "value").tolist() == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2] and log["critic_gap_ooc"] == pytest.approx((theirs - ret)[ooc].mean())
 
 
+def test_a_team_plays_the_mean_of_its_networks(tmp_path):
+    from scripts.train_entity import load
+    b = collate([encode_entities(s, legal_actions(s)) for s in json.loads(json.dumps(list(STATES.values())))])
+    out = []
+    for i in range(2):
+        torch.manual_seed(i)
+        m = EntityPolicy(**SIZES["student"]).eval()
+        torch.save({"config": m.config, "state": m.state_dict()}, tmp_path / f"{i}.pt")
+        out.append(m(b))
+    (la, va), (lb, vb) = ((torch.log_softmax(x[0], -1), x[1]) for x in out)
+    team = load(f"{tmp_path / '0.pt'}+{tmp_path / '1.pt'}").eval()
+    logits, value = team(b)
+    ok = b["cand_mask"]
+    assert torch.allclose(logits[ok], ((la + lb) / 2)[ok]) and torch.allclose(value, (va + vb) / 2) and not torch.isnan(logits).any()
+    assert (torch.softmax(logits, -1)[~ok & ok.any(-1, keepdim=True)] == 0).all() and team.config == m.config and team.alive_bias is team.nets[0].alive_bias
+
+
 def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_difference():
     """--pick-gain: every pick at a shop is followed by a value 0.3 higher, at a card reward by 0.2 lower (the value's own
     disagreement between two screens), two picks by 0.1 more. The head learns it all; the advantage left is the 0.1."""
