@@ -387,7 +387,7 @@ def test_a_practice_fight_is_judged_on_its_own():
 
 
 def test_the_first_workers_play_single_fights(monkeypatch, tmp_path):
-    """--practice: such a worker asks for every run as a single fight; its record says whether it was won, and no run is."""
+    """--practice: such a worker asks for every run as a single fight, from the save groups --practice-mix names."""
     asked = []
 
     class Env(FakeEnv):
@@ -400,10 +400,10 @@ def test_the_first_workers_play_single_fights(monkeypatch, tmp_path):
             super().reset(options)
             self.start_group = 2 if "_a2_" in options.get("load_save", "") else 0
 
-    for i in range(3):
-        (tmp_path / f"{i}_A10_a2_f33.save").touch()
+    for i in range(8):
+        (tmp_path / f"{i}_A10_a{2 + (i > 0)}_f33.save").touch()
     monkeypatch.setattr(env_mod, "STS2GameEnv", Env)
-    kw = {"boss_restart": 0.0, "boss_save_dir": str(tmp_path), "practice": 0.5}
+    kw = {"boss_restart": 0.0, "boss_save_dir": str(tmp_path), "practice": 0.5, "practice_mix": "0,1,0"}
     slots, ask, go = worker_mod.Slots(2), threading.Semaphore(0), [threading.Semaphore(0) for _ in range(2)]
     for i in range(2):
         threading.Thread(target=worker, args=(Pipe()[1], kw, i, 10_000_000, (i, 2, slots.name, ask, go[i], 0.0, 0.0)), daemon=True).start()
@@ -412,6 +412,7 @@ def test_the_first_workers_play_single_fights(monkeypatch, tmp_path):
             break
         time.sleep(0.05)
     assert sorted(bool(o.get("practice")) for o in asked[:2]) == [False, True]
+    assert all("_a2_" in o["load_save"] for o in asked if o.get("practice"))
 
 
 def test_a_run_saved_in_front_of_an_elite_goes_into_it(monkeypatch, tmp_path):

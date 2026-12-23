@@ -219,12 +219,13 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     restart = env_kwargs.pop("boss_restart", 0.0)  # share of runs that start at a saved act boss's map choice
     by_act = env_kwargs.pop("restart_by_act", False)
     act_w = env_kwargs.pop("restart_act_weights", None)  # "1,1,2,2": weights of groups a1..a4 (more act 3 practice)
-    act_w = {f"a{i + 1}": float(x) for i, x in enumerate(act_w.split(","))} if act_w else None
+    weights = lambda s: {f"a{i + 1}": float(x) for i, x in enumerate(s.split(","))} if s else None
+    act_w, mix = weights(act_w), weights(env_kwargs.pop("practice_mix", None))
     # share of the workers that play only single fights (env option "practice"), each from a save drawn by PRACTICE_MIX
     practice = shared is not None and shared[0] < env_kwargs.pop("practice", 0.0) * shared[1]
     env_kwargs.pop("practice", None)
     if practice:
-        restart, by_act, act_w = 1.0, True, PRACTICE_MIX
+        restart, by_act, act_w = 1.0, True, mix or PRACTICE_MIX
     learn_k = env_kwargs.pop("restart_learn", 0.0)  # weight saves by [p(1-p)]^k, p = boss_head's estimate
     learn = {"mtime": None, "p": {}}  # pick the act first, so act 2/3 bosses get as much practice as act 1
     listing = {"at": -9e9, "saves": []}

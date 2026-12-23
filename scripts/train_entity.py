@@ -770,7 +770,7 @@ def _env_kwargs(a) -> dict:
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"),
                   restart_by_act=getattr(a, "restart_by_act", False), restart_learn=getattr(a, "restart_learn", 0.0),
                   restart_act_weights=getattr(a, "restart_act_weights", None),
-                  practice=getattr(a, "practice", 0.0), save_rooms=("Elite", "Monster") if getattr(a, "practice", 0) else
+                  practice=getattr(a, "practice", 0.0), practice_mix=getattr(a, "practice_mix", None), save_rooms=("Elite", "Monster") if getattr(a, "practice", 0) else
                   ("Elite",) if (getattr(a, "restart_act_weights", None) or "").count(",") > 3 else ())
     if getattr(a, "stall_turns", 0):
         kw["stall_turns"] = a.stall_turns
@@ -1650,7 +1650,10 @@ def main() -> None:
                            help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
             p.add_argument("--practice", type=float, default=0.0,
                            help="share of the workers that play only single fights from saves of earlier runs, each judged on its own "
-                                "(env._practice_reward; mix: rollout_worker.PRACTICE_MIX). Needs --boss-restart > 0 (it takes the saves)")
+                                "(env._practice_reward). Needs --boss-restart > 0 (it takes the saves)")
+            p.add_argument("--practice-mix", default=None,
+                           help="--practice: weights of the save groups a1-a10, e.g. 10,17,20,8,4,11,4,4,4,6 for a policy that reaches "
+                                "the final bosses; default: rollout_worker.PRACTICE_MIX, for a new one")
             p.add_argument("--stall-turns", type=int, default=0,
                            help="> 0: a training fight is lost after this many turns without a new low of the enemies' HP (env._no_progress)")
             p.add_argument("--restart-act-weights", default=None,
