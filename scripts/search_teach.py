@@ -6,6 +6,7 @@
 collect: the policy plays Ascension 10 as in training (half of the runs start at a boss save, each act's as often; half of
 the others carry a commitment). At a share of its unsure fight decisions the search (sts2_env/game/search.py) scores its best
 moves in re-sampled copies of the fight, and the run goes on with the best. Each run's observations go to DATA/<worker>_<n>.npz.
+    Outside fights: collect ... --boss 0 --share Outside=1 --tau 0.02 --k 4 --worlds 4 --commit 0.25 --greedy
 fit: where the search looked the network learns goal_of() and its value the goal's score, elsewhere its own former policy and value.
 STS2_CLI_DIR: an engine built with patches/sts2-cli-search.patch. Nothing else may use the GPU.
 """
@@ -24,10 +25,10 @@ sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), "scripts")]
 from eval_rules import at_home, gpu_free, on_gpu  # noqa: E402
 
 K = 4  # moves a row has room for
-ROOMS = {"Boss": 0, "Elite": 1, "Monster": 2}
+ROOMS = {"Boss": 0, "Elite": 1, "Monster": 2, "Outside": 4}
 
 
-def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep):
+def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep, commit=0.5, greedy=False):
     from sts2_env.game.env import STS2GameEnv
     from sts2_env.game.rollout_worker import choose, commit_pool, flatten, is_combat, pack
     from sts2_env.game.search import Search, keep_room_saves
@@ -38,7 +39,7 @@ def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep)
         obs, top, score, noise, value, where = [], [], [], [], [], []
         if time.time() < until:
             opts = {"load_save": seed, "run_seed": "0"} if seed.endswith(".save") else {"run_seed": seed}
-            if "load_save" not in opts and rng.random() < 0.5:
+            if "load_save" not in opts and rng.random() < commit:
                 opts["commit"] = [str(c) for c in rng.choice(pool, int(rng.integers(1, 3)), replace=False)]
                 if rng.random() < 0.5:
                     opts["start_cards"] = opts["commit"]
@@ -51,9 +52,9 @@ def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep)
                     a = int(e["cand_action"][0]) if len(e["cand_action"]) else int(np.flatnonzero(env.action_masks())[0])
                 else:
                     logits, v = think(env, e)
-                    k = choose(logits, rng)[0]
-                    room = ((env._state or {}).get("context") or {}).get("room_type")
-                    found = finder.choose(env, e, logits) if is_combat(e) and rng.random() < share.get(room, 0) else None
+                    k = int(np.argmax(logits)) if greedy else choose(logits, rng)[0]
+                    room = ((env._state or {}).get("context") or {}).get("room_type") if is_combat(e) else "Outside"
+                    found = finder.choose(env, e, logits) if rng.random() < share.get(room, 0) else None
                     if finder.last is not None or rng.random() < keep:
                         t, s, err = np.full(K, -1), np.zeros(K), np.zeros(K)
                         if finder.last is not None:
@@ -84,7 +85,8 @@ def collect(a) -> None:
     seeds = [rng.choice(rng.choice(saves)) if rng.random() < a.boss else str(rng.randrange(2_000_000, 1 << 30)) for _ in range(a.runs)]
     share = {k: float(v) for k, v in (x.split("=") for x in a.share.split(","))}
     run = functools.partial(record, out=os.path.abspath(a.data), until=time.time() + 10 + a.seconds, share=share, keep=a.keep,
-                            rewards=json.load(open(a.rewards, encoding="utf-8")), settings={"k": a.k, "worlds": a.worlds, "z": a.z})
+                            rewards=json.load(open(a.rewards, encoding="utf-8")), settings={"k": a.k, "worlds": a.worlds, "z": a.z, "tau": a.tau},
+                            commit=a.commit, greedy=a.greedy)
     res = on_gpu(a.ckpt, seeds, 10, set(), a.workers, run)
     last = {r["pid"]: r["stats"] for r in res}
     tot = {k: sum(s[k] for s in last.values()) for k in next(iter(last.values()))}
@@ -201,7 +203,10 @@ if __name__ == "__main__":
     c.add_argument("seconds", type=float)
     c.add_argument("--saves", required=True, help="folder of boss saves")
     c.add_argument("--boss", type=float, default=0.5, help="share of runs that start at one")
-    c.add_argument("--share", default="Boss=1,Elite=0.5,Monster=0.3", help="how often an unsure decision is searched, by room")
+    c.add_argument("--share", default="Boss=1,Elite=0.5,Monster=0.3", help="how often an unsure decision is searched, by room; Outside=1 (with --tau): outside fights")
+    c.add_argument("--tau", type=float, default=0.0, help="> 0: outside fights the best log-probability + score / tau (eval_search.py)")
+    c.add_argument("--commit", type=float, default=0.5, help="share of the runs from the start with a commitment")
+    c.add_argument("--greedy", action="store_true", help="the policy's best move where nothing is searched, as in an evaluation, not one drawn from it")
     c.add_argument("--keep", type=float, default=0.15, help="share of the other decisions that are kept")
     c.add_argument("--k", type=int, default=3)
     c.add_argument("--worlds", type=int, default=6)
