@@ -1020,7 +1020,12 @@ def ppo(a) -> None:
         raise SystemExit("--keep takes the place of --floor: give one of them")
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
+    follow, ema_file = getattr(a, "prior_ema", 0.0), os.path.join(a.out, "ema.pt")
+    if follow and a.resume and os.path.exists(ema_file):
+        ref = ema_file
     anchor = load(ref, dev).eval() if ref and (a.anchor_coef > 0 or a.teach or getattr(a, "prior", False)) else None
+    if follow and (not getattr(a, "prior", False) or anchor.config != model.config):
+        raise SystemExit("--prior-ema needs --prior and an --anchor of the learner's own kind")
     critic = load(a.critic, dev).eval() if getattr(a, "critic", None) else None
     if a.teach and not (a.overlap and anchor):
         raise SystemExit("--teach needs --overlap (the teacher plays in the actor's place) and --anchor, the teacher")
@@ -1086,6 +1091,12 @@ def ppo(a) -> None:
         with amp:  # --amp: bf16 learner, ~2x faster; logits differ from fp32 by < 0.05, gradient cosine 0.9997
             out = _ppo_update(model, opt, data, a, dev, anchor, obs=obs, value_only=run.upd < a.value_warmup, steps=run.steps,
                               held=None if teach_phase(a, run.steps) else held)  # the pupil learns the teacher's play, offsets included
+        if follow:
+            with torch.no_grad():
+                for p, q in zip(anchor.state_dict().values(), model.state_dict().values()):
+                    p.copy_(torch.lerp(p, q, follow) if p.is_floating_point() else q)
+            if (run.upd + 1) % a.save_every == 0:
+                save(anchor, ema_file, steps=run.steps)
         if dev == "cuda":  # pieces of many shapes fragment the allocator's cache (2 -> 12 GB reserved for 3 GB
             torch.cuda.empty_cache()  # used), and on Windows that cache is held in system RAM too
         return out
@@ -1672,6 +1683,9 @@ def main() -> None:
             p.add_argument("--prior", action="store_true",
                            help="the entropy bonus pulls toward --anchor's choices instead of toward chance (-KL(policy || anchor) in its place, "
                                 "same coefficients): where nothing new is learned, what the teacher knew stays")
+            p.add_argument("--prior-ema", type=float, default=0.0,
+                           help="F: the network --prior holds to moves this share of the way to the learner after every update (a running mean of about "
+                                "1/F updates; starts at --anchor, kept in ema.pt): fast changes, mostly noise, are held back, lasting ones go through")
             p.add_argument("--anchor-combat", action="store_true",
                            help="--anchor-coef on the decisions inside a fight only: the rest is free to leave the --init policy")
             p.add_argument("--reset-value", action="store_true", help="re-initialise the value head (and its Adam state) once")
