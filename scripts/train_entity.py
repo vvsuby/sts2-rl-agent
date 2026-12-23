@@ -38,7 +38,7 @@ import torch.nn.functional as F
 from sts2_env.game.entities import KEEP_ALIVE, NUMS
 from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, in_fight, mixed_log_softmax,
                                         n_params, raised)
-from sts2_env.game.rollout_worker import flatten, is_combat
+from sts2_env.game.rollout_worker import OPTION, OPTIONS, flatten, is_combat
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
 TRAIN_SEED_MIN = 10_000_000
@@ -785,6 +785,62 @@ def _critic_credit(critic, trajs, last, obs, amp, credit, judge: float = 1.0, te
     return data, {"critic_dv": float(np.abs(v - own).mean()), **gap}
 
 
+class LongRun:
+    """--long-run N: what the credit of a choice misses. It reaches some 20 decisions ahead (--lam, --lam-ooc); from there on the
+    critic speaks for the rest of the run, and a critic that cannot tell a strong deck yet goes by the health bar: resting
+    looked 0.14 better than upgrading at once and the later surprises took all of it back; an Elite looked 0.06 worse than the
+    other paths and came out 0.09 better (9,600 runs, 12-23). So learning led away from Elites, relics and upgrades: more
+    runs past act 1, half the wins at the last bosses.
+    The real rest of a run is unbiased but 2.5 times as noisy. Its difference to the credit is therefore only fitted on average,
+    by kind of option (rollout_worker.OPTIONS), act (in fights: monster, Elite, boss) and health, over the last N whole runs,
+    and that is added. Lives in run.state, so --resume keeps it."""
+
+    def __init__(self, state: dict, runs: float, first: str | None = None):
+        k = 4 * len(OPTIONS)
+        if "long_run" not in state:
+            z = np.load(first) if first else {"xx": np.zeros((k, k)), "xy": np.zeros(k), "n": 0.0}  # scripts/... or a run before
+            state["long_run"] = {n: torch.as_tensor(np.array(z[n], float)) for n in ("xx", "xy", "n")}
+        self.s, self.fade, self.open = state["long_run"], 1 - 1 / runs, {}
+        self.fit()
+
+    def fit(self):  # an effect is about 0.1, the rest of a run varies by 2.15: ridge = (2.15 / 0.1) ** 2
+        self.w = np.linalg.solve(self.s["xx"].numpy() + 460 * np.eye(len(self.s["xy"])), self.s["xy"].numpy())
+
+    @staticmethod
+    def rows(tr) -> np.ndarray:
+        k, u = len(OPTIONS), np.array([t["u"] for t in tr], float)
+        x = np.zeros((len(tr), 4, k))
+        x[np.arange(len(tr)), [t["where"] for t in tr]] = u
+        x[:, 3] = u * (np.array([t["hp"] for t in tr])[:, None] - 0.6)
+        return x.reshape(len(tr), 4 * k)
+
+    def add(self, trajs: dict) -> dict:
+        """Corrects every t["adv"] with what the runs before taught, then learns from the runs that ended."""
+        for i, tr in trajs.items():
+            x, w = self.rows(tr), self.w
+            new = np.array([(t["value"], t["adv"], t["reward"]) for t in tr])
+            for t, more in zip(tr, x @ w):
+                t["adv"] += float(more)
+            start = 0
+            for j in [j for j, t in enumerate(tr) if t["done"]] + [None]:
+                part = self.open.setdefault(i, [])
+                part.append((x[start:None if j is None else j + 1], new[start:None if j is None else j + 1]))
+                if j is None:
+                    break
+                start = j + 1
+                xs, (v, adv, rew) = np.concatenate([a for a, _ in part]), np.concatenate([b for _, b in part]).T
+                self.open[i] = []
+                if (tr[j].get("ep") or {}).get("engine_error"):
+                    continue
+                late = rew[::-1].cumsum()[::-1] - v - adv  # what came minus what was credited
+                for n, y in (("xx", xs.T @ xs), ("xy", xs.T @ late), ("n", 1.0)):
+                    self.s[n].mul_(self.fade).add_(torch.as_tensor(y))
+        self.fit()
+        k = len(OPTIONS)
+        return {"late_n": float(self.s["n"]), **{f"late_{n.split()[1].lower()}": float(np.mean(self.w[OPTION[n]:3 * k:k]))
+                                                 for n in ("map Elite", "rest SMITH", "rest HEAL", "card Power", "fight use_potion")}}
+
+
 def _env_kwargs(a) -> dict:
     # response_timeout: a request takes milliseconds, 2-3 s at the very most (the engine's own waits);
     # about once in 1,900 runs the engine does not answer at all, and every other worker waits for
@@ -801,6 +857,8 @@ def _env_kwargs(a) -> dict:
                   ("Elite",) if (getattr(a, "restart_act_weights", None) or "").count(",") > 3 else ())
     if getattr(a, "stall_turns", 0):
         kw["stall_turns"] = a.stall_turns
+    if getattr(a, "long_run", 0):
+        kw["long_run"] = True
     if getattr(a, "log_decks", False):  # finished runs' decks for card-synergy analysis
         kw["deck_log"] = os.path.join(a.out, "decks")
     if getattr(a, "asc_curriculum", False):  # each fresh run's ascension is drawn from this file (Curriculum)
@@ -1069,6 +1127,7 @@ def ppo(a) -> None:
             opt.state.pop(p, None)  # Adam's moments saw the huge errors too
     cur = (Curriculum(run.state, os.path.join(a.out, "ascension.json"), a.asc_win, a.asc_games)
            if getattr(a, "asc_curriculum", False) else None)  # before the workers start: they read its file
+    later = LongRun(run.state, a.long_run, a.long_run_from) if getattr(a, "long_run", 0) else None
     # --overlap: an actor copy of the model plays all the time while the learner updates (SharedCollector);
     # it takes the new weights after each update, and PPO's ratio uses the log-probabilities it played with.
     actor = copy.deepcopy(model).eval() if a.overlap else model
@@ -1147,6 +1206,8 @@ def ppo(a) -> None:
             credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick, cut)) if getattr(a, "ooc_chain", False)
                       else (lambda tr, end: _gae(tr, end, a.gamma, a.lam, cut)))
             data, judged = _critic_credit(critic, trajs, last, obs, amp, credit, a.critic_judge, a.critic_teach) if critic else (credit(trajs, last), {})
+            if later:
+                judged.update(later.add(trajs))
             if cut:  # how a fight's last decision looks on average: below 0 the two value heads disagree there and dragging on pays
                 ends = [t["adv"] for tr in trajs.values() for t, u in zip(tr, tr[1:]) if t["combat"] and not u["combat"] and not t["done"]]
                 judged["fight_end"] = float(np.mean(ends)) if ends else None
@@ -1671,6 +1732,8 @@ def main() -> None:
             p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
             p.add_argument("--cut-fights", action="store_true", help="a fight's credit ends with the fight (_gae)")
             p.add_argument("--norm-rooms", action="store_true", help="scale the advantages of each act and each act's boss fight by themselves")
+            p.add_argument("--long-run", type=float, default=0, metavar="N", help="add to the credit what it misses of the rest of the run, fitted on the last N runs by kind of option (LongRun)")
+            p.add_argument("--long-run-from", default=None, metavar="NPZ", help="... starting from the sums in this file")
             p.add_argument("--lam-pick", type=float, default=None,
                            help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
             p.add_argument("--critic", default=None,

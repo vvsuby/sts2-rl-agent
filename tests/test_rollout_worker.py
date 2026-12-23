@@ -326,13 +326,15 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
             late += count["late"]
             for i, tr in trajs.items():
                 seen[i] += [s["reward"] for s in tr]
+            if k == 7:
+                some = [len(seen[i]) for i in range(3)]
     finally:
         col.close()
     assert late > 0  # the slow worker was left behind at least once
     assert count["late"] == 0  # ... and not for ever: every cut that went by in its long step gets its hand-over (12-23)
     for i, rewards in seen.items():  # each worker's steps arrive once, in the order it played them
         assert rewards == [float(k) for k in range(1, len(rewards) + 1)], (i, rewards[:20])
-    assert len(seen[0]) > 0 and min(len(seen[1]), len(seen[2])) > 3 * len(seen[0])
+    assert some[0] > 0 and min(some[1:]) > 3 * some[0]
 
 
 def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):

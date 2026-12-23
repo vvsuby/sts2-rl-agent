@@ -142,9 +142,46 @@ def is_combat(e: dict) -> bool:
     return bool((e["cand_kind"] <= 1).any() or (e["tok_type"] == TYPE["enemy"]).any())
 
 
-def choose(logits: np.ndarray, rng, eps: float = 0.0, flag: np.ndarray | None = None, keep: float = 0.0) -> tuple[int, float]:
-    """Sample a candidate from softmax(logits), the flagged ones at least *keep* of it (entity_model.raised), a share eps of it
-    uniform (entity_model.mixed_log_softmax): (index, its log-probability)."""
+OPTIONS = ["map Elite", "map Monster", "map Shop", "map RestSite", "map other", "rest HEAL", "rest SMITH", "rest other", "card Attack", "card Skill",
+           "card Power", "card skip", "shop buy_card", "shop buy_relic", "shop buy_potion", "shop remove_card", "shop leave_room", "other",
+           "fight end_turn", "fight Attack", "fight Skill", "fight Power", "fight use_potion", "fight other"]  # train_entity --long-run
+OPTION = {name: i for i, name in enumerate(OPTIONS)}
+ROOMS = {"Elite": 1, "Boss": 2}
+
+
+def option_kinds(s: dict, cmds: list[dict], fight: bool) -> np.ndarray:
+    """The kind (OPTIONS) of every command open in the engine state *s*."""
+    d = s.get("decision")
+    of = lambda key, what: {x.get("index", j): x.get(what) for j, x in enumerate(s.get(key) or [])}
+    if fight:
+        hand = of("hand", "type")
+        name = lambda a, g: f"fight {hand.get(g.get('card_index')) if a == 'play_card' else a}"
+    elif d == "map_select":
+        nodes = {(x.get("col"), x.get("row")): x.get("type") for x in s.get("choices") or []}
+        name = lambda a, g: f"map {nodes.get((g.get('col'), g.get('row')))}"
+    elif d == "rest_site":
+        spots = of("options", "option_id")
+        name = lambda a, g: f"rest {spots.get(g.get('option_index'))}"
+    elif d == "card_reward":
+        cards = of("cards", "type")
+        name = lambda a, g: "card skip" if a == "skip_card_reward" else f"card {cards.get(g.get('card_index'))}"
+    else:
+        name = lambda a, g: f"{d} {a}"
+    rest = OPTION["fight other" if fight else {"map_select": "map other", "rest_site": "rest other"}.get(d, "other")]
+    return np.array([OPTION.get(name(c.get("action"), c.get("args") or {}), rest) for c in cmds], np.int64)
+
+
+def against(kinds: np.ndarray, logits: np.ndarray, k: int, flag: np.ndarray, keep: float) -> np.ndarray:
+    """The kind played minus how likely each kind was: on average 0 in every state, whatever the state."""
+    p = np.exp(behaviour(logits, 0.0, flag, keep))
+    u = -np.bincount(kinds, p / p.sum(), len(OPTIONS))
+    u[kinds[k]] += 1.0
+    return u.astype(np.float32)
+
+
+def behaviour(logits: np.ndarray, eps: float, flag: np.ndarray | None, keep: float) -> np.ndarray:
+    """What the worker draws from: log-softmax of the logits, the flagged candidates at least *keep* of it
+    (entity_model.raised), a share eps of it uniform (entity_model.mixed_log_softmax)."""
     lp = logits.astype(np.float64)
     lp -= lp.max()
     lp -= np.log(np.exp(lp).sum())
@@ -152,10 +189,24 @@ def choose(logits: np.ndarray, rng, eps: float = 0.0, flag: np.ndarray | None = 
         lp = np.where(low, np.log(keep), lp - np.log(np.exp(lp[~low]).sum()) + np.log1p(-keep * low.sum()))
     if eps > 0:
         lp = np.logaddexp(lp + np.log1p(-eps), np.log(eps / len(lp)))
+    return lp
+
+
+def choose(logits: np.ndarray, rng, eps: float = 0.0, flag: np.ndarray | None = None, keep: float = 0.0) -> tuple[int, float]:
+    """Draw a candidate: (index, its log-probability)."""
+    lp = behaviour(logits, eps, flag, keep)
     p = np.exp(lp)
     cdf = (p / p.sum()).cumsum()
     k = int((cdf / cdf[-1]).searchsorted(rng.random(), side="right"))  # what rng.choice(len(p), p=p) does and draws, in a third of the time
     return k, float(lp[k])
+
+
+def situation(env, e: dict) -> dict:
+    """What --long-run sorts choices by: the options' kinds, the act (in a fight the kind of room), the share of health left."""
+    s, legal, fight = env._state or {}, env._legal(), is_combat(e)
+    p = s.get("player") or {}
+    where = ROOMS.get((s.get("context") or {}).get("room_type"), 0) if fight else min(env._act, 3) - 1
+    return {"kinds": option_kinds(s, [legal[int(a)] for a in e["cand_action"]], fight), "where": where, "hp": (p.get("hp") or 0) / max(p.get("max_hp") or 1, 1)}
 
 
 def play_shared(conn, e: dict, step, shared, rng) -> None:
@@ -207,6 +258,8 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         spent["longest"] = max(spent["longest"], took)
         traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "ver": ver, "reward": r, "done": done,
                      "act": e.get("act"), "at_boss": e.get("at_boss", False), "combat": is_combat(e)})
+        if "kinds" in e:  # --long-run
+            traj[-1].update(u=against(e["kinds"], S["logits"][row, :len(e["cand_kind"])], k, e["cand_flag"], keep), where=e["where"], hp=e["hp"])
         if ep:
             traj[-1]["ep"] = ep
         e = nxt
@@ -230,6 +283,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     learn = {"mtime": None, "p": {}}  # pick the act first, so act 2/3 bosses get as much practice as act 1
     listing = {"at": -9e9, "saves": []}
     deck_log = env_kwargs.pop("deck_log", None)  # folder: one JSON line per finished run (deck, relics, floor, won)
+    long_run = env_kwargs.pop("long_run", False)  # train_entity --long-run: the options' kinds come with every step
     asc_file = env_kwargs.pop("ascension_file", None)  # train_entity --asc-curriculum: {"probs": [p(A0) ... p(A10)]}
     asc = {"mtime": None, "probs": None}
     commit_frac = env_kwargs.pop("commit_frac", 0.0)  # train_entity --commit-frac: share of fresh runs with a commitment
@@ -351,6 +405,8 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             if n > 1 and (shared is None or (len(e["tok_type"]) <= T_MAX and n <= C_MAX)):
                 e["act"] = getattr(env, "_act", 1) - 1  # 0-based like info["act"]: train_entity --aux-boss labels
                 e["at_boss"] = ((getattr(env, "_state", None) or {}).get("context") or {}).get("room_type") == "Boss"
+                if long_run:
+                    e.update(situation(env, e))
                 return e, reward, False, None
             # n > 1 here: an observation too large for a shared row (none in 30k decisions, 12-18): a random legal action
             only = int(e["cand_action"][rng.integers(n)]) if n else int(np.flatnonzero(env.action_masks())[0])

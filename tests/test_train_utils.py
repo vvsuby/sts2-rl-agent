@@ -1,6 +1,9 @@
 import os
 import sys
 
+import numpy as np
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import train_entity  # noqa: E402
 from train_entity import adapt_lr  # noqa: E402
@@ -247,3 +250,58 @@ def test_half_precision_steps_use_the_weights_they_just_moved():
                 opt.step()
         seen.append(y.float().mean().item())
     assert abs(seen[0] - seen[1]) < 0.05 and abs(seen[1] - 5) < 0.6
+
+
+def test_long_run_adds_what_the_credit_misses_of_the_rest_of_the_run():
+    """An Elite costs 0.1 at once and pays 0.2 when the run ends; the critic (0 everywhere) and a short credit see only the cost."""
+    from sts2_env.game.rollout_worker import OPTION, OPTIONS
+    rng = np.random.default_rng(0)
+    elite, other = OPTION["map Elite"], OPTION["map Monster"]
+
+    def play(n_runs):
+        steps = []
+        for _ in range(n_runs):
+            took = rng.random(20) < 0.5
+            for t, x in enumerate(took):
+                u = np.zeros(len(OPTIONS), np.float32)
+                u[elite], u[other] = x - 0.5, 0.5 - x
+                steps.append({"u": u, "where": t // 8, "hp": 0.6, "value": 0.0, "combat": False, "act": t // 8, "done": t == 19,
+                              "reward": -0.1 * x + (t == 19) * (0.2 * took.sum() + rng.normal())})
+        return steps
+
+    def credited(steps, later):
+        for t in range(0, len(steps), 130):  # cuts in the middle of runs
+            part = {7: steps[t:t + 130]}
+            train_entity._gae_two_chains(part, {7: 0.0}, 1.0, 0.5, 0.5)
+            if later:
+                later.add(part)
+        x, a = np.array([t["u"][elite] for t in steps]), np.array([t["adv"] for t in steps])
+        return (x * a).sum() / (x * x).sum()  # an Elite against the other path
+
+    state = {}
+    later = train_entity.LongRun(state, 1e5)
+    assert credited(play(300), None) == pytest.approx(-0.07, abs=0.06)
+    credited(play(4000), later)
+    assert credited(play(300), later) == pytest.approx(0.1, abs=0.06)
+    assert float(state["long_run"]["n"]) == pytest.approx(4300, rel=0.03)
+    whole, cut = train_entity.LongRun({}, 1e5), train_entity.LongRun({}, 1e5)
+    steps = play(10)
+    for t in steps:
+        t["adv"] = 0.0
+    whole.add({0: [dict(t) for t in steps]})
+    for t in range(0, len(steps), 33):
+        cut.add({0: [dict(t) for t in steps[t:t + 33]]})
+    assert np.allclose(whole.s["xy"], cut.s["xy"]) and np.allclose(whole.s["xx"], cut.s["xx"])
+
+
+def test_every_option_of_a_state_has_a_kind():
+    import json
+    from pathlib import Path
+    from sts2_env.game.env import legal_actions
+    from sts2_env.game.rollout_worker import OPTIONS, against, option_kinds
+    states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))
+    names = {k: {OPTIONS[i] for i in option_kinds(s, list(legal_actions(s).values()), k.startswith("combat"))} for k, s in states.items()}
+    assert {"map Monster"} <= names["map_select"] and {"rest HEAL", "rest SMITH"} <= names["rest_site"] and "card skip" in names["card_reward"]
+    assert {"shop leave_room", "shop remove_card", "shop buy_card"} <= names["shop"] and {"fight end_turn", "fight Attack"} <= names["combat_multi"]
+    u = against(np.array([0, 1, 1]), np.log([0.5, 0.3, 0.2]), 2, np.zeros(3, int), 0.05)
+    assert np.allclose(u[:3], [-0.5, 0.5, 0.0])
