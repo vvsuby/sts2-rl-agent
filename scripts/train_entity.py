@@ -742,21 +742,31 @@ def _gae_two_chains(trajs, last_values, gamma, lam, lam_ooc, lam_pick=None, cut=
 
 def _critic_credit(critic, trajs, last, obs, amp, credit, teach: float = 0.0) -> tuple[list, dict]:
     """--critic: *credit* (one of the two above) by the values of another, frozen network; the model's own value learns its own
-    returns as ever, or (--critic-teach) that share of the other's values and the rest of its returns. The bootstrap at a cut is
-    the actor's value, moved by how far the two were apart one step earlier."""
+    returns as ever. The bootstrap at a cut is the actor's value, moved by how far the two were apart one step earlier.
+    --critic-teach: the other network does not judge but teaches: the model's own values judge as ever, and learn from the other's
+    (that share, the rest from its own returns). The other's mean goes, apart in fights and outside: it is that of its own play."""
     data = credit(trajs, last)
     own = [(t["value"], t["ret"]) for t in data]
     v = np.zeros(len(data))
     with torch.no_grad(), amp:
         for part in chunks(np.arange(len(data)), obs.n_tok):
             v[part] = critic(obs.batch(part))[1].float().cpu().numpy()
+    dv = {"critic_dv": float(np.mean([abs(x - y) for x, (y, _) in zip(v, own)]))}
+    if teach:
+        ret, ooc = np.array([r for _, r in own]), np.array([bool(t.get("ooc")) for t in data])
+        for g in (ooc, ~ooc):
+            if g.any():
+                ret[g] += teach * (v[g] - v[g].mean() - (ret[g] - ret[g].mean()))
+        for t, r in zip(data, ret):
+            t["ret"] = float(r)
+        return data, dv
     for t, x in zip(data, v):
         t["value"] = float(x)
     ends = np.cumsum([len(tr) for tr in trajs.values()]) - 1
     data = credit(trajs, {i: last[i] + v[j] - own[j][0] for i, j in zip(trajs, ends)})
-    for t, (x, ret), y in zip(data, own, v):
-        t["value"], t["ret"] = x, (1 - teach) * ret + teach * float(y)
-    return data, {"critic_dv": float(np.mean([abs(x - y) for x, (y, _) in zip(v, own)]))}
+    for t, (x, ret) in zip(data, own):
+        t["value"], t["ret"] = x, ret
+    return data, dv
 
 
 def _env_kwargs(a) -> dict:
@@ -1610,8 +1620,8 @@ def main() -> None:
                            help="a checkpoint whose values judge the policy's choices (advantages) instead of the model's own: a new "
                                 "network with an old one's judgement (the idea of THOR, Sun, Bagnell & Boots 2018)")
             p.add_argument("--critic-teach", type=float, default=0.0,
-                           help="--critic: the model's own value learns this share of that network's values and the rest of its own returns "
-                                "(a young critic copies an old one's knowledge without the noise of the returns)")
+                           help="--critic: that network teaches instead of judging: the model's own value learns this share of its values and "
+                                "the rest of the returns (a young critic gets an old one's knowledge without the returns' noise)")
             p.add_argument("--pick-all", action="store_true",
                            help="--pick-gain: the policy also learns from what the head expects of every candidate, not only the "
                                 "one played (expected policy gradient; the played one adds only what the head did not foresee)")

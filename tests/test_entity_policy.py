@@ -349,8 +349,12 @@ def test_critic_judges_the_choices_and_the_own_value_learns_its_own_returns():
     data, log = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit)
     assert [t["adv"] for t in data] == pytest.approx(want_adv) and [t["ret"] for t in data] == pytest.approx(want_ret)
     assert [t["value"] for t in data] == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2] and log["critic_dv"] == pytest.approx(np.mean([0.5, 1.6, 0.9, 0.5, 0.7, 0.6]))
-    data, _ = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit, 0.75)  # --critic-teach: the same credit, other value targets
-    assert [t["adv"] for t in data] == pytest.approx(want_adv) and [t["ret"] for t in data] == pytest.approx(0.25 * np.array(want_ret) + 0.75 * theirs)
+    # --critic-teach: credit by the own values, their targets drawn towards the other's, the mean of each side kept
+    own_adv, ooc, want_ret = [t["adv"] for t in credit(copy.deepcopy(trajs), last)], np.array([True, False, False, True, False, True]), np.array(want_ret)
+    data, _ = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit, 0.75)
+    assert [t["adv"] for t in data] == pytest.approx(own_adv) and [t["value"] for t in data] == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2]
+    for g in (ooc, ~ooc):
+        assert np.array([t["ret"] for t in data])[g] == pytest.approx(0.25 * want_ret[g] + 0.75 * (theirs[g] - theirs[g].mean() + want_ret[g].mean()))
 
 
 def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_difference():
