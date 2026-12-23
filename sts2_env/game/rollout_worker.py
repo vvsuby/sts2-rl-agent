@@ -196,9 +196,9 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         spent["wake"] += time.perf_counter() - S["t_done"][row]  # ... and when it answered (one clock for all processes)
         k, logp = choose(S["logits"][row, :len(e["cand_kind"])], rng, eps if e.get("explore") else 0.0, e["cand_flag"], keep)
         value, ver = float(S["value"][row]), int(S["ver"][row])
-        if S["epoch"][0] != epoch:
-            out.put((traj, value, spent))
-            traj, epoch, spent = [], int(S["epoch"][0]), dict.fromkeys(spent, 0.0)
+        for epoch in range(epoch + 1, int(S["epoch"][0]) + 1):  # one for every cut: two can go by within one long step (until 12-23
+            out.put((traj, value, spent))  # that was one hand-over for both, and every later cut waited in vain for the other)
+            traj, spent = [], dict.fromkeys(spent, 0.0)
         spent["model"] += time.perf_counter() - t
         t = time.perf_counter()
         nxt, r, done, ep = step(int(e["cand_action"][k]))

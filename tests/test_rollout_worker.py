@@ -294,7 +294,7 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
     enc = [encode_entities(s, legal_actions(s)) for s in states.values() if len(legal_actions(s)) > 1]
 
     class Slow(FakeEnv):
-        made = 0
+        made, nap = 0, 0.8
 
         def __init__(self, **_):
             super().__init__()
@@ -307,7 +307,7 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
         def step(self, a):
             self.n += 1
             if self.me == 0 and self.n % 7 == 0:
-                time.sleep(0.8)
+                time.sleep(self.nap)
             return None, float(self.n), self.n % 9 == 0, False, {"floor": 3, "player_won": False, "engine_error": False, "act": 1}
 
     monkeypatch.setattr(env_mod, "STS2GameEnv", Slow)
@@ -318,7 +318,8 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
     seen: dict[int, list[float]] = {0: [], 1: [], 2: []}
     late, waited = 0, []
     try:
-        for _ in range(8):
+        for k in range(12):
+            Slow.nap = 0.8 if k < 8 else 0.0
             t = time.time()
             trajs, last, _, count = col.cut()
             waited.append(time.time() - t)
@@ -328,6 +329,7 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
     finally:
         col.close()
     assert late > 0  # the slow worker was left behind at least once
+    assert count["late"] == 0  # ... and not for ever: every cut that went by in its long step gets its hand-over (12-23)
     for i, rewards in seen.items():  # each worker's steps arrive once, in the order it played them
         assert rewards == [float(k) for k in range(1, len(rewards) + 1)], (i, rewards[:20])
     assert len(seen[0]) > 0 and min(len(seen[1]), len(seen[2])) > 3 * len(seen[0])
