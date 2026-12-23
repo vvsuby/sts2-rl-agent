@@ -858,7 +858,11 @@ class Run:
             frozen = {n for n, q in model.named_parameters() if not q.requires_grad}
             same = all(v.shape == ck["state"][k].shape for k, v in model.state_dict().items() if k in ck["state"])
             if "opt" in ck and same and all(k in frozen for k in missing):  # Adam's moments only fit the same shapes
+                rates = [g["lr"] for g in opt.param_groups]
                 opt.load_state_dict(ck["opt"])
+                if not getattr(a, "kl_target", 0):  # the checkpoint's rates are --kl-target's to keep; without it the arguments count
+                    for g, lr in zip(opt.param_groups, rates):
+                        g["lr"] = lr
             m = ck.get("meta", {})
             self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)
             self.state = m.get("state", {})

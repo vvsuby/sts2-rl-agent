@@ -60,6 +60,22 @@ def test_old_runs_leave_memory_but_stay_counted(tmp_path, monkeypatch):
     assert row["win"] == 130 / 200  # the averages look at the newest 200
 
 
+def test_a_resumed_run_takes_the_rate_it_is_given(tmp_path):
+    """... and with --kl-target, which steers it, the one it had."""
+    from types import SimpleNamespace as NS
+
+    import torch
+    model = torch.nn.Linear(1, 1)
+    model.config = {}
+    old = torch.optim.Adam(model.parameters(), lr=3e-4)
+    torch.save({"state": model.state_dict(), "opt": old.state_dict(), "meta": {}}, tmp_path / "last.pt")
+    for target, lr in ((0.0, 1e-4), (0.006, 3e-4)):
+        a = NS(out=str(tmp_path), resume=True, seed=0, kl_target=target)
+        opt = torch.optim.Adam(model.parameters(), lr=1e-4)
+        train_entity.Run(a, model, opt, "ppo").close()
+        assert opt.param_groups[0]["lr"] == lr
+
+
 def test_health_sees_silent_units_and_a_moved_policy():
     import copy
     import json
