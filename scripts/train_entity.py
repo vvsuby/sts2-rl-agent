@@ -15,7 +15,7 @@ ready (asynchronous collection), so slow decisions do not stall fast ones.
 
 Seeds: evaluation uses fixed pools ("dev" for choosing, "test" for reporting, see
 SEED_POOLS); training draws run seeds from TRAIN_SEED_MIN up, so it never plays an
-evaluation seed. ppo / distill write last.pt (model + optimizer) every update and
+evaluation seed. ppo / distill write last.pt (model + optimizer) every fifth update and
 continue from it with --resume.
 """
 
@@ -415,11 +415,12 @@ class SharedCollector:
     what it played since the last cut. *spawn* starts a worker (tests use threads)."""
 
     def __init__(self, n: int, env_kwargs: dict, seed: int, explore_eps: float, policy, n_steps: int,
-                 wait_ms: float = 3.0, frac: float = 0.8, spawn=None, threads: int = 1, keep: float = 0.0):
+                 wait_ms: float = 3.0, frac: float = 0.8, spawn=None, threads: int = 1, keep: float = 0.0,
+                 per_process: int = 1):
         import multiprocessing as mp
         import sys
         import threading
-        from sts2_env.game.rollout_worker import C_MAX, T_MAX, Slots, worker
+        from sts2_env.game.rollout_worker import C_MAX, T_MAX, Slots, worker, workers
         assert T_MAX <= GraphedPolicy.T_BUCKETS[-1] and C_MAX <= GraphedPolicy.C_BUCKETS[-1]
         ctx = mp.get_context("spawn")
         self.slots, self.policy, self.n_steps = Slots(n), policy, n_steps
@@ -430,16 +431,16 @@ class SharedCollector:
         main = sys.modules["__main__"]
         path = main.__dict__.pop("__file__", None) if spawn is None else None
         try:
+            runs = []
             for i in range(n):
                 a, b = ctx.Pipe()
-                args = (b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps, keep))
-                if spawn is None:
-                    p = ctx.Process(target=worker, args=args, daemon=True)
-                    p.start()
-                    self.procs.append(p)
-                else:
-                    spawn(worker, args)
                 self.conns.append(a)
+                runs.append((b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps, keep)))
+                if spawn is not None:
+                    spawn(worker, runs[-1])
+            for i in range(0, n if spawn is None else 0, per_process):
+                self.procs.append(ctx.Process(target=workers, args=(runs[i:i + per_process],), daemon=True))
+                self.procs[-1].start()
         finally:
             if path is not None:
                 main.__file__ = path
@@ -569,11 +570,6 @@ class SharedCollector:
         where, slowest = Counter(), 0.0
         heard, first = time.time(), None  # the last message; the first complete hand-over of this cut
         while left:
-            # late = has not even announced its hand-over by now. One that is on its way is not late: 56 workers packing
-            # theirs at once take longer than the grace, and a cut that leaves them behind gets the steps of the one before
-            # (long14, updates 277-285: KL 0.27; p6_fresh, 301-304).
-            if first is not None and time.time() - first > self.grace and not self.coming.intersection(left):
-                break
             if self.error is not None:
                 raise RuntimeError("the acting thread stopped") from self.error
             if time.time() - heard > self.stall_s:  # nothing from any worker: say where everyone is, then end the run
@@ -586,7 +582,15 @@ class SharedCollector:
                     f"last cut at {self.cut_at}, epoch {int(self.S['epoch'][0])}, a cut is wanted: {self.want.is_set()}; "
                     f"acting threads alive: {[t.is_alive() for t in self.threads]}, the first at:" + chr(10)
                     + ("".join(traceback.format_stack(frame)) if frame is not None else "(no frame)"))
-            for c in wait(list(left.values()), timeout=1.0 if first is None else 0.05):
+            some = list(left.values())  # (Windows waits for 63 at most)
+            ready = wait(some[:60], timeout=1.0 if first is None else 0.05) + (wait(some[60:], timeout=0) if some[60:] else [])
+            # late = has not even announced its hand-over by now. One that is on its way is not late: 56 workers packing
+            # theirs at once take longer than the grace, and a cut that leaves them behind gets the steps of the one before
+            # (long14, updates 277-285: KL 0.27; p6_fresh, 301-304). Asked only once nothing is left to read: reading the
+            # first 60 took longer than the grace, and the other 24 of 84 were late in every cut (12-23).
+            if not ready and first is not None and time.time() - first > self.grace and not self.coming.intersection(left):
+                break
+            for c in ready:
                 heard = time.time()
                 i = self.conns.index(c)
                 msg = c.recv()
@@ -928,6 +932,9 @@ class Curriculum:
 KEEP_EPISODES = 4000  # finished runs kept in memory: the log looks back 200 of each kind, about 130 end per update
 
 
+LAST_EVERY = 5  # updates between two saves of last.pt (140 MB, every 6 s until 12-23): what a crash can cost
+
+
 class Run:
     """A run folder: model + optimizer from last.pt on --resume, meta.jsonl, log.jsonl,
     TensorBoard events, and a clean stop (checkpoint kept) when free RAM runs low."""
@@ -1012,11 +1019,13 @@ class Run:
         print(" ".join(f"{k}={v:.4g}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items()), flush=True)
         meta = dict(steps=self.steps, update=self.upd, episodes=row["episodes"], kind=self.kind,
                     init=getattr(self.a, "init", None), teacher=getattr(self.a, "teacher", None), state=self.state)
-        save(self.model, os.path.join(self.a.out, "last.pt"), opt=self.opt, **meta)
+        stop = os.path.join(self.a.out, "STOP")
+        asked, short = os.path.exists(stop), row["free_gb"] < self.a.min_free_gb
+        if self.upd % LAST_EVERY == 0 or asked or short or self.done():
+            save(self.model, os.path.join(self.a.out, "last.pt"), opt=self.opt, **meta)
         if self.upd % self.a.save_every == 0:
             save(self.model, os.path.join(self.a.out, f"{self.kind}_{self.steps}.pt"), **meta)
-        stop = os.path.join(self.a.out, "STOP")
-        if os.path.exists(stop):
+        if asked:
             os.remove(stop)
             # for keep_running.ps1: which launch was stopped (stdout.log may be replaced before it looks)
             try:
@@ -1028,7 +1037,7 @@ class Run:
         drop = max(0, len(col.episodes) - KEEP_EPISODES)  # 160,000 runs with their decks took 0.6 GB by the end of a
         del col.episodes[:drop]                           # 40M-step branch (12-22)
         self.episodes += drop
-        if row["free_gb"] < self.a.min_free_gb:
+        if short:
             print(f"STOP: {row['free_gb']:.1f} GB RAM free < --min-free-gb {self.a.min_free_gb}; "
                   f"checkpoint saved, continue with --resume", flush=True)
             return False
@@ -1144,9 +1153,14 @@ def ppo(a) -> None:
         # default 5 ms the learner thread could keep it that long each time
         sys.setswitchinterval(2e-4)
         os.environ.setdefault("STS2_HANG_STACKS", os.path.join(a.out, "engine_hangs.txt"))  # see GameClient._dump_stacks
+        if a.own_cores:  # the workers and their engines inherit it
+            import psutil
+            psutil.Process().cpu_affinity(list(range(2 * a.own_cores, os.cpu_count())))
         col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
-                              a.infer_wait_ms, a.infer_frac, threads=a.infer_threads, keep=a.keep)
-        col.strict = a.alternate
+                              a.infer_wait_ms, a.infer_frac, threads=a.infer_threads, keep=a.keep, per_process=a.engines_per_worker)
+        if a.own_cores:
+            psutil.Process().cpu_affinity(list(range(2 * a.own_cores)))
+        col.strict = a.alternate and not a.play_on
     else:
         col = Collector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), a.keep)
     if getattr(a, "priority", "normal") != "normal":
@@ -1218,6 +1232,8 @@ def ppo(a) -> None:
             if teach:  # straight down from --teach-lr to --lr, after five updates of warm-up
                 for g in opt.param_groups:
                     g["lr"] = (a.lr + (a.teach_lr - a.lr) * (1 - run.steps / a.teach)) * min(1.0, (run.upd + 1) / 5)
+            if a.overlap and a.play_on:
+                col.hold = True
             stats = {**update(data, obs), **priv, **judged, **({"teach": teach} if teach else {})}
             update_s = time.time() - t
             warm = run.upd < a.value_warmup or teach  # nothing steers the offsets or the learning rate yet
@@ -1599,7 +1615,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean()
             mb_kl = mb_kl[0] / mb_kl[1].clamp(min=1)
             out["approx_kl"] += mb_kl
-            if getattr(a, "kl_stop", 0) and not teach and float(mb_kl) > a.kl_stop:  # the policy already moved this far: no more steps
+            # the policy already moved this far: no more steps (the mean so far: without --alternate a minibatch has some 100
+            # decisions of the newest weights, and one of them alone could pass the limit)
+            if getattr(a, "kl_stop", 0) and not teach and float(kl2[0].sum() / kl2[1].sum().clamp(min=1)) > a.kl_stop:
                 stop = True
                 n += 1  # its stats are in out: count it for the averages, not in steps_taken
                 break
@@ -1801,6 +1819,13 @@ def main() -> None:
                            help="--overlap: ... or until this share of the engines is waiting")
             p.add_argument("--infer-threads", type=int, default=1,
                            help="--overlap: acting threads (each takes the rows that wait when it is free)")
+            p.add_argument("--play-on", action="store_true",
+                           help="--overlap: the engines wait for the update alone (--alternate: from the cut on, 0.5 s more of 6 in which "
+                                "nothing works); a seventh of a rollout is then played by the weights before the newest")
+            p.add_argument("--own-cores", type=int, default=0,
+                           help="--overlap: processor cores this process keeps for itself, without the workers and engines (0: they share all)")
+            p.add_argument("--engines-per-worker", type=int, default=1,
+                           help="--overlap: engines one Python process plays, each on a thread of its own")
             p.add_argument("--priority", default="normal", choices=("normal", "above", "high"),
                            help="Windows priority class of the learner process (it runs the acting thread)")
             p.add_argument("--alternate", action="store_true",

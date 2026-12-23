@@ -28,13 +28,25 @@ MAX_SLOT = 8
 
 def encode(enc: nn.TransformerEncoder, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     """What *enc* (norm first, relu, no dropout) gives for x [B, T, d] where *mask* [B, T] is True, worked out from its weights
-    without nn.MultiheadAttention's bookkeeping: a PPO update took 5.1 s instead of 6.2 (12-23)."""
+    without nn.MultiheadAttention's bookkeeping: a PPO update took 5.1 s instead of 6.2 (12-23). Under autocast everything here
+    is in bf16, the sums and layer norms too, which autocast leaves in float32: another 11% (cosine to float32's gradient 1.0000)."""
     B, T, d = x.shape
-    for l in enc.layers:
-        a = l.self_attn
-        q, k, v = F.linear(l.norm1(x), a.in_proj_weight, a.in_proj_bias).view(B, T, 3, a.num_heads, -1).permute(2, 0, 3, 1, 4).unbind(0)
-        x = x + a.out_proj(F.scaled_dot_product_attention(q, k, v, attn_mask=mask[:, None, None]).transpose(1, 2).reshape(B, T, d))
-        x = x + l.linear2(F.relu(l.linear1(l.norm2(x)), inplace=True))
+    half = torch.is_autocast_enabled(x.device.type)
+    t = torch.get_autocast_dtype(x.device.type) if half else x.dtype
+
+    def do(m, y):  # a linear layer or a layer norm (a module's own call without autocast: train_entity.health() listens there)
+        if not half:
+            return m(y)
+        w, b = m.weight.to(t), m.bias.to(t)
+        return F.linear(y, w, b) if isinstance(m, nn.Linear) else F.layer_norm(y, m.normalized_shape, w, b, m.eps)
+
+    with torch.autocast(x.device.type, enabled=False):
+        x = x.to(t)
+        for l in enc.layers:
+            a = l.self_attn
+            q, k, v = F.linear(do(l.norm1, x), a.in_proj_weight.to(t), a.in_proj_bias.to(t)).view(B, T, 3, a.num_heads, -1).permute(2, 0, 3, 1, 4).unbind(0)
+            x = x + do(a.out_proj, F.scaled_dot_product_attention(q, k, v, attn_mask=mask[:, None, None]).transpose(1, 2).reshape(B, T, d))
+            x = x + do(l.linear2, F.relu(do(l.linear1, do(l.norm2, x)), inplace=True))
     return x
 
 
@@ -138,7 +150,11 @@ class EntityPolicy(nn.Module):
     def _embed(self, b: dict[str, torch.Tensor], p: str = "") -> torch.Tensor:
         """Token vectors [B, T, d] of the arrays b[p + "tok_..."]; the p_ tokens (privileged) have no slot."""
         B, T = b[p + "tok_id"].shape
-        stats = self.stat_emb(b[p + "tok_stat"].reshape(B * T, -1), per_sample_weights=b[p + "tok_stat_val"].reshape(B * T, -1))
+        if not p and "stat_at" in b:  # Flat.batch(): the stats as one list, token after token
+            n = torch.zeros(B * T, dtype=torch.long, device=b["stat_at"].device).index_add_(0, b["stat_at"], torch.ones_like(b["stat_at"]))
+            stats = F.embedding_bag(b["stat_id"], self.stat_emb.weight, n.cumsum(0) - n, mode="sum", per_sample_weights=b["stat_val"])
+        else:
+            stats = self.stat_emb(b[p + "tok_stat"].reshape(B * T, -1), per_sample_weights=b[p + "tok_stat_val"].reshape(B * T, -1))
         slot = 0 if p else self.slot_emb(b["tok_slot"].clamp(max=MAX_SLOT - 1))
         return (self.id_emb(b[p + "tok_id"]) + self.id_emb2(b[p + "tok_id2"]) + self.type_emb(b[p + "tok_type"])
                 + slot + self.num(b[p + "tok_num"]) + self.num3(b[p + "tok_num3"]) + stats.reshape(B, T, -1))
@@ -302,7 +318,8 @@ def _pad_priv(samples: list[dict], B: int) -> dict[str, np.ndarray]:
 class Flat:
     """A rollout's observations on the device, from rollout_worker.flatten() of each hand-over: batch(ids) is collate() of
     those observations, made there by indexing. ~32 KB an observation (the wide arrays are filled in here): 2 GB of GPU
-    memory for 65,536."""
+    memory for 65,536. Instead of the table tok_stat (four fifths empty places, whose gradient took a tenth of an update)
+    a batch has its entries as lists: stat_at (row * tokens + token), stat_id, stat_val."""
 
     def __init__(self, parts: list[dict], device="cpu"):
         cat = lambda k: np.concatenate([p[k] for p in parts])
@@ -317,13 +334,17 @@ class Flat:
             x = up(cat(k))
             self.f[k] = torch.cat([x, x.new_full((1, *x.shape[1:]), -1 if k in ("cand_src", "cand_tgt") else 0)])
         start = np.cumsum([0] + [len(p["tok_type"]) for p in parts])  # each hand-over's first token
-        for k, width, places, values in (*((k, width, k + "_at", k + "_val") for k, width in NUMS.items()),
-                                         ("tok_stat", 2 * STAT_SLOTS, "tok_stat_at", "tok_stat_id"),
-                                         ("tok_stat_val", 2 * STAT_SLOTS, "tok_stat_at", "tok_stat_val")):
-            val = up(cat(values))
+        places = lambda k, width: np.concatenate([p[k + "_at"].astype(np.int64) + t * width for p, t in zip(parts, start)])
+        for k, width in NUMS.items():
+            val = up(cat(k + "_val"))
             wide = torch.zeros(int(start[-1] + 1) * width, dtype=val.dtype, device=device)
-            wide[up(np.concatenate([p[places].astype(np.int64) + t * width for p, t in zip(parts, start)]))] = val
+            wide[up(places(k, width))] = val
             self.f[k] = wide.view(-1, width)
+        tok = places("tok_stat", 2 * STAT_SLOTS) // (2 * STAT_SLOTS)  # the token of each stat, ascending
+        self.stat = up(tok), up(cat("tok_stat_id")), up(cat("tok_stat_val"))
+        self.n_stat = np.diff(np.searchsorted(tok, np.cumsum(self.n_tok, dtype=np.int64)), prepend=0)
+        self.count["stat"] = up(self.n_stat.astype(np.int64))
+        self.first["stat"] = self.count["stat"].cumsum(0) - self.count["stat"]
         self.n_priv, given = None, [p for p in parts if "n_priv" in p]
         if given:
             self.n_priv = np.concatenate([p.get("n_priv", np.zeros(len(p["n_tok"]), np.int32)) for p in parts])
@@ -348,6 +369,11 @@ class Flat:
             if (name := k.split("_")[0]) in at:
                 x = x[at[name]]
                 out[k] = x if x.is_floating_point() else x.long()
+        n = self.count["stat"][sel]
+        row = torch.repeat_interleave(n, output_size=int(self.n_stat[ids].sum()))  # (the size is known here: no wait for the GPU)
+        e = torch.arange(len(row), device=sel.device) + (self.first["stat"][sel] - n.cumsum(0) + n)[row]
+        tok, i, val = (x[e] for x in self.stat)
+        out["stat_at"], out["stat_id"], out["stat_val"] = row * out["tok_id"].shape[1] + tok - self.first["tok"][sel][row], i.long(), val
         return out
 
 

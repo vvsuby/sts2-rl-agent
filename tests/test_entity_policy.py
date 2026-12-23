@@ -878,7 +878,7 @@ def test_kept_deck_pile_and_relic_tokens_are_those_made_anew():
     encode = lambda s, commit: encode_entities(s, legal_actions(s), commit=commit)
     for s, commit in [(a, ()), (b, ()), (a, ("BASH",)), (a, ("BASH",)), (b, ("RUPTURE",)), (a, ())]:
         kept = encode(s, commit)
-        entities._kept.clear()
+        entities._kept.__dict__.clear()
         new = encode(s, commit)
         assert all(np.array_equal(kept[k], new[k]) for k in new), commit
 

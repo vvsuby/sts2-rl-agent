@@ -217,8 +217,9 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
     monkeypatch.setattr(worker_mod, "flatten", lambda obs: time.sleep(0.3 * len(obs) / 40) or pack_all(obs))  # 0.1 s for each worker's 13
     torch.manual_seed(0)
     model = EntityPolicy(**SIZES["student"]).eval()
-    col = SharedCollector(3, {}, 0, 0.0, model, n_steps=40,
-                          spawn=lambda f, args: threading.Thread(target=f, args=args, daemon=True).start(), threads=2)
+    runs = []
+    col = SharedCollector(3, {}, 0, 0.0, model, n_steps=40, spawn=lambda f, args: runs.append(args), threads=2)
+    threading.Thread(target=worker_mod.workers, args=(runs,), daemon=True).start()  # as with --engines-per-worker 3
     col.strict, col.grace = strict, 0.01  # packing takes longer than the grace: announced, so waited for
     try:
         trajs, last, obs, count = col.cut()
@@ -254,9 +255,13 @@ def test_a_packed_observation_makes_the_same_batch():
     import json
     from pathlib import Path
 
+    import torch
+
     from sts2_env.game.entities import PRIV_KEYS, encode_entities
-    from sts2_env.game.entity_model import Flat, collate
+    from sts2_env.game.entity_model import SIZES, EntityPolicy, Flat, collate
     from sts2_env.game.rollout_worker import flatten, pack
+    model = EntityPolicy(**SIZES["student"]).eval()
+    torch.nn.init.normal_(model.stat_emb.weight, std=0.1)
     states = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))
     obs = [encode_entities(s, env_mod.legal_actions(s)) for s in states.values()]
     raw, packed = collate(obs, shape=(0, 64, 32)), collate([pack(e) for e in obs], shape=(0, 64, 32))
@@ -270,6 +275,10 @@ def test_a_packed_observation_makes_the_same_batch():
     assert len(whole) == 2 * n
     for ids in (np.arange(n), np.array([n + 1, 0, 1, n - 1]), np.array([2])):
         want, got = collate([(obs + obs)[j] for j in ids]), whole.batch(ids)
+        assert all(torch.allclose(x, y, atol=1e-5) for x, y in zip(model(want), model(got)))
+        stat, val = (want.pop(k).flatten(0, 1) for k in ("tok_stat", "tok_stat_val"))  # a batch has their entries as lists
+        at = stat.nonzero(as_tuple=True)
+        assert len(at[0]) and all(torch.equal(got.pop(k), x) for k, x in (("stat_at", at[0]), ("stat_id", stat[at]), ("stat_val", val[at])))
         assert want.keys() == got.keys() and ("p_mask" in got) == (1 in ids % n)
         assert all(want[k].dtype == got[k].dtype and (want[k] == got[k]).all() for k in want)
 

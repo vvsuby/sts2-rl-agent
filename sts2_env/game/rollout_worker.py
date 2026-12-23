@@ -39,15 +39,14 @@ class Slots:
 
     def __init__(self, n: int, name: str | None = None):
         from multiprocessing import shared_memory
-        T, C, i8, f4 = T_MAX, C_MAX, np.int64, np.float32
-        layout = {  # the 8-byte fields first, so every array is aligned
-            "epoch": ((1,), i8), "t_take": ((n,), np.float64), "t_done": ((n,), np.float64), "tok_type": ((n, T), i8), "tok_id": ((n, T), i8), "tok_slot": ((n, T), i8),
-            "tok_id2": ((n, T), i8), "tok_stat": ((n, T, 2 * STAT_SLOTS), i8),
-            "cand_kind": ((n, C), i8), "cand_src": ((n, C), i8), "cand_tgt": ((n, C), i8), "cand_flag": ((n, C), i8),
+        T, C, f4, i2 = T_MAX, C_MAX, np.float32, np.int16  # (two bytes hold every id; as int64 half of take()'s time was their way
+        layout = {  # from the workers' cores, 12-23). The wide fields first, so every array is aligned
+            "epoch": ((1,), np.int64), "t_take": ((n,), np.float64), "t_done": ((n,), np.float64),
             "tok_stat_val": ((n, T, 2 * STAT_SLOTS), f4), "cand_num": ((n, C, CAND_DIM), f4), "logits": ((n, C), f4), "value": ((n,), f4),
             **{k + x: ((n, T * NUMS_ROOM), d) for k in NUMS for x, d in (("_val", f4), ("_at", np.int32))},
-            **{k + "_n": ((n,), np.int32) for k in NUMS},
-            "n_tok": ((n,), np.int32), "n_cand": ((n,), np.int32), "ver": ((n,), np.int32), "state": ((n,), np.uint8),
+            **{k + "_n": ((n,), np.int32) for k in NUMS}, "n_tok": ((n,), np.int32), "n_cand": ((n,), np.int32), "ver": ((n,), np.int32),
+            **{k: ((n, T), i2) for k in ("tok_type", "tok_id", "tok_slot", "tok_id2")}, "tok_stat": ((n, T, 2 * STAT_SLOTS), i2),
+            **{k: ((n, C), i2) for k in ("cand_kind", "cand_src", "cand_tgt", "cand_flag")}, "state": ((n,), np.uint8),
         }
         size = sum(int(np.prod(shape)) * np.dtype(d).itemsize for shape, d in layout.values())
         self.shm = shared_memory.SharedMemory(create=True, size=size) if name is None else shared_memory.SharedMemory(name=name)
@@ -451,3 +450,14 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             env.close()
             return
         conn.send(step(int(a)))
+
+
+def workers(runs: list[tuple]) -> None:
+    """worker() for several engines in one process (*runs*: the arguments of each), every one on a thread of its own
+    (train_entity --engines-per-worker): 56 Python processes beside 56 engines slowed each other to a third of their speed."""
+    import threading
+    threads = [threading.Thread(target=worker, args=args) for args in runs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()

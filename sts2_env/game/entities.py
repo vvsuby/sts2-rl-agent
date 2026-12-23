@@ -14,6 +14,7 @@ features sit in a slice per token type, so one linear layer reads them all.
 
 from __future__ import annotations
 
+import threading
 import zlib
 from collections import Counter
 from functools import lru_cache
@@ -400,15 +401,16 @@ def _deck_token(c: dict, n: int) -> tuple:
     return c.get("id") + (f"|{enchantment}" if enchantment else ""), _card_feats(c, count=n), _upgrade_feats(c), _card_stats(c)
 
 
-_kept: dict = {}
+_kept = threading.local()  # one memory a thread: a worker process may play several engines (rollout_worker.workers)
 
 
 def _keep(name: str, source, make):
     """make(source), remembered until *source* is another: a fight sends the same deck, relics and piles step after
     step (client._fill hands on the very same lists), and their tokens were half of the encoder's time (12-23)."""
-    last = _kept.get(name)
+    kept = _kept.__dict__
+    last = kept.get(name)
     if last is None or last[0] != source:
-        last = _kept[name] = source, make(source)
+        last = kept[name] = source, make(source)
     return last[1]
 
 
