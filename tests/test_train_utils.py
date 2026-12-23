@@ -152,6 +152,31 @@ def test_a_new_network_learns_the_teachers_play():
     assert "kl_anchor" not in ppo  # faded out: the teacher is not even asked
 
 
+def test_imitation_leaves_an_option_under_the_floor_where_the_teacher_has_it():
+    """--teach with --keep: a pupil that is its teacher has nothing to learn, though the floor plays an option the teacher hardly ever takes.
+    Held against the raised probabilities, the option's own score was pushed down without end, the others' up (p12_copy, 12-23)."""
+    import copy, json
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+
+    import torch
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.entity_model import EntityPolicy, raised
+    from sts2_env.game.env import legal_actions
+    shop = json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))["shop"]
+    data = [{"obs": encode_entities(shop, legal_actions(shop)), "k": 0, "logp": -1.0, "adv": 0.0, "ret": 0.0, "ooc": True}] * 8
+    torch.manual_seed(0)
+    teacher = EntityPolicy(d=32, layers=1, heads=2).eval()
+    teacher.alive_bias[1:] = -9.0  # it hardly ever removes a card
+    b = train_entity.collate([data[0]["obs"]])
+    assert raised(teacher(b)[0], b["cand_flag"], 0.05)[1].any()
+    pupil = copy.deepcopy(teacher)
+    a = NS(epochs=1, teach_epochs=5, minibatch=8, clip=0.2, vf_coef=0.0, ent_coef=0.0, keep=0.05, teach=100, anchor_coef=0.5, init="a.pt")
+    r = train_entity._ppo_update(pupil, torch.optim.SGD(pupil.parameters(), lr=1.0), data, a, "cpu", teacher, steps=0)
+    assert abs(r["kl_anchor"]) < 1e-5
+    assert all(torch.allclose(x, y, atol=1e-5) for x, y in zip(pupil.parameters(), teacher.parameters()))
+
+
 def test_the_log_says_how_much_of_the_returns_the_critic_foresaw():
     import json
     from pathlib import Path

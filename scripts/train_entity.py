@@ -1439,7 +1439,10 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     miss = (res_m[-1].float().gather(1, k_all[sel][:, None]).squeeze(1) - gain_goal[sel]) ** 2
                     loss = loss + a.vf_coef * (miss * m).sum() / m.sum().clamp(min=1)
                 if pull:
-                    kl = torch.where(b["cand_mask"], ref.exp() * (ref - logp_all), torch.zeros_like(p)).sum(-1)
+                    # the network's own choice, without --keep's floor: held against raised probabilities, an option the teacher gives
+                    # less than the floor got the same push down at every step, however low its own score was (p12_copy, 12-23)
+                    mine = mixed_log_softmax(logits.float(), b["explore"], getattr(a, "explore_eps", 0.0)) if keep else logp_all
+                    kl = torch.where(b["cand_mask"], ref.exp() * (ref - mine), torch.zeros_like(p)).sum(-1)
                     fights = getattr(a, "anchor_combat", False) and not teach
                     kl = (kl * combat).sum() / combat.sum().clamp(min=1) if fights else kl.mean()
                     loss = loss + pull * kl
