@@ -51,7 +51,8 @@ def twin_key(env, action: int) -> str:
 
 class Search:
     """k: the policy's best k different moves are tried, of those it gives at least p_min. worlds: copies per move. z: another move
-    than the policy's is played if it scores better by more than z standard errors (over the worlds) of the difference.
+    than the policy's is played if it scores better by more than z standard errors (over the worlds) of the difference;
+    tau_fight > 0: instead the one with the best log-probability + score / tau_fight.
     tau > 0: decisions outside fights too, where hardly any dice fall on the way to the map and the error is the value
     head's own: the move with the best log-probability + score / tau. eps > 0: there every option is tried, its probability
     mixed with this much of an even choice (the policy may have unlearned one, as card removal in the line until 12-23).
@@ -59,9 +60,9 @@ class Search:
     think(env, e) -> (logits, value)."""
 
     def __init__(self, think, k: int = 3, worlds: int = 8, p_min: float = 0.02, z: float = 1.0, tau: float = 0.0,
-                 eps: float = 0.0, turns: int = 1, seed: int = 0, cli_dir=None, max_rollout: int = 60):
+                 tau_fight: float = 0.0, eps: float = 0.0, turns: int = 1, seed: int = 0, cli_dir=None, max_rollout: int = 60):
         self.think, self.k, self.worlds, self.p_min, self.z, self.tau = think, k, worlds, p_min, z, tau
-        self.eps, self.turns, self.max_rollout = eps, turns, max_rollout * turns
+        self.tau_fight, self.eps, self.turns, self.max_rollout = tau_fight, eps, turns, max_rollout * turns
         self.client, self.save = GameClient(cli_dir, timeout=30.0), None  # save: the one the engine holds
         self.bad = None  # the save of a room in which a copy failed: not searched any more
         self.here = None, 0  # the save of the present room, choices searched there outside fights
@@ -124,10 +125,11 @@ class Search:
         self.last = top, p[top], scores
         better = scores - scores[0]
         mean, err = better.mean(1), better.std(1, ddof=1) / np.sqrt(better.shape[1])
-        if fight:
-            best = int(np.argmax(np.where(mean > self.z * err, mean, 0.0)))  # 0: the policy's own
+        tau = self.tau_fight if fight else self.tau
+        if tau:
+            best = int(np.argmax(np.log(p[top]) + mean / tau))
         else:
-            best = int(np.argmax(np.log(p[top]) + mean / self.tau))
+            best = int(np.argmax(np.where(mean > self.z * err, mean, 0.0)))  # 0: the policy's own
         for k, v in zip(("searched", "changed", "gain") if fight else ("outside", "outside_changed", "outside_gain"), (1, best != 0, float(mean[best]))):
             self.stats[k] += v
         return top[best]

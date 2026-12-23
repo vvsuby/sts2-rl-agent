@@ -64,6 +64,11 @@ def test_another_move_is_played_only_if_clearly_better():
     for other, want in ((policy, 1), ([1.1, 1.9, 3.1, 4.0], 1), ([1.5, 2.6, 3.4, 4.5], 0)):  # equal, better by noise, clearly better
         scores = {8: iter(policy), 7: iter(other), 9: iter([0.0] * 4)}
         assert s.choose(env, e, logits) == want
+    s.tau_fight = 0.02
+    for more, want in ((0.01, 1), (0.02, 0)):  # log(0.6 / 0.3) = 0.69 against 0.5 and 1
+        scores = {8: iter(policy), 7: iter([x + more for x in policy]), 9: iter([0.0] * 4)}
+        assert s.choose(env, e, logits) == want
+    s.tau_fight = 0.0
     scores = {8: iter(policy), 7: iter(policy[:2]), 9: iter(policy[:2])}  # the same after two worlds: no more copies
     assert s.choose(env, e, logits) == 1 and s.last[2].shape == (3, 2)
     assert s.last[0] == [1, 0, 2]  # the fourth has less than p_min
