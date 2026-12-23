@@ -322,8 +322,9 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     assert [tr[0]["adv"], tr[4]["adv"]] == ooc and abs(tr[5]["adv"] - (0.1 - 0.5 + 0.95 * -1.1)) < 1e-6
 
 
-def test_critic_judges_the_choices_and_the_own_value_learns_its_own_returns():
-    """--critic: advantages as if the frozen network's values had been the actor's, value targets as without it."""
+def test_critic_judges_the_choices_and_teaches_the_own_value():
+    """--critic: advantages as if the frozen network's values had been the actor's, its mean gap to the returns left out (apart in
+    fights and outside); the value targets as without it. --critic-judge and --critic-teach mix the two."""
     import contextlib
     import copy
     from types import SimpleNamespace
@@ -337,24 +338,24 @@ def test_critic_judges_the_choices_and_the_own_value_learns_its_own_returns():
     trajs = {3: [step(False, 0.0, 0.5), step(True, 0.1, 0.4), step(True, 0.2, 0.6), step(False, 0.0, 0.7)],
              5: [step(True, 1.0, 0.1, done=True), step(False, 0.3, 0.2)]}
     last = {3: 0.9, 5: 0.3}
-    credit = lambda tr, end: _gae_two_chains(tr, end, 1.0, 0.9, 0.9, 0.0)  # noqa: E731
-    theirs = np.array([1.0, 2.0, 1.5, 1.2, 0.8, -0.4])
-    want_ret = [t["ret"] for t in credit(copy.deepcopy(trajs), last)]
+    credit = lambda tr, end: _gae_two_chains(tr, end, 1.0, 0.9, 0.9)  # noqa: E731
+    get = lambda data, k: np.array([t[k] for t in data])  # noqa: E731
+    theirs, ooc = np.array([1.0, 2.0, 1.5, 1.2, 0.8, -0.4]), np.array([True, False, False, True, False, True])
+    plain = credit(copy.deepcopy(trajs), last)
+    ret, adv, v = get(plain, "ret"), get(plain, "adv"), theirs.copy()
+    for g in (ooc, ~ooc):
+        v[g] -= (v[g] - ret[g]).mean()
     judged = copy.deepcopy(trajs)
-    for t, v in zip([t for tr in judged.values() for t in tr], theirs):
-        t["value"] = v
-    want_adv = [t["adv"] for t in credit(judged, {3: 0.9 + 1.2 - 0.7, 5: 0.3 - 0.4 - 0.2})]
+    for t, x in zip([t for tr in judged.values() for t in tr], v):
+        t["value"] = x
+    want = get(credit(judged, {3: 0.9 + v[3] - 0.7, 5: 0.3 + v[5] - 0.2}), "adv")
     obs = SimpleNamespace(batch=lambda part: part, n_tok=np.full(6, 10))
     critic = lambda part: (None, torch.tensor(theirs[part]))  # noqa: E731
-    data, log = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit)
-    assert [t["adv"] for t in data] == pytest.approx(want_adv) and [t["ret"] for t in data] == pytest.approx(want_ret)
-    assert [t["value"] for t in data] == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2] and log["critic_dv"] == pytest.approx(np.mean([0.5, 1.6, 0.9, 0.5, 0.7, 0.6]))
-    # --critic-teach: credit by the own values, their targets drawn towards the other's, the mean of each side kept
-    own_adv, ooc, want_ret = [t["adv"] for t in credit(copy.deepcopy(trajs), last)], np.array([True, False, False, True, False, True]), np.array(want_ret)
-    data, _ = _critic_credit(critic, trajs, last, obs, contextlib.nullcontext(), credit, 0.75)
-    assert [t["adv"] for t in data] == pytest.approx(own_adv) and [t["value"] for t in data] == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2]
-    for g in (ooc, ~ooc):
-        assert np.array([t["ret"] for t in data])[g] == pytest.approx(0.25 * want_ret[g] + 0.75 * (theirs[g] - theirs[g].mean() + want_ret[g].mean()))
+    for judge, teach in ((1.0, 0.0), (0.0, 0.75), (0.5, 0.5)):
+        data, log = _critic_credit(critic, copy.deepcopy(trajs), last, obs, contextlib.nullcontext(), credit, judge, teach)
+        assert get(data, "adv") == pytest.approx(judge * want + (1 - judge) * adv)
+        assert get(data, "ret") == pytest.approx((1 - teach) * ret + teach * v)
+        assert get(data, "value").tolist() == [0.5, 0.4, 0.6, 0.7, 0.1, 0.2] and log["critic_gap_ooc"] == pytest.approx((theirs - ret)[ooc].mean())
 
 
 def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_difference():
