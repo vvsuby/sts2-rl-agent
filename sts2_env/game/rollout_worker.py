@@ -11,7 +11,11 @@ import numpy as np
 
 from sts2_env.game.entities import CAND_DIM, NUMS, NUMS_ROOM, PRIV_KEYS, STAT_SLOTS, T as TYPE
 
-BOSS_SAVES_KEPT = 3000  # newest saves kept in the folder (~70 KB each)
+BOSS_SAVES_KEPT = 4000  # newest saves kept in the folder (~70 KB each)
+# What the practice fights are (train_entity --practice), by save group: a1-a4 the bosses, a5-a7 an Elite of act 1, 2, 3, a8-a10 a
+# monster of act 1, 2, 3. The shares AlphaDefect's Ironclad starts with, without its random decks: most of it is act 2,
+# which a new policy seldom sees.
+PRACTICE_MIX = {"a1": 7, "a2": 11, "a3": 1.5, "a4": 0.5, "a5": 4, "a6": 27, "a7": 4, "a8": 4, "a9": 20, "a10": 6}
 T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest shapes GraphedPolicy has graphs for
 _TOK = ("tok_type", "tok_id", "tok_slot", "tok_id2", "tok_stat", "tok_stat_val")
 _CAND = ("cand_kind", "cand_src", "cand_tgt", "cand_num", "cand_flag")
@@ -216,6 +220,11 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     by_act = env_kwargs.pop("restart_by_act", False)
     act_w = env_kwargs.pop("restart_act_weights", None)  # "1,1,2,2": weights of groups a1..a4 (more act 3 practice)
     act_w = {f"a{i + 1}": float(x) for i, x in enumerate(act_w.split(","))} if act_w else None
+    # share of the workers that play only single fights (env option "practice"), each from a save drawn by PRACTICE_MIX
+    practice = shared is not None and shared[0] < env_kwargs.pop("practice", 0.0) * shared[1]
+    env_kwargs.pop("practice", None)
+    if practice:
+        restart, by_act, act_w = 1.0, True, PRACTICE_MIX
     learn_k = env_kwargs.pop("restart_learn", 0.0)  # weight saves by [p(1-p)]^k, p = boss_head's estimate
     learn = {"mtime": None, "p": {}}  # pick the act first, so act 2/3 bosses get as much practice as act 1
     listing = {"at": -9e9, "saves": []}
@@ -259,7 +268,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
         if by_act and saves:
             acts = sorted({f.rsplit("_", 2)[1] for f in saves})  # name: <seed>_a<act>_f<floor>.save
             if act_w:
-                w = np.array([act_w.get(x, float(x < "a5")) for x in acts])
+                w = np.array([act_w.get(x, float(int(x[1:]) < 5)) for x in acts])
                 act = acts[int(rng.choice(len(acts), p=w / w.sum()))]
             else:
                 act = acts[int(rng.integers(len(acts)))]
@@ -300,7 +309,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     def pick():  # the next run: a saved boss map choice or a fresh seed (its engine is prefetched)
         save = boss_save()
         if save:
-            return {"load_save": save, "run_seed": draw()}
+            return {"load_save": save, "run_seed": draw(), "practice": practice}
         a = ascension()
         run = {"run_seed": draw()} if a is None else {"run_seed": draw(), "ascension": a}
         if commit_frac and rng.random() < commit_frac:  # 1 or 2 cards; drawn only then, so other runs keep their seeds
@@ -323,9 +332,10 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
         else:
             nxt = {"next_run_seed": upcoming[0]["run_seed"], "next_ascension": upcoming[0].get("ascension")}
         env.reset(options={**cur, **nxt})
-        if env.start_group > 4:  # saved in front of an Elite (env._save_at_boss): into it
-            elites = [(c.get("col"), c.get("row")) for c in env._state.get("choices") or [] if c.get("type") == "Elite"]
-            into = [a for a, c in env._legal().items() if ((c.get("args") or {}).get("col"), (c.get("args") or {}).get("row")) in elites]
+        if env.start_group > 4:  # saved in front of an Elite or a monster (env._save_at_boss): into it
+            kind = "Elite" if env.start_group < 8 else "Monster"
+            rooms = [(c.get("col"), c.get("row")) for c in env._state.get("choices") or [] if c.get("type") == kind]
+            into = [a for a, c in env._legal().items() if ((c.get("args") or {}).get("col"), (c.get("args") or {}).get("row")) in rooms]
             if not into or any(env.step(into[int(rng.integers(len(into)))])[2:4]):  # (an engine error on the way in)
                 fresh()
 
@@ -352,7 +362,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     def end(reward, info):
         start_floor[0], group = env.start_floor, env.start_group  # of the run that just ended
         played_at = getattr(env, "ascension_level", None)
-        commit = {k: v for k, v in info.items() if k.startswith("commit")}  # train_entity's c_* numbers
+        commit = {k: v for k, v in info.items() if k.startswith(("commit", "practice"))}  # train_entity's c_* and pf_* numbers
         if deck_log:
             p = (env._state or {}).get("player") or {}
             deck_file.write(json.dumps({

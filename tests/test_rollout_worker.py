@@ -340,7 +340,7 @@ def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):
     env.boss_save_dir, env._run_seed, env.ascension_level, env._stats = str(tmp_path), "8", 10, {}
     env._act, env._floor_offset, env._saved_acts, env._boss_floor = 3, 33, set(), {}
     env._client = SimpleNamespace(request=lambda cmd: open(cmd["path"], "w").close() or {"success": True})
-    env.entities, env.elite_saves = dict, False
+    env.entities, env.save_rooms = dict, ()
     boss_map = {"decision": "map_select", "choices": [{"type": "Boss"}]}
     fight = {"decision": "combat_play", "context": {"room_type": "Boss"}}
     for floor, s in [(14, boss_map), (15, fight), (15, fight), (16, fight), (16, fight)]:
@@ -356,12 +356,62 @@ def test_the_second_final_boss_gets_a_save_group_of_its_own(tmp_path):
     env._act_floor = 14
     env._save_at_boss(boss_map)
     assert len(os.listdir(tmp_path)) == 4
-    # elite_saves: one map choice with an Elite per act, as a<act + 4>, without .obs; no run starts there by a boss's weights
-    env._run_seed, env._act, env._floor_offset, env.elite_saves = "8", 2, 17, True
+    # save_rooms: one map choice with an Elite per act, as a<act + 4>, without .obs; no run starts there by a boss's weights
+    env._run_seed, env._act, env._floor_offset, env.save_rooms = "8", 2, 17, ("Elite", "Monster")
     for floor in (5, 6, 7, 8, 9):
         env._act_floor = floor
         env._save_at_boss({"decision": "map_select", "choices": [{"type": "Monster"}, {"type": "Elite"}]})
     assert [f for f in sorted(os.listdir(tmp_path)) if "_a6_" in f] == ["8_A10_a6_f22.save"]
+    env._act_floor = 17  # ... and one with a monster, as a<act + 7>
+    env._save_at_boss({"decision": "map_select", "choices": [{"type": "Monster"}, {"type": "RestSite"}]})
+    assert os.path.exists(tmp_path / "8_A10_a9_f34.save")
+
+
+def test_a_practice_fight_is_judged_on_its_own():
+    """env._practice_reward: HP kept as a share of max HP, +1 / -1, a boss +0.5 and part of its HP back; potions only cost in front of monsters."""
+    def fight(group, room, steps, won):
+        env = object.__new__(env_mod.STS2GameEnv)
+        env.start_group, env._prev_share, env._foe0, env._foe, env._in_combat, env._prev_enemy_hp = group, 0.5, 1, 1, True, 0
+        total = 0.0
+        for i, (hp, foe, action) in enumerate(steps):
+            last = i == len(steps) - 1
+            env._state = {"decision": "combat_play" if foe is not None else "game_over", "context": {"room_type": room},
+                          "player": {"hp": hp, "max_hp": 80}, "enemies": [{"hp": foe, "max_hp": 100}]}
+            total += env._practice_reward(won and last, last and not won, {"action": action})
+        return total
+    assert fight(9, "Monster", [(40, 100, None), (36, 30, "play_card"), (42, None, "play_card")], True) == pytest.approx(1 + 42 / 80 - 0.5)
+    assert fight(9, "Monster", [(40, 100, None), (36, 30, "use_potion"), (0, None, "end_turn")], False) == pytest.approx(-1 - 0.5 - 0.05)
+    assert fight(6, "Elite", [(40, 100, "use_potion"), (0, None, "end_turn")], False) == pytest.approx(-1.5)
+    assert fight(2, "Boss", [(40, 100, "use_potion"), (20, 25, "play_card"), (0, None, "end_turn")], False) == pytest.approx(-1.5 + 0.5 * 0.75)
+    assert fight(2, "Boss", [(40, 100, None), (20, None, "play_card")], True) == pytest.approx(1.5 + 0.25 - 0.5)
+
+
+def test_the_first_workers_play_single_fights(monkeypatch, tmp_path):
+    """--practice: such a worker asks for every run as a single fight; its record says whether it was won, and no run is."""
+    asked = []
+
+    class Env(FakeEnv):
+        def __init__(self, **kw):
+            super().__init__()
+            self.boss_save_dir = kw["boss_save_dir"]
+
+        def reset(self, options=None):
+            asked.append(options)
+            super().reset(options)
+            self.start_group = 2 if "_a2_" in options.get("load_save", "") else 0
+
+    for i in range(3):
+        (tmp_path / f"{i}_A10_a2_f33.save").touch()
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Env)
+    kw = {"boss_restart": 0.0, "boss_save_dir": str(tmp_path), "practice": 0.5}
+    slots, ask, go = worker_mod.Slots(2), threading.Semaphore(0), [threading.Semaphore(0) for _ in range(2)]
+    for i in range(2):
+        threading.Thread(target=worker, args=(Pipe()[1], kw, i, 10_000_000, (i, 2, slots.name, ask, go[i], 0.0, 0.0)), daemon=True).start()
+    for _ in range(100):
+        if len(asked) >= 2:
+            break
+        time.sleep(0.05)
+    assert sorted(bool(o.get("practice")) for o in asked[:2]) == [False, True]
 
 
 def test_a_run_saved_in_front_of_an_elite_goes_into_it(monkeypatch, tmp_path):

@@ -701,6 +701,8 @@ def _boss_labels(trajs) -> None:
             if t.get("ep") is not None:
                 ep = t["ep"]
                 cur = (bool(ep.get("player_won")), ep.get("act") or 0)
+                if "practice" in ep:  # a single fight says so only if it is the boss's
+                    cur = (ep["practice"], -1) if ep["start_group"] < 5 else None
             t["boss"] = -1.0 if cur is None or t["act"] is None else float(cur[0] or cur[1] > t["act"])
 
 
@@ -768,7 +770,8 @@ def _env_kwargs(a) -> dict:
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"),
                   restart_by_act=getattr(a, "restart_by_act", False), restart_learn=getattr(a, "restart_learn", 0.0),
                   restart_act_weights=getattr(a, "restart_act_weights", None),
-                  elite_saves=(getattr(a, "restart_act_weights", None) or "").count(",") > 3)
+                  practice=getattr(a, "practice", 0.0), save_rooms=("Elite", "Monster") if getattr(a, "practice", 0) else
+                  ("Elite",) if (getattr(a, "restart_act_weights", None) or "").count(",") > 3 else ())
     if getattr(a, "stall_turns", 0):
         kw["stall_turns"] = a.stall_turns
     if getattr(a, "log_decks", False):  # finished runs' decks for card-synergy analysis
@@ -884,7 +887,8 @@ class Run:
         self.upd += 1
         eps = [e for e in col.episodes if not e.get("start_floor") and not e.get("commit")][-200:]  # whole free runs only
         cs = [e for e in col.episodes if e.get("commit")][-200:]  # committed runs (--commit-frac): c_* below
-        rs = [e for e in col.episodes if e.get("start_floor")][-200:]  # boss restarts
+        rs = [e for e in col.episodes if e.get("start_floor") and "practice" not in e][-200:]  # boss restarts
+        pf = [(e["start_group"], e["practice"]) for e in col.episodes[-1500:] if "practice" in e]  # single fights
         b2 = [e["player_won"] for e in rs if e.get("start_group", 0) == self.a.acts + 1]  # ... at Ascension 10's second final boss
         el = [e["floor"] > e["start_floor"] + 1 for e in rs if e.get("start_group", 0) > 4]  # ... at an Elite
         rs = [e for e in rs if e.get("start_group", 0) <= self.a.acts]  # restart_pass: at an act's (first) boss, as before
@@ -897,6 +901,7 @@ class Run:
                    "restarts": len(rs)} if rs else {}),
                **({"boss2_win": float(np.mean(b2)), "boss2_n": len(b2)} if b2 else {}),
                **({"elite_pass": float(np.mean(el)), "elite_n": len(el)} if el else {}),
+               **({"pf_n": len(pf), **{f"pf_a{g}": float(np.mean([w for h, w in pf if h == g])) for g in sorted({h for h, _ in pf})}} if pf else {}),
                # committed runs: win, floor, share of (fight, committed card) pairs where the card was played,
                # share of the committed cards the deck still holds at the end, and of those it had to take when offered
                **({"c_win": float(np.mean([e["player_won"] for e in cs])), "c_floor": float(np.mean([e["floor"] for e in cs])),
@@ -1251,8 +1256,9 @@ def adapt_lr(lr: float, kl: float, target: float, gain: float = 0.5, lo: float =
 # samples x tokens^2 per forward pass. On Windows the GPU memory a process holds is charged to the system's
 # commit as well: with 512 * 96 * 96 an update held 6.5 GB on the GPU (0.7 GB between updates) and the commit
 # charge stood at 42.3 of 44 GB during every update (12-18; a fork failed, background shells were reaped).
-# 192 * 96 * 96: 2.9 GB, and the update itself took 5.9 s instead of 7.4.
-ATTN_BUDGET = 96 * 96 * 96
+# 192 * 96 * 96: 2.9 GB, and the update itself took 5.9 s instead of 7.4. From 12-23 (the limit is 66 GB now, the observations
+# are batched on the GPU): twice 96 * 96 * 96, 3.9 GB, 6.1 s instead of 6.9 for 65,536 samples; four times that 6.4.
+ATTN_BUDGET = 2 * 96 * 96 * 96
 
 
 def chunks(ids: np.ndarray, n_tok: np.ndarray, budget: int = ATTN_BUDGET) -> list[np.ndarray]:
@@ -1642,6 +1648,9 @@ def main() -> None:
                            help="collect the next rollout with a copy of the model during each update")
             p.add_argument("--boss-restart", type=float, default=0.0,
                            help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
+            p.add_argument("--practice", type=float, default=0.0,
+                           help="share of the workers that play only single fights from saves of earlier runs, each judged on its own "
+                                "(env._practice_reward; mix: rollout_worker.PRACTICE_MIX). Needs --boss-restart > 0 (it takes the saves)")
             p.add_argument("--stall-turns", type=int, default=0,
                            help="> 0: a training fight is lost after this many turns without a new low of the enemies' HP (env._no_progress)")
             p.add_argument("--restart-act-weights", default=None,

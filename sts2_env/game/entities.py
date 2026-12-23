@@ -40,7 +40,7 @@ CAND_DIM = 10  # _cand_feats
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
-NUM3 = 24  # 0-11 v3; global slot 12 = style weight (train_entity --style); 13 MOVE_DOUBT; 16-20 piles (v4); rest spare
+NUM3 = 24  # 0-11 v3; global slot 12 = style weight (train_entity --style); 13 MOVE_DOUBT; global 14 = a practice fight; 16-20 piles (v4)
 NUMS = {"tok_num": NUM_DIM, "tok_num3": NUM3}  # the two wide arrays, 97% zeros (12-22): where size matters (trajectories,
 NUMS_ROOM = 8  # shared rows, the way to the GPU) they go as (flat index, value) of the rest: 5 a token, 8 is the room for it
 MOVE_DOUBT = 13  # move tokens: 1 - chance of a forecast move (0 = sure); a slot no token used before
@@ -459,7 +459,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         _n(p.get("deck_size"), 50), _n(len(potions), 5), _n(ascension, 10), _n(state.get("stars"), 10),
         _n(len(selected), 5), float(d == "combat_play")],
         v3=(_onehot(state.get("select_purpose") or "other", PURPOSES) if d == "card_select" else [0.0] * len(PURPOSES))
-        + _global_route(state.get("route_here")) + [float(state.get("style") or 0.0)])
+        + _global_route(state.get("route_here")) + [float(state.get("style") or 0.0)] + ([0.0, 1.0] if state.get("practice") else []))
     boss = (ctx.get("boss") or {}).get("id")
     if boss:
         tk.add("option", f"boss:{boss}", [0, 0, 0, 1])

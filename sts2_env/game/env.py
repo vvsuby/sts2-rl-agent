@@ -106,6 +106,7 @@ def _cmd_key(cmd: dict) -> str:
 # Moves that cannot help, masked so no policy learns or keeps them (AlphaDefect masks resting at
 # full HP too, but its networks still drink heal potions at full HP).
 HEAL_ONLY_POTIONS = {"BloodPotion"}  # the game's only potion whose sole effect is a heal
+SAVE_ROOMS = {"Elite": (4, 3), "Monster": (7, 12)}  # room of a map choice: its save group is act + the first; one choice in the second is kept
 REST_REWARD_RELICS = {"DREAM_CATCHER", "TINY_MAILBOX", "STONE_HUMIDIFIER"}  # resting gives more than HP
 
 
@@ -350,7 +351,7 @@ class STS2GameEnv(gymnasium.Env):
         response_timeout: float = 30.0,
         prefetch_reset: bool = True,
         boss_save_dir: str | None = None,
-        elite_saves: bool = False,
+        save_rooms: tuple = (),
         reuse_engine: bool = False,
         flat_obs: bool = True,
     ):
@@ -391,7 +392,7 @@ class STS2GameEnv(gymnasium.Env):
         self.prefetch_reset = prefetch_reset
         # Where to keep the game's own save at each act boss's map choice (boss restarts, train_entity --boss-restart)
         self.boss_save_dir = boss_save_dir
-        self.elite_saves = elite_saves  # ... and at map choices with an Elite among them (_save_at_boss, groups a5 to a7)
+        self.save_rooms = save_rooms  # ... and at map choices with such a room among them (SAVE_ROOMS: "Elite", "Monster"; _save_at_boss)
         # One engine process for many runs (the game's own RunManager.CleanUp between them, sts2-cli patch):
         # skips ~1 s of process start per run; same seed and actions give the same run as a fresh process.
         self.reuse_engine = reuse_engine
@@ -401,6 +402,7 @@ class STS2GameEnv(gymnasium.Env):
         self._state: dict | None = None
         self._episode_ended = False
         self.commit: tuple[str, ...] = ()  # the run's committed cards (reset option "commit")
+        self.practice = False  # the run is one fight, judged on its own (reset option "practice", _practice_reward)
 
     # ------------------------------------------------------------------ API
 
@@ -431,6 +433,7 @@ class STS2GameEnv(gymnasium.Env):
             state = (self._take_spare("load:" + load) or self._load_save(load)) if load else (
                 self._take_spare(f"{self._run_seed}@{self.ascension_level}"))
         loaded = bool(load) and state is not None
+        self.practice = loaded and bool(opts.get("practice"))
         error = None
         for _ in range(0 if state is not None else 2):  # one retry with a fresh process
             try:
@@ -488,6 +491,7 @@ class STS2GameEnv(gymnasium.Env):
         self._final_boss_floors = set()   # floors of the last act's boss fights seen
         self._max_hp0, self._prev_hp = max(p.get("max_hp") or 0, 1), 0.0
         self._prev_hp = self._hp_worth()  # what a run (or a boss save) starts with costs nothing
+        self._prev_share, self._foe0, self._foe = (p.get("hp") or 0) / self._max_hp0, 1, 1  # _practice_reward
         self._prev_build = self._build_worth()  # what a run (or a boss save) starts with earns nothing
         self._prev_enemy_hp = self._enemy_hp()
         self._prev_enemies, self._prev_in_combat = state.get("enemies") or [], self._in_combat
@@ -546,9 +550,9 @@ class STS2GameEnv(gymnasium.Env):
         runs that reach it lose 19 times in 20 (long14, 12-19): its save is taken at the fight's first
         decision. The engine writes the state in front of the room, which loads as a map choice with that
         boss alone. Named a<act + 1>: a group of its own for the workers' --restart-by-act.
-        elite_saves: also a map choice with an Elite among its nodes, as a<act + 4>; a run that starts there goes into
-        the Elite (rollout_worker.fresh). A new policy meets Elites only by its own choice of path, stops going when
-        they kill it, and then never learns to beat them (p8_zero, 12-23)."""
+        save_rooms: also one map choice an act with an Elite (as a<act + 4>) or a monster (a<act + 7>) among its nodes; a
+        run that starts there goes into it (rollout_worker.fresh). A new policy meets Elites only by its own choice of
+        path, stops going when they kill it, and then never learns to beat them (p8_zero, 12-23)."""
         if not self.boss_save_dir:
             return
         if s.get("decision") == "map_select" and any(c.get("type") == "Boss" for c in s.get("choices") or []):
@@ -556,9 +560,12 @@ class STS2GameEnv(gymnasium.Env):
         elif (s.get("decision") == "combat_play" and (s.get("context") or {}).get("room_type") == "Boss"
               and self.total_floor > self._boss_floor.setdefault(self._act, self.total_floor)):
             group, floor = self._act + 1, self.total_floor - 1
-        elif (self.elite_saves and s.get("decision") == "map_select" and (int(self._run_seed) // 4 + self.total_floor) % 3 == 0
-              and any(c.get("type") == "Elite" for c in s.get("choices") or [])):  # a third of them: not always an act's first
-            group, floor = self._act + 4, self.total_floor
+        elif s.get("decision") == "map_select":  # a third of the choices with an Elite, a twelfth of those with a monster:
+            kinds, at = {c.get("type") for c in s.get("choices") or []}, int(self._run_seed) // 4 + self.total_floor  # not
+            kind = next((k for k in self.save_rooms if k in kinds and at % SAVE_ROOMS[k][1] == 0), None)  # always an act's first
+            if kind is None:
+                return
+            group, floor = self._act + SAVE_ROOMS[kind][0], self.total_floor
         else:
             return
         if group in self._saved_acts:
@@ -567,7 +574,7 @@ class STS2GameEnv(gymnasium.Env):
         # One run in four for the first two bosses (they fall 9 times in 10), one in two for the last ones. With every
         # run's saves the folder's 3,000 were replaced every 2.5 minutes, half of them never played, and the files took
         # 6% of the workers' time and a core of the virus scanner (12-23)
-        if int(self._run_seed) % (4 if group in (1, 2, 5) else 2):
+        if int(self._run_seed) % (4 if group in (1, 2, 5, 8) else 2):
             return
         os.makedirs(self.boss_save_dir, exist_ok=True)
         path = os.path.join(self.boss_save_dir, f"{self._run_seed}_A{self.ascension_level}_a{group}_f{floor}.save")
@@ -681,7 +688,7 @@ class STS2GameEnv(gymnasium.Env):
             elif self._act > self.max_acts:
                 won = True
             elif combat_won and (
-                self.terminate_after_first_combat
+                self.terminate_after_first_combat or self.practice
                 or (self.end_on_act_clear and self.max_acts == 1
                     and (s.get("context") or {}).get("room_type") == "Boss")
             ):
@@ -707,6 +714,8 @@ class STS2GameEnv(gymnasium.Env):
             reward += self._heuristic_bonus()
         if self.commit:
             reward += self._commit_pay(played, was_in_combat)
+        if self.practice:
+            reward = self._practice_reward(won, lost, cmd)
 
         obs = self._encode()
         if terminated or truncated:
@@ -869,6 +878,8 @@ class STS2GameEnv(gymnasium.Env):
     def _attach_v3(self, s: dict) -> None:
         """Observation v3 extras on the state: card selection purpose, route summaries (entities.py)."""
         d = s.get("decision")
+        if self.practice:  # the network knows a practice fight: what it earns and is worth is another thing there
+            s["practice"] = 1.0
         if d == "card_select":
             s["select_purpose"], s["select_opener"] = self._purpose, self._opener
         if d == "map_select" and self._route_act != self._act and self._client is not None and self._client.alive:
@@ -925,6 +936,8 @@ class STS2GameEnv(gymnasium.Env):
             "engine_error": self._engine_error,
             "seed": self._run_seed,
         }
+        if self.practice:  # a fight won is not a run won
+            info.update(practice=self._won, player_won=False)
         if self._episode_ended:
             info["backend_stats"] = dict(self._stats)
             info["unmapped_names"] = {f"{kind}:{name}": n for (kind, name), n in UNMAPPED.items()}
@@ -1003,6 +1016,23 @@ class STS2GameEnv(gymnasium.Env):
             self._prev_build = worth
         self._prev_total_floor, self._prev_act_index = floor, act_index
         return bonus
+
+    def _practice_reward(self, won: bool, lost: bool, cmd: dict) -> float:
+        """A practice fight is worth what it leaves: the change of HP as a share of max HP, paid as it happens; +1 won (+1.5
+        against a boss); -1 lost, against a boss with up to 0.5 back for the share of its HP that is gone; -0.05 for a potion
+        in front of plain monsters. AlphaDefect's idea and numbers (half of its play from the start, 12-23)."""
+        s, p = self._state, (self._state or {}).get("player") or {}
+        room = (s.get("context") or {}).get("room_type")
+        share = 0.0 if lost else (p.get("hp") or 0) / max(p.get("max_hp") or 1, 1) if "hp" in p else self._prev_share
+        reward, self._prev_share = share - self._prev_share, share
+        if s.get("decision") == "combat_play":
+            self._foe = self._enemy_hp()
+            self._foe0 = max(self._foe0, self._foe)
+        if won:
+            reward += 1.5 if self.start_group <= 4 else 1.0
+        elif lost:
+            reward += -1.0 + (0.5 * (1 - self._foe / self._foe0) if self.start_group <= 4 else 0.0)
+        return reward - 0.05 * (cmd.get("action") == "use_potion" and room == "Monster")
 
     def _hp_worth(self) -> float:
         """SHAPING_HP_DELTA_WEIGHT x max HP / the max HP at the start x V(HP / max HP) (run_env.py)."""
