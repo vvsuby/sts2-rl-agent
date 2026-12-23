@@ -800,7 +800,8 @@ class LongRun:
         if "long_run" not in state:
             z = np.load(first) if first else {"xx": np.zeros((k, k)), "xy": np.zeros(k), "n": 0.0}  # scripts/... or a run before
             state["long_run"] = {n: torch.as_tensor(np.array(z[n], float)) for n in ("xx", "xy", "n")}
-        self.s, self.fade, self.open = state["long_run"], 1 - 1 / runs, {}
+        state["long_run"] = self.s = {n: x.cpu() for n, x in state["long_run"].items()}  # a checkpoint comes back on the GPU
+        self.fade, self.open = 1 - 1 / runs, {}
         self.fit()
 
     def fit(self):  # an effect is about 0.1, the rest of a run varies by 2.15: ridge = (2.15 / 0.1) ** 2
