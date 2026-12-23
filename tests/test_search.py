@@ -63,6 +63,10 @@ def test_another_move_is_played_only_if_clearly_better():
     for more, want in ((0.01, 1), (0.02, 0)):  # log(0.6 / 0.3) = 0.69 against 0.5 and 1
         scores = {8: iter([1.0] * 2), 7: iter([1.0 + more] * 2), 9: iter([0.0] * 2)}
         assert s.choose(env, e, logits) == want and s.last[2].shape == (3, 2)  # no dice on the way: two worlds are enough
+    s.eps = 0.05  # every option: 0.58 against 0.022 for the one below p_min, log 3.28 against 3 and 3.5
+    for more, want in ((0.06, 1), (0.07, 3)):
+        scores = {8: iter([1.0] * 2), 7: iter([0.0] * 2), 9: iter([0.0] * 2), 10: iter([1.0 + more] * 2)}
+        assert s.choose(env, e, logits) == want and s.last[0] == [1, 0, 2, 3]
     for hidden in ({"decision": "map_select"}, {"decision": "crystal_sphere"}, {"decision": "card_reward", "context": {"room_type": "Boss"}}):
         env._state = hidden  # what comes was rolled beforehand: a copy would show it
         assert s.choose(env, e, logits) is None

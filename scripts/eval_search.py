@@ -32,6 +32,7 @@ if __name__ == "__main__":
     p.add_argument("--p-min", type=float, default=0.02, help="... of the moves the policy gives at least this")
     p.add_argument("--z", type=float, default=1.0, help="play another move if better by this many standard errors")
     p.add_argument("--tau", type=float, default=0.0, help="> 0: search outside fights too, best log-probability + score / tau")
+    p.add_argument("--eps", type=float, default=0.0, help="> 0: outside fights every option is tried, its probability mixed with this much of an even choice")
     p.add_argument("--workers", type=int, default=44)
     p.add_argument("--ascension", type=int, default=10)
     p.add_argument("--rewards", default="configs/rewards_commit.json", help="as the checkpoint was trained with")
@@ -50,7 +51,7 @@ if __name__ == "__main__":
         seeds = [str(1_000_000 + a.first + i) for i in range(a.n)]
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     search = {"rooms": a.rooms.split(","), "rewards": json.load(open(a.rewards, encoding="utf-8")),
-              "settings": {"k": a.k, "worlds": a.worlds, "p_min": a.p_min, "z": a.z, "tau": a.tau}}
+              "settings": {"k": a.k, "worlds": a.worlds, "p_min": a.p_min, "z": a.z, "tau": a.tau, "eps": a.eps}}
     t0 = time.time()
     res = sorted(on_gpu(a.ckpt, seeds, a.ascension, set(), a.workers, functools.partial(play, search=search)), key=lambda r: r["seed"])
     tot, why = Counter(), Counter()
@@ -60,7 +61,7 @@ if __name__ == "__main__":
         why.update(r["failed_copies"])
     m = lambda k: float(np.mean([r[k] for r in res]))
     json.dump({"ckpt": a.ckpt, "search": vars(a), "results": res}, open(a.out, "w"), indent=1)
-    print(f"search {a.rooms} k={a.k} worlds={a.worlds} tau={a.tau}: {len(res)} runs in {time.time() - t0:.0f} s, win {m('won'):.1%}, mean floor {m('floor'):.2f}, "
+    print(f"search {a.rooms} k={a.k} worlds={a.worlds} tau={a.tau} eps={a.eps}: {len(res)} runs in {time.time() - t0:.0f} s, win {m('won'):.1%}, mean floor {m('floor'):.2f}, "
           f"engine errors {sum(bool(r['engine_error']) for r in res)}, decisions searched {tot['searched']} (changed {tot['changed']}, "
           f"gain of a change {tot['gain'] / max(1, tot['changed']):.3f}, rebuild mismatches {tot['mismatch']}), too sure to search {tot['sure']}; "
           f"outside fights {tot['outside']} (changed {tot['outside_changed']}, gain of a change {tot['outside_gain'] / max(1, tot['outside_changed']):.3f})")

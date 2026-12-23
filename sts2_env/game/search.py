@@ -40,12 +40,14 @@ class Search:
     """k: the policy's best k moves are tried, of those it gives at least p_min. worlds: copies per move. z: another move
     than the policy's is played if it scores better by more than z standard errors (over the worlds) of the difference.
     tau > 0: decisions outside fights too, where hardly any dice fall on the way to the map and the error is the value
-    head's own: the move with the best log-probability + score / tau. think(env, e) -> (logits, value)."""
+    head's own: the move with the best log-probability + score / tau. eps > 0: there every option is tried, its probability
+    mixed with this much of an even choice (the policy may have unlearned one, as card removal in the line until 12-23).
+    think(env, e) -> (logits, value)."""
 
     def __init__(self, think, k: int = 3, worlds: int = 8, p_min: float = 0.02, z: float = 1.0, tau: float = 0.0,
-                 seed: int = 0, cli_dir=None, max_rollout: int = 60):
+                 eps: float = 0.0, seed: int = 0, cli_dir=None, max_rollout: int = 60):
         self.think, self.k, self.worlds, self.p_min, self.z, self.tau = think, k, worlds, p_min, z, tau
-        self.max_rollout = max_rollout
+        self.eps, self.max_rollout = eps, max_rollout
         self.client, self.save = GameClient(cli_dir, timeout=30.0), None  # save: the one the engine holds
         self.bad = None  # the save of a room in which a copy failed: not searched any more
         self.rng = np.random.default_rng(seed)  # world seeds: unrelated to the run's own seed
@@ -64,7 +66,10 @@ class Search:
             return None
         p = np.exp(logits - logits.max())
         p /= p.sum()
-        top = [int(j) for j in np.argsort(-p, kind="stable")[: self.k] if p[j] >= self.p_min]
+        k, p_min = self.k, self.p_min
+        if self.eps and not fight:
+            p, k, p_min = (1 - self.eps) * p + self.eps / len(p), len(p), 0.0
+        top = [int(j) for j in np.argsort(-p, kind="stable")[:k] if p[j] >= p_min]
         if len(top) < 2:
             self.stats["sure"] += 1
             return None
