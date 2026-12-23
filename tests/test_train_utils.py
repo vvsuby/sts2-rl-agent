@@ -291,6 +291,7 @@ def test_long_run_adds_what_the_credit_misses_of_the_rest_of_the_run():
     whole.add({0: [dict(t) for t in steps]})
     for t in range(0, len(steps), 33):
         cut.add({0: [dict(t) for t in steps[t:t + 33]]})
+        cut.add({0: []})  # a worker in one long step hands over nothing
     assert np.allclose(whole.s["xy"], cut.s["xy"]) and np.allclose(whole.s["xx"], cut.s["xx"])
 
 

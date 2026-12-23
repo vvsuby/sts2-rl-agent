@@ -808,8 +808,10 @@ class LongRun:
 
     @staticmethod
     def rows(tr) -> np.ndarray:
-        k, u = len(OPTIONS), np.array([t["u"] for t in tr], float)
-        x = np.zeros((len(tr), 4, k))
+        k = len(OPTIONS)
+        if not tr:  # a worker that was in one long step all the time
+            return np.zeros((0, 4 * k))
+        x, u = np.zeros((len(tr), 4, k)), np.array([t["u"] for t in tr], float)
         x[np.arange(len(tr)), [t["where"] for t in tr]] = u
         x[:, 3] = u * (np.array([t["hp"] for t in tr])[:, None] - 0.6)
         return x.reshape(len(tr), 4 * k)
@@ -818,7 +820,7 @@ class LongRun:
         """Corrects every t["adv"] with what the runs before taught, then learns from the runs that ended."""
         for i, tr in trajs.items():
             x, w = self.rows(tr), self.w
-            new = np.array([(t["value"], t["adv"], t["reward"]) for t in tr])
+            new = np.array([(t["value"], t["adv"], t["reward"]) for t in tr]).reshape(len(tr), 3)
             for t, more in zip(tr, x @ w):
                 t["adv"] += float(more)
             start = 0
