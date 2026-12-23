@@ -14,6 +14,7 @@ features sit in a slice per token type, so one linear layer reads them all.
 
 from __future__ import annotations
 
+import marshal
 import threading
 import zlib
 from collections import Counter
@@ -36,8 +37,8 @@ _OFF, NUM_DIM = {}, 0
 for _name, _w in WIDTH.items():
     _OFF[_name], NUM_DIM = NUM_DIM, NUM_DIM + _w
 # Per-candidate values worked out from the engine's own numbers (damage_by_target, intents, block):
-# what the action does this turn. 0 for actions outside combat. See _cand_feats.
-CAND_DIM = 10  # _cand_feats
+# what the action does this turn. 0 for actions outside combat. See _forecast.
+CAND_DIM = 10  # _forecast
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
@@ -61,6 +62,7 @@ STAT_VOCAB = 4096
 STAT_SLOTS = 8
 PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
 ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
+MEMORY = 1 << 11  # tokens (and cards, moves ...) a process remembers (8 MB): a fight shows the same ones step after step (12-23)
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
 EXPLORE_DECISIONS = ("rest_site",)  # decisions train_entity --explore-eps keeps from collapsing
 # The privileged critic (train_entity --priv-critic): the first PRIV_MAX cards of the draw pile in draw order,
@@ -141,11 +143,6 @@ def _numbers(d: dict | None, prefix: str) -> list[tuple[str, float]]:
             if isinstance(v, (int, float)) and not isinstance(v, bool) and v]
 
 
-def _shown(power: dict) -> list[tuple[str, float]]:
-    """The number on a power's icon where it is not its amount (Slow, Hardened Shell ...); + 1, for 0 says something."""
-    return [("power:shown", _symlog(power["shown"] + 1))] if "shown" in power else []
-
-
 def _card_stats(c: dict) -> list[tuple[str, float]]:
     """What the engine says about a card beyond _card_feats: keywords, rarity, enchantment and
     affliction (these first: they are few), then every numeric variable (damage, cards, vulnerablepower ...)."""
@@ -160,67 +157,95 @@ def _card_stats(c: dict) -> list[tuple[str, float]]:
     return out + _numbers(c.get("stats"), "stat:")
 
 
+@lru_cache(maxsize=MEMORY)
+def _token(kind: str, key: str | None, feats: tuple, v3: tuple = (), stats: tuple = ()) -> tuple:
+    """What _Tokens.put() takes: (type, id, second id, (places, values) of the features that are not 0, the same of *v3*, (rows, values)
+    of the stats, how many pairs did not fit: audit_actions.py counts them)."""
+    assert len(feats) <= WIDTH[kind] and len(v3) <= NUM3, (kind, len(feats), len(v3))
+    some = lambda xs, first: ([j for j, x in enumerate(xs, first) if x], [x for x in xs if x])
+    rows, values = [], []
+    for name, value in stats[:STAT_SLOTS]:
+        rows += stat_rows(name)
+        values += (value, value)
+    return (T[kind], hid(key) if key else 0, hid2(key) if key else 0, some(feats, _OFF[kind]), some(v3, 0), (rows, values),
+            max(0, len(stats) - STAT_SLOTS))
+
+
+def _array(values: list, dtype) -> np.ndarray:
+    return np.fromiter(values, dtype, len(values))  # a third faster than np.array for a list
+
+
 class _Tokens:
     """The tokens as flat lists (position, value); arrays() makes the arrays in one go: four small arrays per token
     were half of an observation's time (12-22)."""
 
     def __init__(self):
         self.type, self.id, self.id2, self.slot, self.cut = [], [], [], [], 0
-        self.num, self.num3 = ([], []), ([], [])
-        self.stat_at, self.stat, self.stat_val = [], [], []
+        self.num, self.num3, self.stat = ([], []), ([], []), ([], [], [])
         self.blocks, self.done = [], None
 
     def finish(self) -> "_Tokens":
-        self.done = self.arrays()
+        self.done = self.arrays(packed=True)
         return self
 
     def block(self, made: "_Tokens", **other) -> None:
         """All tokens of a finish()ed builder at once; *other*: arrays in place of its own."""
-        assert not any(made.slot)
         self.blocks.append((len(self.type), {**made.done, **other}))
-        for column in (self.type, self.id, self.id2, self.slot):
-            column.extend([0] * len(made.type))  # arrays() writes the block over these
+        self.type += made.type
+        self.id += made.id
+        self.id2 += made.id2
+        self.slot += made.slot
         self.cut += made.cut
 
     def add(self, kind: str, key: str | None, feats: list[float], slot: int = 0, v3: list[float] = (),
             stats: list[tuple[str, float]] = ()) -> int:
+        return self.put(_token(kind, key, tuple(feats), tuple(v3), tuple(stats)), slot)
+
+    def put(self, token: tuple, slot: int = 0) -> int:
+        """One more token (_token); its place."""
         i = len(self.type)
-        assert len(feats) <= WIDTH[kind], (kind, len(feats))
-        o = i * NUM_DIM + _OFF[kind]
-        self.num[0].extend(range(o, o + len(feats)))
-        self.num[1].extend(feats)
-        assert len(v3) <= NUM3, (kind, len(v3))
-        o = i * NUM3
-        self.num3[0].extend(range(o, o + len(v3)))
-        self.num3[1].extend(v3)
-        o = i * 2 * STAT_SLOTS
-        for name, value in stats[:STAT_SLOTS]:
-            self.stat_at += (o, o + 1)
-            self.stat += stat_rows(name)
-            self.stat_val += (value, value)
-            o += 2
-        self.cut += max(0, len(stats) - STAT_SLOTS)  # pairs that did not fit (audit_actions.py counts them)
-        self.type.append(T[kind])
-        self.id.append(hid(key) if key else 0)
-        self.id2.append(hid2(key) if key else 0)
+        kind, first, second, (at, val), (at3, val3), (rows, values), more = token
+        self.type.append(kind)
+        self.id.append(first)
+        self.id2.append(second)
         self.slot.append(slot)
+        o = i * NUM_DIM
+        self.num[0].extend([o + j for j in at])
+        self.num[1].extend(val)
+        if at3:
+            o = i * NUM3
+            self.num3[0].extend([o + j for j in at3])
+            self.num3[1].extend(val3)
+        if rows:
+            o = i * 2 * STAT_SLOTS
+            self.stat[0].extend(range(o, o + len(rows)))
+            self.stat[1].extend(rows)
+            self.stat[2].extend(values)
+        self.cut += more
         return i
 
-    def arrays(self, prefix: str = "") -> dict:
+    def arrays(self, prefix: str = "", packed: bool = False) -> dict:
+        """*packed*: the wide arrays (NUMS) as (flat index, value) of what is not 0."""
         n = len(self.type)
-
-        def fill(width: int, dtype, at: list, values: list) -> np.ndarray:
-            out = np.zeros(n * width, dtype)
-            out[np.fromiter(at, np.intp, len(at))] = np.fromiter(values, dtype, len(values))
-            return out.reshape(n, width)
-
-        out = {"tok_type": np.asarray(self.type, np.int64), "tok_id": np.asarray(self.id, np.int64),
-               "tok_id2": np.asarray(self.id2, np.int32), "tok_num": fill(NUM_DIM, np.float32, *self.num),
-               "tok_num3": fill(NUM3, np.float32, *self.num3), "tok_stat": fill(2 * STAT_SLOTS, np.int16, self.stat_at, self.stat),
-               "tok_stat_val": fill(2 * STAT_SLOTS, np.float32, self.stat_at, self.stat_val)}
-        for i, made in self.blocks:
-            for k, v in made.items():
-                out[k][i:i + len(v)] = v
+        out = {"tok_type": _array(self.type, np.int64), "tok_id": _array(self.id, np.int64), "tok_id2": _array(self.id2, np.int32)}
+        for (k, width), (at, val) in zip(NUMS.items(), (self.num, self.num3)):
+            at, val = _array(at, np.int32), _array(val, np.float32)
+            if self.blocks:
+                at = np.concatenate([at, *(made[k][0] + i * width for i, made in self.blocks)])
+                val = np.concatenate([val, *(made[k][1] for _, made in self.blocks)])
+            if not packed:
+                out[k] = wide = np.zeros(n * width, np.float32)
+                wide[at] = val
+                out[k] = wide.reshape(n, width)
+            else:
+                out[k] = at, val
+        at = _array(self.stat[0], np.intp)
+        for k, values, dtype in (("tok_stat", self.stat[1], np.int16), ("tok_stat_val", self.stat[2], np.float32)):
+            wide = np.zeros(n * 2 * STAT_SLOTS, dtype)
+            wide[at] = _array(values, dtype)
+            out[k] = wide = wide.reshape(n, 2 * STAT_SLOTS)
+            for i, made in self.blocks:
+                wide[i:i + len(made[k])] = made[k]
         return {prefix + k: v for k, v in out.items()}
 
 
@@ -275,13 +300,6 @@ def _vars0(x: dict) -> float:
     return _n(next((x for x in v.values() if isinstance(x, (int, float))), 0), 10) if v else 0.0
 
 
-def _hit(dmg: float, e: dict) -> tuple[float, float]:
-    """(HP the enemy loses, 1 if that kills it) for *dmg* against its block."""
-    hp, _ = enemy_hp(e)
-    loss = min(hp, max(0.0, dmg - (e.get("block") or 0)))
-    return loss, float(hp > 0 and loss >= hp)
-
-
 # Cards that hurt their holder at the end of the turn while in hand (sts2_env/cards/status.py):
 # blockable damage, or HP loss ("regret": one per card in hand). The engine's own stats win when present.
 END_TURN_IN_HAND = {"CARD.BURN": ("damage", 2), "CARD.DECAY": ("damage", 2), "CARD.TOXIC": ("damage", 5),
@@ -289,6 +307,7 @@ END_TURN_IN_HAND = {"CARD.BURN": ("damage", 2), "CARD.DECAY": ("damage", 2), "CA
                     "CARD.BECKON": ("hploss", 6), "CARD.BAD_LUCK": ("hploss", 13), "CARD.REGRET": ("regret", 0)}
 
 
+END_TURN_BLOCK = {"RELIC.ORICHALCUM", "RELIC.FAKE_ORICHALCUM", "RELIC.RIPPLE_BASIN", "RELIC.CLOAK_CLASP"}  # _forecast
 WEAKENS = {"CARD.UPPERCUT", "CARD.SHOCKWAVE"}  # they apply Weak under another name than "weakpower"
 
 
@@ -305,24 +324,6 @@ def _block_of(c: dict, strikes: dict) -> float:
     return sum(strikes.values()) if c.get("id") == "CARD.FISTICUFFS" else stats.get("block") or stats.get("calculatedblock") or 0
 
 
-def _end_of_turn(state: dict, block: float, attacked: bool, in_hand: int) -> tuple[float, float, float]:
-    """(block gained, blockable damage, HP lost) between the player's last card and the enemies' attacks, from powers and
-    relics: Plating, Orichalcum (only without block), Cloak Clasp, Ripple Basin (active until an attack is played);
-    Constrict, Disintegration, Magic Bomb; Demise, Regen. 12-23: without them the forecast was off by 3 HP or more in
-    16% of 2,289 turns, always too high, nearly all of it Plating."""
-    has = {w.get("name"): w.get("amount") or 0 for w in state.get("player_powers") or []}
-    gain = has.get("Plating", 0)
-    for r in (state.get("player") or {}).get("relics") or []:
-        name, worth = r.get("id"), (r.get("vars") or {}).get("Block") or 0
-        if (name in ("RELIC.ORICHALCUM", "RELIC.FAKE_ORICHALCUM") and block <= 0
-                or name == "RELIC.RIPPLE_BASIN" and r.get("status") == "Active" and not attacked):
-            gain += worth
-        elif name == "RELIC.CLOAK_CLASP":
-            gain += worth * in_hand
-    return (gain, sum(has.get(k, 0) for k in ("Constrict", "Disintegration", "Magic Bomb")),
-            has.get("Demise", 0) - has.get("Regen", 0))
-
-
 def _attack(e: dict, weak: bool, strength: float) -> float:
     """Damage of enemy *e*'s intents once a card has made it Weak (a quarter less) or changed its Strength."""
     if not weak and not strength:
@@ -332,57 +333,80 @@ def _attack(e: dict, weak: bool, strength: float) -> float:
                for i in e.get("intents") or [] if i.get("damage"))
 
 
-def _cand_feats(name: str, args: dict, state: dict, cards: dict, enemies: dict) -> list[float]:
-    """[target HP lost /30, kills, share of the targets' HP removed, block that stops this turn's
-    incoming damage /30, block beyond it /30, HP lost if the turn ends now /30, that loss is lethal,
-    energy left /5; HP lost if the turn ends right after this action /30, that loss is lethal]. Engine numbers: the
+def _forecast(state: dict, cards: dict, enemies: dict):
+    """f(name, args) -> the CAND_DIM numbers of an action of this fight: [target HP lost /30, kills, share of the targets' HP
+    removed, block that stops this turn's incoming damage /30, block beyond it /30, HP lost if the turn ends now /30, that loss
+    is lethal, energy left /5; HP lost if the turn ends right after this action /30, that loss is lethal]. Engine numbers: the
     card's damage per target (Strength, Vulnerable, strikes ... applied) and the intents' damage. The forecast after the
     action leaves out the enemies it kills and counts its block, its HP cost, the Weak or Strength it puts on its
-    target, cards that hurt in hand at the end of the turn, and _end_of_turn. Not counted: thorns, poison."""
-    if state.get("decision") != "combat_play" or name not in ("end_turn", "play_card"):
-        return [0.0] * CAND_DIM
+    target, cards that hurt in hand at the end of the turn, and what happens between the player's last card and the enemies'
+    attacks, from powers and relics: Plating, Orichalcum (only without block), Cloak Clasp, Ripple Basin (active until an attack is
+    played); Constrict, Disintegration, Magic Bomb; Demise, Regen. 12-23: without them the forecast was off by 3 HP or more in
+    16% of 2,289 turns, always too high, nearly all of it Plating. Not counted: thorns, poison."""
     p = state.get("player") or {}
     energy, hp, had = state.get("energy") or 0, p.get("hp") or 0, p.get("block") or 0
-    c = cards.get(args.get("card_index")) or {} if name == "play_card" else {}
-    stats, by = c.get("stats") or {}, _strikes(c, args)
-    loss = hp_sum = 0.0
-    killed = set()
-    for idx, dmg in by.items():
-        if idx in enemies:
-            lo, k = _hit(dmg, enemies[idx])
-            loss, hp_sum = loss + lo, hp_sum + enemy_hp(enemies[idx])[0]
-            if k:
-                killed.add(idx)
-    weak = bool(stats.get("weakpower")) or c.get("id") in WEAKENS
-    strength = (stats.get("enemystrength") or 0) - (stats.get("strengthloss") or 0)
-    aimed = {args["target_index"]} if "target_index" in args else enemies
+    has = {w.get("name"): w.get("amount") or 0 for w in state.get("player_powers") or []}
+    plating, drained = has.get("Plating", 0), has.get("Demise", 0) - has.get("Regen", 0)
+    burning = sum(has.get(k, 0) for k in ("Constrict", "Disintegration", "Magic Bomb"))
+    relics = [(r["id"], (r.get("vars") or {}).get("Block") or 0, r.get("status") == "Active") for r in p.get("relics") or [] if r.get("id") in END_TURN_BLOCK]
+    hurts = [h for h in cards.values() if h.get("id") in END_TURN_IN_HAND]
+    health = {i: enemy_hp(e)[0] for i, e in enemies.items()}
+    planned = {i: _total(e.get("intents") or []) for i, e in enemies.items()}
 
-    def ends(hand: list, block: float, plating: float, attacked: bool, hits: float) -> tuple[float, float]:
-        """(damage left after the block, HP lost on top of it) when the turn ends with *hand* in hand."""
-        gain, more, drain = _end_of_turn(state, block, attacked, len(hand))
-        for h in hand:
-            kind, base = END_TURN_IN_HAND.get(h.get("id"), (None, 0))
+    def ends(played, block: float, more_plating: float, attacked: bool, hits: float) -> tuple[float, float]:
+        """(damage left after the block, HP lost on top of it) when the turn ends with the hand but for *played*."""
+        in_hand = len(cards) - (played is not None)
+        gain, more, drain = plating, burning, drained
+        for name, worth, active in relics:
+            if name == "RELIC.CLOAK_CLASP":
+                gain += worth * in_hand
+            elif active and not attacked if name == "RELIC.RIPPLE_BASIN" else block <= 0:
+                gain += worth
+        for h in hurts:
+            kind, base = END_TURN_IN_HAND[h["id"]]
+            if h is played:
+                continue
             if kind == "damage":
                 more += (h.get("stats") or {}).get("damage") or base
             elif kind == "hploss":
                 drain += (h.get("stats") or {}).get("hploss") or base
-            elif kind == "regret":
-                drain += len(hand)
-        return hits + more - block - gain - plating, drain
+            else:
+                drain += in_hand
+        return hits + more - block - gain - more_plating, drain
 
-    left, drain = ends(list(cards.values()), had, 0, False, sum(_attack(e, False, 0) for e in enemies.values()))
-    now = max(0.0, max(0.0, left) + drain)
-    if name == "end_turn":
-        return [0, 0, 0, 0, 0, now / 30, float(now >= hp > 0), energy / 5, now / 30, float(now >= hp > 0)]
-    block, need = _block_of(c, by), max(0.0, left)
-    hits = sum(_attack(e, weak and i in aimed, strength if i in aimed else 0) for i, e in enemies.items() if i not in killed)
-    left, drain = ends([h for h in cards.values() if h is not c], had + block, stats.get("platingpower") or 0,
-                       c.get("type") == "Attack", hits)
-    then = max(0.0, max(0.0, left) + drain) + (stats.get("hploss") or 0)
-    cost = c.get("card_cost", c.get("cost")) or 0
-    cost = cost if isinstance(cost, (int, float)) and cost >= 0 else 0
-    return [loss / 30, len(killed), loss / max(hp_sum, 1), min(block, need) / 30, max(0.0, block - need) / 30,
-            0, 0, max(0, energy - cost) / 5, then / 30, float(then >= hp > 0)]
+    left, drain = ends(None, had, 0, False, sum(planned.values()))
+    now, need = max(0.0, max(0.0, left) + drain), max(0.0, left)
+
+    def f(name: str, args: dict) -> list[float]:
+        if name == "end_turn":
+            return [0, 0, 0, 0, 0, now / 30, float(now >= hp > 0), energy / 5, now / 30, float(now >= hp > 0)]
+        if name != "play_card":
+            return [0.0] * CAND_DIM
+        played = cards.get(args.get("card_index")) or None
+        c = played or {}
+        stats, by = c.get("stats") or {}, _strikes(c, args)
+        loss = hp_sum = 0.0
+        killed = set()
+        for i, dmg in by.items():
+            if i in enemies:
+                there = health[i]
+                lost = min(there, max(0.0, dmg - (enemies[i].get("block") or 0)))
+                loss, hp_sum = loss + lost, hp_sum + there
+                if there > 0 and lost >= there:
+                    killed.add(i)
+        weak = bool(stats.get("weakpower")) or c.get("id") in WEAKENS
+        strength = (stats.get("enemystrength") or 0) - (stats.get("strengthloss") or 0)
+        aimed = ({args["target_index"]} if "target_index" in args else enemies) if weak or strength else ()
+        block = _block_of(c, by)
+        hits = sum(_attack(e, weak, strength) if i in aimed else planned[i] for i, e in enemies.items() if i not in killed)
+        left, drain = ends(played, had + block, stats.get("platingpower") or 0, c.get("type") == "Attack", hits)
+        then = max(0.0, max(0.0, left) + drain) + (stats.get("hploss") or 0)
+        cost = c.get("card_cost", c.get("cost")) or 0
+        cost = cost if isinstance(cost, (int, float)) and cost >= 0 else 0
+        return [loss / 30, len(killed), loss / max(hp_sum, 1), min(block, need) / 30, max(0.0, block - need) / 30,
+                0, 0, max(0, energy - cost) / 5, then / 30, float(then >= hp > 0)]
+
+    return f
 
 
 def _pin(v3, on: bool) -> list[float]:
@@ -395,10 +419,47 @@ def _same(c: dict) -> tuple:
     return c.get("id"), bool(c.get("upgraded")), c.get("enchantment")
 
 
-def _deck_token(c: dict, n: int) -> tuple:
-    """(id key, features, upgrade features, stats) of the deck token of *n* copies of *c*."""
+# Below, *data* is marshal.dumps(what the engine sent, 2), a key that costs a tenth of the token (later versions also write which strings are shared).
+@lru_cache(maxsize=MEMORY)
+def _card(kind: str, data: bytes, pinned: bool, price: float = 0.0, selected: bool = False) -> tuple:
+    c = marshal.loads(data)
+    return _token(kind, c.get("id"), tuple(_card_feats(c, price=price, selected=selected)), tuple(_pin(_upgrade_feats(c), pinned)), tuple(_card_stats(c)))
+
+
+@lru_cache(maxsize=MEMORY)
+def _deck_card(data: bytes, n: int, pinned: bool) -> tuple:
+    """*n* copies of a card of the deck."""
+    c = marshal.loads(data)
     enchantment = c.get("enchantment")
-    return c.get("id") + (f"|{enchantment}" if enchantment else ""), _card_feats(c, count=n), _upgrade_feats(c), _card_stats(c)
+    return _token("deck", c.get("id") + (f"|{enchantment}" if enchantment else ""), tuple(_card_feats(c, count=n)),
+                  tuple(_pin(_upgrade_feats(c), pinned)), tuple(_card_stats(c)))
+
+
+@lru_cache(maxsize=MEMORY)
+def _relic(data: bytes) -> tuple:
+    """What a relic's icon shows (12-23) goes first: its counter (Pen Nib, Kunai ...), active or disabled, used up."""
+    r = marshal.loads(data)
+    shows = {"counter": r.get("counter"), r.get("status"): 1 if r.get("status") else 0, "used": int(bool(r.get("used")))}
+    return _token("relic", r.get("id") or f"relic:{r.get('name')}", (_vars0(r), float(bool(r.get("vars")))),
+                  stats=tuple(_numbers(shows, "relic:") + _numbers(r.get("vars"), "var:")))
+
+
+@lru_cache(maxsize=MEMORY)
+def _power(name: str, amount, shown, foe: float) -> tuple:
+    """*shown*: the number on the icon where it is not the amount (Slow, Hardened Shell ...); + 1, for 0 says something."""
+    return _token("power", f"power:{name}", (_n(amount, 10), foe, float((amount or 0) < 0)),
+                  stats=() if shown is None else (("power:shown", _symlog(shown + 1)),))
+
+
+@lru_cache(maxsize=MEMORY)
+def _move(enemy: str, data: bytes) -> tuple:
+    mv = marshal.loads(data)
+    its = mv.get("intents") or []
+    hit = [it for it in its if it.get("damage")]
+    return _token("move", f"move:{enemy}:{mv.get('id')}", (
+        _n(mv.get("step"), 3), float(bool(mv.get("random"))), float(bool(mv.get("cond"))), _n(_total(its), 50),
+        _n(max((it["damage"] for it in hit), default=0), 30), _n(max((it.get("hits") or 1 for it in hit), default=0), 5),
+        float(bool(hit)), _n(len(its), 3)), v3=(0.0,) * MOVE_DOUBT + (1.0 - float(mv.get("prob", 1.0)),))
 
 
 _kept = threading.local()  # one memory a thread: a worker process may play several engines (rollout_worker.workers)
@@ -418,34 +479,44 @@ def _is_pinned(c: dict, commit: tuple[str, ...]) -> bool:
     return bool(commit) and str(c.get("id") or "").split(".", 1)[-1] in commit
 
 
-def _deck_tokens(source: tuple) -> tuple[Counter, _Tokens]:
-    """(copies of each card by _same(), their finished tokens in the same order) of (commit, deck)."""
+def _deck_tokens(source: tuple) -> tuple[Counter, _Tokens, np.ndarray]:
+    """(copies of each card by _same(), their finished tokens in the same order, the tokens' tok_num3 at full width) of (commit, deck)."""
     commit, deck = source
     count, first, tk = Counter(map(_same, deck)), {}, _Tokens()
     for c in deck:
         first.setdefault(_same(c), c)
     for key, c in first.items():
-        name, feats, v3, stats = _deck_token(c, count[key])
-        tk.add("deck", name, feats, v3=_pin(v3, _is_pinned(c, commit)), stats=stats)
-    return count, tk.finish()
+        tk.put(_deck_card(marshal.dumps(c, 2), count[key], _is_pinned(c, commit)))
+    at, val = tk.finish().done["tok_num3"]
+    wide = np.zeros(len(first) * NUM3, np.float32)
+    wide[at] = val
+    return count, tk, wide.reshape(-1, NUM3)
+
+
+def _pile_counts(source: tuple) -> tuple[Counter, np.ndarray, dict]:
+    """(copies of each card, the same / 5 for each token of the deck, the first of each card the deck does not hold) of (deck's Counter, pile)."""
+    deck, cards = source
+    keys = [_same(c) for c in cards]
+    count, strange = Counter(keys), {}
+    for key, c in zip(keys, cards):
+        if key not in deck:
+            strange.setdefault(key, c)
+    return count, np.array([count.get(key, 0) / 5 for key in deck]), strange
 
 
 def _relic_tokens(relics: list[dict]) -> _Tokens:
-    """What a relic's icon shows (12-23) goes first: its counter (Pen Nib, Kunai ...), active or disabled, used up."""
     tk = _Tokens()
     for r in relics:
-        shows = {"counter": r.get("counter"), r.get("status"): 1 if r.get("status") else 0, "used": int(bool(r.get("used")))}
-        tk.add("relic", r.get("id") or f"relic:{r.get('name')}", [_vars0(r), float(bool(r.get("vars")))],
-               stats=_numbers(shows, "relic:") + _numbers(r.get("vars"), "var:"))
+        tk.put(_relic(marshal.dumps(r, 2)))
     return tk.finish()
 
 
 def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0,
-                    commit: tuple[str, ...] = ()) -> dict:
+                    commit: tuple[str, ...] = (), packed: bool = False) -> dict:
     """Token arrays plus candidates (one per *legal* action, in sorted action order).
 
     *legal* is what :func:`legal_actions` returned for this state and *selected*; *commit* the run's
-    committed cards (bare names such as "RUPTURE").
+    committed cards (bare names such as "RUPTURE"). *packed*: the two wide arrays as rollout_worker.pack() leaves them.
     """
     tk = _Tokens()
     pinned = lambda c: _is_pinned(c, commit)
@@ -473,26 +544,29 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
 
     hand = {}
     for i, c in enumerate(state.get("hand") or []):
-        hand[c.get("index", i)] = tk.add("hand", c.get("id"), _card_feats(c), v3=_pin(_upgrade_feats(c), pinned(c)),
-                                         stats=_card_stats(c))
-    deck, made = _keep("deck", (commit, p.get("deck") or []), _deck_tokens)
+        best = max([t.get("damage") or 0 for t in c.get("damage_by_target") or ()], default=0)  # all that _card_feats reads of these
+        hand[c.get("index", i)] = tk.put(_card("hand", marshal.dumps({**c, "index": 0, "damage_by_target": [{"damage": best}]}, 2), pinned(c)))
+    deck, made, wide = _keep("deck", (commit, p.get("deck") or []), _deck_tokens)
     others = {}  # cards that only the piles hold
     if PILES[0] in state:
         # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
-        piles = [_keep(k, state.get(k) or [], lambda cards: Counter(map(_same, cards))) for k in PILES]
+        piles = [_keep(k, (deck, state.get(k) or []), _pile_counts) for k in PILES]
         in_hand = Counter(map(_same, state.get("hand") or []))
-        where = lambda key: [pile.get(key, 0) / 5 for pile in (*piles, in_hand)] + [1.0]
-        num3 = made.done["tok_num3"].copy()
-        num3[:, PILE0:PILE0 + 5] = np.array([where(key) for key in deck]).reshape(-1, 5)
-        tk.block(made, tok_num3=num3)
-        for k, pile in zip(PILES, piles):
-            if any(key not in deck for key in pile):
-                for c in state[k]:
-                    key = _same(c)
-                    if key not in deck and key not in others:
-                        others[key] = c
-                        name, feats, v3, stats = _deck_token(c, 0)
-                        tk.add("deck", name, feats, v3=_pin((v3 + [0.0] * PILE0)[:PILE0] + where(key), pinned(c)), stats=stats)
+        wide = wide.copy()
+        for j, column in enumerate((*(x for _, x, _ in piles), [in_hand.get(key, 0) / 5 for key in deck], 1.0)):
+            wide[:, PILE0 + j] = column
+        wide = wide.ravel()
+        at = np.flatnonzero(wide)
+        tk.block(made, tok_num3=(at.astype(np.int32), wide[at]))
+        for _, _, strange in piles:
+            for key, c in strange.items():
+                if key not in others:
+                    others[key] = c
+                    o = tk.put(_deck_card(marshal.dumps(c, 2), 0, pinned(c))) * NUM3 + PILE0
+                    for j, x in enumerate((*(count.get(key, 0) / 5 for count, _, _ in piles), in_hand.get(key, 0) / 5, 1.0)):
+                        if x:
+                            tk.num3[0].append(o + j)
+                            tk.num3[1].append(x)
     else:
         tk.block(made)
     held = {str(k[0] or "").split(".", 1)[-1] for k in (*deck, *others)} if commit else ()
@@ -514,19 +588,13 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             tk.add("intent", f"intent:{it.get('type')}", [_n(it.get("damage"), 30), _n(it.get("hits"), 5),
                                                          _n(total, 50), 1.0], slot)
         for pw in e.get("powers") or []:
-            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot,
-                   stats=_shown(pw))
+            tk.put(_power(pw.get("name"), pw.get("amount"), pw.get("shown"), 1.0), slot)
         # this turn's move (step 0) and the engine's forecast (next_moves): the fixed follow-ups, then at
         # the first roll every move it can land on with its chance. The roll itself is never shown
         # (sts2-cli PlanMoves); MOVE_DOUBT holds 1 - chance, so a sure move reads as before.
         plan = [{"step": 0, "id": e.get("move_id"), "intents": intents}] if e.get("move_id") else []
         for mv in plan + (e.get("next_moves") or []):
-            its = mv.get("intents") or []
-            hit = [it for it in its if it.get("damage")]
-            tk.add("move", f"move:{e.get('name')}:{mv.get('id')}", [
-                _n(mv.get("step"), 3), float(bool(mv.get("random"))), float(bool(mv.get("cond"))), _n(_total(its), 50),
-                _n(max((it["damage"] for it in hit), default=0), 30), _n(max((it.get("hits") or 1 for it in hit), default=0), 5),
-                float(bool(hit)), _n(len(its), 3)], slot, v3=[0.0] * MOVE_DOUBT + [1.0 - float(mv.get("prob", 1.0))])
+            tk.put(_move(e.get("name"), marshal.dumps(mv, 2)), slot)
     # Dead enemies the engine keeps on the field come back (Decimillipede REATTACH_MOVE, Test
     # Subject RESPAWN_MOVE, illusions REVIVE_MOVE; plain deaths leave the list). Last feature = 1,
     # not targetable, so they get no candidate.
@@ -535,12 +603,11 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         tk.add("enemy", f"monster:{e.get('name')}", [0.0, _n(e.get("max_hp"), 100), 0.0, 0.0, 0.0, 0.0, 0.0,
                                                       _n(j, 5), 0.0, 1.0], slot)
         for pw in e.get("powers") or []:
-            tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 1.0, float((pw.get("amount") or 0) < 0)], slot,
-                   stats=_shown(pw))
+            tk.put(_power(pw.get("name"), pw.get("amount"), pw.get("shown"), 1.0), slot)
         if e.get("move_id"):
             tk.add("move", f"move:{e.get('name')}:{e.get('move_id')}", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], slot)
     for pw in state.get("player_powers") or []:
-        tk.add("power", f"power:{pw.get('name')}", [_n(pw.get("amount"), 10), 0.0, float((pw.get("amount") or 0) < 0)], stats=_shown(pw))
+        tk.put(_power(pw.get("name"), pw.get("amount"), pw.get("shown"), 0.0))
     tk.block(_keep("relics", p.get("relics") or [], _relic_tokens))
     potion = {}
     for k, pot in enumerate(potions):
@@ -556,16 +623,14 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 v3=_route_feats((state.get("route_choices") or {}).get((ch.get("col"), ch.get("row")))))
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
-            offer[("card", c.get("index", k))] = tk.add("offer", c.get("id"), _card_feats(c, selected=c.get("index", k) in selected),
-                                                        v3=_pin(_upgrade_feats(c), pinned(c)), stats=_card_stats(c))
+            offer[("card", c.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), selected=c.get("index", k) in selected))
     elif d == "bundle_select":
         for k, b in enumerate(state.get("bundles") or []):
             ids = "+".join(sorted(str(c.get("id")) for c in b.get("cards") or []))
             offer[("bundle", b.get("index", k))] = tk.add("option", f"bundle:{ids}", [0, _n(k, 5), 0, 0])
     elif d == "shop":
         for c in state.get("cards") or []:
-            offer[("buy_card", c.get("index"))] = tk.add("offer", c.get("id"), _card_feats(
-                c, price=c.get("cost") or 0), v3=_pin(_upgrade_feats(c), pinned(c)), stats=_card_stats(c))
+            offer[("buy_card", c.get("index"))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), price=c.get("cost") or 0))
         for r in state.get("relics") or []:
             offer[("buy_relic", r.get("index"))] = tk.add("relic", r.get("id") or f"relic:{r.get('name')}",
                                                           [_n(r.get("cost"), 300), 1.0], stats=_numbers(r.get("vars"), "var:"))
@@ -610,6 +675,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     rest_offered = {rest_id.get((c.get("args") or {}).get("option_index")) for c in legal.values()}
     wanted = {c.get("index", k) for k, c in enumerate(state.get("cards") or []) if pinned(c)
               and str(c.get("id") or "").split(".", 1)[-1] not in held} if commit and d in ("card_reward", "shop") else ()
+    forecast = _forecast(state, cards, enemies) if d == "combat_play" else None
     for a in sorted(legal):
         cmd = legal[a]
         args = cmd.get("args") or {}
@@ -648,18 +714,18 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         if "target_index" in args:
             t = enemy.get(args["target_index"], -1)
         kind.append(K.get(name, K["other"]))
-        cnum.append(_cand_feats(name, args, state, cards, enemies))
+        cnum += forecast(name, args) if forecast else [0.0] * CAND_DIM
         src.append(s)
         tgt.append(t)
         action.append(a)
     out = {
-        **tk.arrays(), "tok_slot": np.asarray(tk.slot, np.int64),
+        **tk.arrays(packed=packed), "tok_slot": _array(tk.slot, np.int64),
         "stat_cut": tk.cut,
         "explore": float(d in EXPLORE_DECISIONS),
-        "cand_kind": np.asarray(kind, np.int64), "cand_src": np.asarray(src, np.int64),
-        "cand_tgt": np.asarray(tgt, np.int64), "cand_action": np.asarray(action, np.int64),
-        "cand_num": np.asarray(cnum, np.float32).reshape(-1, CAND_DIM),
-        "cand_flag": np.asarray(flag, np.int64),
+        "cand_kind": _array(kind, np.int64), "cand_src": _array(src, np.int64),
+        "cand_tgt": _array(tgt, np.int64), "cand_action": _array(action, np.int64),
+        "cand_num": _array(cnum, np.float32).reshape(-1, CAND_DIM),
+        "cand_flag": _array(flag, np.int64),
     }
     if state.get("draw_order"):  # PRIV_MAX: for the critic only
         pt = _Tokens()

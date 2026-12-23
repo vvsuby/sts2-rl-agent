@@ -883,6 +883,21 @@ def test_kept_deck_pile_and_relic_tokens_are_those_made_anew():
         assert all(np.array_equal(kept[k], new[k]) for k in new), commit
 
 
+def test_packed_observation_is_the_dense_one():
+    """encode_entities(packed=True), what the workers play with: every number of the wide arrays once, the rest as it is."""
+    from sts2_env.game.entities import NUMS
+    a = _fight()
+    for s in (a, _fight(discard_pile=a["player"]["deck"][:2] + [{"id": "CARD.WOUND", "type": "Status"}]), *STATES.values()):
+        s = json.loads(json.dumps(s))
+        dense, packed = (encode_entities(s, legal_actions(s), commit=("RUPTURE",), packed=p) for p in (False, True))
+        for k in dense:
+            if k in NUMS:
+                at, val = packed[k]
+                assert len(set(at.tolist())) == len(at) == np.count_nonzero(dense[k]) and np.array_equal(dense[k].ravel()[at], val), k
+            else:
+                assert np.array_equal(dense[k], packed[k]), k
+
+
 def test_second_id_separates_cards_that_share_a_row():
     from sts2_env.game.entities import hid, hid2
     assert hid("CARD.DEFEND_IRONCLAD") == hid("CARD.SHOCKWAVE") and hid2("CARD.DEFEND_IRONCLAD") != hid2("CARD.SHOCKWAVE")

@@ -759,9 +759,9 @@ class STS2GameEnv(gymnasium.Env):
         self._commit_n["paid"] += 1
         return self.R.SHAPING_COMMIT_BONUS if self.reward_shaping else 0.0
 
-    def entities(self) -> dict:
+    def entities(self, packed: bool = False) -> dict:
         """Token view of the current decision, one candidate per legal action (game/entities.py)."""
-        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self.commit)
+        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self.commit, packed)
 
     def action_masks(self) -> np.ndarray:
         mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)

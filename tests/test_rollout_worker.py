@@ -30,7 +30,7 @@ class FakeEnv:
         self.ascension_level = (options or {}).get("ascension", 10)
         type(self).resets.append(options)
 
-    def entities(self):
+    def entities(self, packed=False):
         return {"cand_action": np.array(self.CANDS[min(self.t, len(self.CANDS) - 1)], dtype=int)}
 
     def action_masks(self):
@@ -204,7 +204,7 @@ def test_shared_rows_give_every_worker_its_own_logits_and_keep_the_trajectories(
             type(self).seen += 1
             self.i = 3 * type(self).seen  # each worker starts somewhere else
 
-        def entities(self):
+        def entities(self, packed=False):
             return dict(enc[(self.i + self.t) % len(enc)])
 
         def step(self, a):
@@ -310,7 +310,7 @@ def test_a_cut_does_not_wait_for_a_worker_in_a_long_step(monkeypatch):
             self.me, self.n = type(self).made, 0
             type(self).made += 1
 
-        def entities(self):
+        def entities(self, packed=False):
             return dict(enc[(self.me + self.n) % len(enc)])
 
         def step(self, a):

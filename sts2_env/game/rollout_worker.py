@@ -97,6 +97,8 @@ def pack(e: dict) -> dict:
     65,536 took 1.8 GB (12-22)."""
     out = dict(e)
     for k in NUMS:
+        if isinstance(e[k], tuple):  # encode_entities(packed=True)
+            continue
         x = e[k].ravel()
         at = np.flatnonzero(x)
         out[k] = (at.astype(np.int32), x[at])
@@ -306,7 +308,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
                 return os.path.getmtime(os.path.join(folder, f))
             except OSError:
                 return 0.0
-        if time.monotonic() - listing["at"] > 5.0 or not listing["saves"]:  # (at every run's end: 3% of a worker's time, 12-23)
+        if time.monotonic() - listing["at"] > 60.0 or not listing["saves"]:  # (at every run's end: 3% of a worker's time, 12-23)
             listing.update(at=time.monotonic(), saves=[f for f in os.listdir(folder) if f.endswith(".save")])
         saves = listing["saves"]
         if seed % 1000 == 0 and len(saves) > BOSS_SAVES_KEPT:  # one worker trims the folder
@@ -400,7 +402,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
         with nothing playable: 13% of all decisions, 12-18) or none (the env's default). A run that
         ends on the way is followed by a fresh one, so the returned obs always has two candidates or more."""
         while True:
-            e = env.entities()
+            e = env.entities(packed=shared is not None)
             n = len(e["cand_action"])
             if n > 1 and (shared is None or (len(e["tok_type"]) <= T_MAX and n <= C_MAX)):
                 e["act"] = getattr(env, "_act", 1) - 1  # 0-based like info["act"]: train_entity --aux-boss labels
