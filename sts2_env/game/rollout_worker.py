@@ -356,7 +356,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             deck_file.flush()
         fresh()
         e, _, _, _ = observe(0.0)
-        return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act")},
+        return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act", "stalled")},
                                  "start_floor": start_floor[0], "start_group": group, "ascension": played_at, **commit}
 
     def step(action):

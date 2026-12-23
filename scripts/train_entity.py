@@ -757,6 +757,8 @@ def _env_kwargs(a) -> dict:
         kw.update(boss_restart=a.boss_restart, boss_save_dir=os.path.join(a.out, "boss_saves"),
                   restart_by_act=getattr(a, "restart_by_act", False), restart_learn=getattr(a, "restart_learn", 0.0),
                   restart_act_weights=getattr(a, "restart_act_weights", None))
+    if getattr(a, "stall_turns", 0):
+        kw["stall_turns"] = a.stall_turns
     if getattr(a, "log_decks", False):  # finished runs' decks for card-synergy analysis
         kw["deck_log"] = os.path.join(a.out, "decks")
     if getattr(a, "asc_curriculum", False):  # each fresh run's ascension is drawn from this file (Curriculum)
@@ -1104,6 +1106,8 @@ def ppo(a) -> None:
                 stats.update({k: v for k, v in count.items() if k.startswith("w_") or k in ("step_max_s", "cut_s", "engine_errors", "late")})
             stats["collect_s"], stats["update_s"] = collect_s, update_s
             stats["r_absmax"] = max(abs(x["reward"]) for ts in trajs.values() for x in ts)
+            if getattr(a, "stall_turns", 0):
+                stats["stalls"] = sum(bool(x["ep"].get("stalled")) for ts in trajs.values() for x in ts if "ep" in x)
             if a.kl_target > 0 and not warm:  # keep the per-update policy change near a target (idea from SpireZero, own code)
                 # one update counts for at most 3x the target: a single outlier (0.27 from data that came a
                 # cut late, 12-18) otherwise held the learning rate at its minimum for the next 30 updates
@@ -1611,6 +1615,8 @@ def main() -> None:
                            help="collect the next rollout with a copy of the model during each update")
             p.add_argument("--boss-restart", type=float, default=0.0,
                            help="share of runs that start at a saved act boss's map choice (saves in <out>/boss_saves)")
+            p.add_argument("--stall-turns", type=int, default=0,
+                           help="> 0: a training fight is lost after this many turns without a new low of the enemies' HP (env._no_progress)")
             p.add_argument("--restart-act-weights", default=None,
                            help="--restart-by-act: weights of the save groups a1,a2,a3,a4 (a4 = Ascension 10's second final "
                                 "boss), e.g. 1,1,2,2; default: uniform")

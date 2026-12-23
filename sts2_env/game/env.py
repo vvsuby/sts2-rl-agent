@@ -329,6 +329,7 @@ class STS2GameEnv(gymnasium.Env):
         ascension_level: int = 0,
         max_steps: int = R.DEFAULT_MAX_STEPS,
         max_combat_turns: int = R.DEFAULT_MAX_COMBAT_TURNS,
+        stall_turns: int = 0,
         max_acts: int = 3,
         reward_shaping: bool = False,
         terminate_after_first_combat: bool = False,
@@ -372,6 +373,7 @@ class STS2GameEnv(gymnasium.Env):
         self.ascension_level = self._base_ascension = ascension_level
         self.max_steps = max_steps
         self.max_combat_turns = max_combat_turns
+        self.stall_turns = stall_turns  # > 0: a fight is lost after this many turns without a new low of the enemies' HP
         self.max_acts = max_acts
         self.reward_shaping = reward_shaping
         self.heuristic_shaping = heuristic_shaping
@@ -454,7 +456,8 @@ class STS2GameEnv(gymnasium.Env):
         self._commit_n = Counter()  # fights, paid
 
         self._step_count = 0
-        self._episode_ended = self._is_over = self._won = self._timed_out = False
+        self._episode_ended = self._is_over = self._won = self._timed_out = self._stalled = False
+        self._stall: tuple = (None, 0, 0, 0)  # the enemies, the last turn seen, the lowest HP of theirs since the last progress, turns since
         self._engine_error: str | None = None
         self._fallback: str | None = None
         self._act, self._act_floor, self._floor_offset = 1, 0, 0
@@ -673,8 +676,9 @@ class STS2GameEnv(gymnasium.Env):
                     and (s.get("context") or {}).get("room_type") == "Boss")
             ):
                 won = True
-            elif d == "combat_play" and (s.get("round") or 0) > self.max_combat_turns:
-                lost = True
+            elif d == "combat_play":
+                self._stalled = self.stall_turns > 0 and self._no_progress()
+                lost = self._stalled or (s.get("round") or 0) > self.max_combat_turns
         terminated = won or lost
         truncated = not terminated and (self._engine_error is not None or self._step_count >= self.max_steps)
         self._timed_out = truncated and self._engine_error is None
@@ -701,6 +705,20 @@ class STS2GameEnv(gymnasium.Env):
             if not self.reuse_engine or self._engine_error:  # an engine that failed starts over
                 self._client.close()
         return obs, float(reward), terminated, truncated, self._build_info()
+
+    def _no_progress(self) -> bool:
+        """Are stall_turns whole turns over without a new low of the enemies' HP? With gamma 1 a weak enemy killed now or later
+        earns the same, so a young policy only defends in front of it (12-23: one Leaf Slime, 200 turns; AlphaDefect met it too,
+        the rule is its idea). A summon, a death or a change of phase starts the count anew."""
+        s = self._state
+        who = sorted((str(e.get("id") or e.get("name")), enemy_hp(e)[1]) for e in s.get("enemies") or [])
+        turn, hp = s.get("round") or 0, self._enemy_hp()
+        seen, last, low, n = self._stall
+        if who != seen or turn < last or hp < low:
+            self._stall = who, turn, hp, 0
+        elif turn > last:
+            self._stall = who, turn, low, n + 1
+        return self._stall[3] > self.stall_turns
 
     def _committed_play(self, cmd: dict) -> str | None:
         """The committed card (bare name) *cmd* plays, if it plays one."""
@@ -891,6 +909,7 @@ class STS2GameEnv(gymnasium.Env):
             "is_over": self._is_over,
             "player_won": self._won,
             "truncated_by_max_steps": self._timed_out,
+            "stalled": self._stalled,
             "decision": s.get("decision"),
             "fallback": self._fallback,
             "engine_error": self._engine_error,

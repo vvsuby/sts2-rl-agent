@@ -186,6 +186,21 @@ def test_card_select_single_and_multi():
     assert fallback_command(multi)["args"] == {"indices": "0,1"}
 
 
+def test_a_fight_without_progress_is_noticed():
+    from sts2_env.game.env import STS2GameEnv
+    env = object.__new__(STS2GameEnv)
+    env.stall_turns, env._stall, env._in_combat = 3, (None, 0, 0, 0), True
+
+    def turn(n, *hp, name="Leaf Slime", top=20):
+        env._state = {"decision": "combat_play", "round": n, "enemies": [{"id": name, "hp": h, "max_hp": top} for h in hp]}
+        return env._no_progress()
+    assert [turn(n, 14) for n in (1, 1, 2, 3, 4, 4, 5)] == [False] * 6 + [True]  # three whole turns at 14 HP after the first
+    assert not turn(5, 13) and [turn(n, 14) for n in (6, 7, 8, 9)] == [False] * 3 + [True]  # healed: 13 stays the mark
+    assert not turn(9, 14, 9) and not turn(10, 14, 9)  # a summon
+    assert not turn(11, 14) and not turn(12, 40, top=40)  # a death, another phase
+    assert not turn(1, 40, top=40) and env._stall[3] == 0  # the next fight
+
+
 def test_missing_cli_dir_is_a_clear_error(monkeypatch):
     from sts2_env.game.env import STS2GameEnv
 

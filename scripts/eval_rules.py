@@ -88,6 +88,7 @@ def play(seeds, asc, rules, think, search=None):
     logits of the candidates, the value). search: scripts/eval_search.py's settings."""
     from sts2_env.game.env import STS2GameEnv
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
+                      stall_turns=int(os.environ.get("STS2_STALL", 0)),  # 20 for young networks (env._no_progress)
                       **({"reward_shaping": True, "rewards": search["rewards"]} if search else {}))
     if search:
         from sts2_env.game.search import Search, keep_room_saves
@@ -121,7 +122,7 @@ def play(seeds, asc, rules, think, search=None):
                 break
         p = (env._state or {}).get("player") or {}
         yield {"seed": seed, "floor": int(info["floor"]), "won": bool(info["player_won"]), "used": dict(used),
-               "engine_error": info["engine_error"] or None, "deck": len(p.get("deck") or []),
+               "engine_error": info["engine_error"] or None, "stalled": info["stalled"], "deck": len(p.get("deck") or []),
                "upgraded": sum(bool(c.get("upgraded")) for c in p.get("deck") or []), "relics": len(p.get("relics") or []),
                "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
                **({"search": {k: v - before[k] for k, v in finder.stats.items()}, "failed_copies": dict(finder.reasons - before_r)} if search else {}),
