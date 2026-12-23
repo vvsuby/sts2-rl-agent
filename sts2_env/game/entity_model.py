@@ -315,6 +315,12 @@ def _pad_priv(samples: list[dict], B: int) -> dict[str, np.ndarray]:
     return out
 
 
+def to_card(x: np.ndarray, device: torch.device) -> torch.Tensor:
+    """Without waiting: a copy from ordinary memory lets the card finish all it was given first (three a piece: an update 2.3 -> 2.0 s, 12-24)."""
+    x = torch.as_tensor(x)
+    return x.pin_memory().to(device, non_blocking=True) if device.type == "cuda" else x
+
+
 class Flat:
     """A rollout's observations on the device, from rollout_worker.flatten() of each hand-over: batch(ids) is collate() of
     those observations, made there by indexing. ~32 KB an observation (the wide arrays are filled in here): 2 GB of GPU
@@ -358,7 +364,7 @@ class Flat:
         return len(self.n_tok)
 
     def batch(self, ids: np.ndarray) -> dict[str, torch.Tensor]:
-        sel = torch.as_tensor(ids, device=self.explore.device)
+        sel = to_card(ids, self.explore.device)
         out, at = {"explore": self.explore[sel]}, {}
         priv = self.n_priv is not None and self.n_priv[ids].any()
         for name, n in (("tok", self.n_tok), ("cand", self.n_cand), *([("p", self.n_priv)] if priv else [])):
@@ -394,7 +400,7 @@ def raised(logits: torch.Tensor, flag: torch.Tensor, keep) -> tuple[torch.Tensor
     (*flag* > 0) the network gives less than *keep* (rollout_worker.least) is played exactly that often, the others share the rest as before."""
     if not keep:
         return logits, torch.zeros_like(flag, dtype=torch.bool)
-    floor = torch.as_tensor(least(keep), dtype=torch.float32, device=logits.device)[flag]
+    floor = to_card(least(keep).astype(np.float32), logits.device)[flag]
     low = torch.softmax(logits, -1) < floor
     rest = torch.logsumexp(logits.masked_fill(low, -1e9), -1, keepdim=True)
     goal = rest + floor.clamp(min=1e-9).log() - torch.log1p(-(floor * low).sum(-1, keepdim=True))

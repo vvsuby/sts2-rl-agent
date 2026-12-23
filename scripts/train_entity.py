@@ -37,7 +37,7 @@ import torch.nn.functional as F
 
 from sts2_env.game.entities import KEEP_ALIVE, NUMS
 from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, in_fight, mixed_log_softmax,
-                                        n_params, raised)
+                                        n_params, raised, to_card)
 from sts2_env.game.rollout_worker import OPTION, OPTIONS, flatten, is_combat
 
 SEED_POOLS = {"dev": 1_000_000, "test": 2_000_000}  # run seeds str(base + i), i < 1,000,000
@@ -1070,7 +1070,7 @@ def _groups(state) -> list[int]:
 
 
 class StackedMuon(torch.optim.Muon):
-    """The same steps with the matrices of one shape in one stack: the encoder's 24 in 4 stacks, an update 2.6 -> 2.3 s (12-24)."""
+    """The same steps with the matrices of one shape in one stack: the encoder's 24 in 4 stacks, 0.14 s less an update (12-24)."""
 
     @torch.no_grad()
     def step(self) -> None:
@@ -1550,7 +1550,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
             mb_kl = torch.zeros(2, device=dev)
             for ids in chunks(mb_ids, obs.n_tok):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
-                b, sel = obs.batch(ids), torch.as_tensor(ids, device=dev)
+                b, sel = obs.batch(ids), to_card(ids, adv.device)
                 res_m = model({**b, "bias": offsets[sel]} if held else b, aux=bool(aux_coef), dist=hl, plain=priv,
                               gains=gain_goal is not None)
                 logits, value = res_m[0], res_m[1]
