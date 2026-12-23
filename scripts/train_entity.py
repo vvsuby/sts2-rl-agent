@@ -857,7 +857,9 @@ class Run:
                 raise RuntimeError(f"{last}: missing {missing}, unexpected {unexpected}")
             frozen = {n for n, q in model.named_parameters() if not q.requires_grad}
             same = all(v.shape == ck["state"][k].shape for k, v in model.state_dict().items() if k in ck["state"])
-            if "opt" in ck and same and all(k in frozen for k in missing):  # Adam's moments only fit the same shapes
+            # Adam's moments only fit the same parameters: a fork with a new head (--pick-gain) starts them over
+            fits = "opt" in ck and same and all(k in frozen for k in missing) and _groups(ck["opt"]) == _groups(opt.state_dict())
+            if fits:
                 rates = [g["lr"] for g in opt.param_groups]
                 opt.load_state_dict(ck["opt"])
                 if not getattr(a, "kl_target", 0):  # the checkpoint's rates are --kl-target's to keep; without it the arguments count
@@ -867,7 +869,7 @@ class Run:
             self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)
             self.state = m.get("state", {})
             print(f"resumed {last}: {self.steps:,} steps, update {self.upd}"
-                  f"{'' if 'opt' in ck else ' (no optimizer state saved: Adam restarts)'}", flush=True)
+                  f"{'' if fits else ' (no optimizer state, or not of these parameters: it starts over)'}", flush=True)
         elif a.resume:
             print(f"--resume: no {last}, starting fresh", flush=True)
         with open(os.path.join(a.out, "meta.jsonl"), "a", encoding="utf-8") as f:
@@ -957,6 +959,11 @@ def half_precision(dev: str):
     learning rate went to its cap, steps overshot (the value loss jumped from 0.07 to 0.19 when --amp came on), and the
     share of silent units went from 25-35% to 60-90% within 5M steps; without --amp it had stayed at 20-35% for 7.4M."""
     return torch.autocast(dev, torch.bfloat16, cache_enabled=False)
+
+
+def _groups(state) -> list[int]:
+    """Parameters per group of an optimizer's state_dict (AdamMuon's is a list of two)."""
+    return [len(g["params"]) for o in (state if isinstance(state, list) else [state]) for g in o["param_groups"]]
 
 
 class AdamMuon:
