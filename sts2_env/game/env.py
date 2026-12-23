@@ -461,7 +461,7 @@ class STS2GameEnv(gymnasium.Env):
         # options={"commit": ["RUPTURE"]}: the run is committed to these cards (12-22): the policy sees them
         # (entities.COMMIT) and each fight that plays one pays SHAPING_COMMIT_BONUS once per card.
         self.commit = tuple(opts.get("commit") or ())
-        self._commit_start = bool(opts.get("start_cards")) and not loaded
+        self._commit_start = set(self.commit) <= set(opts.get("start_cards") or ()) and not loaded  # (partners may be given without them)
         self._commit_paid: set[str] = set()  # committed cards already paid for in this fight
         self._commit_n = Counter()  # fights, paid
 

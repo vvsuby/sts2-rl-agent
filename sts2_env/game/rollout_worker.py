@@ -30,6 +30,33 @@ def commit_pool() -> tuple[str, ...]:
     return tuple(n for n in names if n not in COMMIT_SKIP)
 
 
+# What belongs together, from the cards' texts: the cards that feed a theme, the cards that live on it (train_entity --theme-frac).
+# 12-24: four cards of one theme in the deck from the start won 9.8 +-1.0 points more than the same cards mixed; the critic saw 1.6 of
+# them, and a policy that held one took no more of its partners: 1-2 random cards of 82 hardly ever fit together.
+THEMES = tuple(tuple(tuple(side.split()) for side in theme) for theme in (
+    ("ASHEN_STRIKE PERFECTED_STRIKE POMMEL_STRIKE SETUP_STRIKE TWIN_STRIKE", "HELLRAISER PERFECTED_STRIKE"),
+    ("BLOODLETTING BLOOD_WALL BRAND BREAKTHROUGH CRIMSON_MANTLE HEMOKINESIS INFERNO OFFERING", "INFERNO RUPTURE SPITE TEAR_ASUNDER"),
+    ("BRAND BURNING_PACT CINDER CORRUPTION FIEND_FIRE HAVOC SECOND_WIND STOKE THRASH TRUE_GRIT",
+     "ASHEN_STRIKE DARK_EMBRACE DRUM_OF_BATTLE EVIL_EYE FEEL_NO_PAIN FORGOTTEN_RITUAL HOWL_FROM_BEYOND PACTS_END"),
+    ("BREAK DOMINATE TAUNT THUNDERCLAP TREMBLE UPPERCUT", "BULLY COLOSSUS CRUELTY DISMANTLE DOMINATE MOLTEN_FIST VICIOUS"),
+    ("ARMAMENTS BLOOD_WALL COLOSSUS CRIMSON_MANTLE FLAME_BARRIER IMPERVIOUS IRON_WAVE RAGE SHRUG_IT_OFF STONE_ARMOR TAUNT TRUE_GRIT",
+     "BARRICADE BODY_SLAM JUGGERNAUT UNMOVABLE"),
+    ("BRAND DEMON_FORM DOMINATE FIGHT_ME INFLAME RUPTURE SETUP_STRIKE", "CONFLAGRATION EXPECT_A_FIGHT FIGHT_ME SWORD_BOOMERANG THRASH TWIN_STRIKE WHIRLWIND"),
+    ("ANGER INFERNAL_BLADE PILLAGE POMMEL_STRIKE TWIN_STRIKE UNRELENTING", "AGGRESSION JUGGLING RAGE STAMPEDE STOMP"),
+    ("BLOODLETTING FORGOTTEN_RITUAL OFFERING ONE_TWO_PUNCH PYRE UNRELENTING", "BLUDGEON CASCADE FEED MANGLE PRIMAL_FORCE RAMPAGE WHIRLWIND")))
+
+
+def partners(card: str, n: int, rng) -> list[str]:
+    """*n* cards of one of *card*'s themes, the first from the other side of it ([] if the card has none)."""
+    sides = [(own, other) for a, b in THEMES for own, other in ((a, b), (b, a)) if card in own]
+    if not sides:
+        return []
+    own, other = sides[int(rng.integers(len(sides)))]
+    first = str(rng.choice([c for c in other if c != card]))
+    rest = sorted({*own, *other} - {card, first})
+    return [first, *map(str, rng.choice(rest, min(n - 1, len(rest)), replace=False))]
+
+
 class Slots:
     """One row per engine in a block of shared memory (train_entity.SharedCollector): the worker writes its
     observation into its row, the acting model writes logits and value back. name=None creates the block.
@@ -295,7 +322,8 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     asc = {"mtime": None, "probs": None}
     commit_frac = env_kwargs.pop("commit_frac", 0.0)  # train_entity --commit-frac: share of fresh runs with a commitment
     commit_start = env_kwargs.pop("commit_start", 0.5)  # ... of those, the share that starts with the cards in its deck
-    pool = commit_pool() if commit_frac else ()
+    theme_frac = env_kwargs.pop("theme_frac", 0.0)  # train_entity --theme-frac: share of fresh runs that start with cards of one theme
+    pool = commit_pool() if commit_frac or theme_frac else ()
     if deck_log:
         os.makedirs(deck_log, exist_ok=True)
         deck_file = open(os.path.join(deck_log, f"w{seed}.jsonl"), "a", encoding="utf-8")  # noqa: SIM115 (worker lifetime)
@@ -378,9 +406,13 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             run["commit"] = [str(c) for c in rng.choice(pool, int(rng.integers(1, 3)), replace=False)]
             if rng.random() < commit_start:
                 run["start_cards"] = run["commit"]
+        if theme_frac and rng.random() < theme_frac:  # a committed run gets partners of its card (in the deck already or still to be found)
+            card = run["commit"][0] if "commit" in run else str(rng.choice(pool))
+            held = run.get("start_cards", [] if "commit" in run else [card])
+            run["start_cards"] = held + [c for c in partners(card, int(rng.integers(1, 4)), rng) if c not in run.get("commit", ())]
         return run
 
-    upcoming = [pick()]
+    upcoming, given = [pick()], [()]  # given: the cards the present run started with
 
     def fresh():
         # Trimmed away since it was picked, a run ago: pick again. A load that fails costs the engine process, and a new
@@ -389,6 +421,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             listing["saves"] = []
             upcoming[0] = pick()
         cur, upcoming[0] = upcoming[0], pick()
+        given[0] = cur.get("start_cards") or ()
         if "load_save" in upcoming[0]:
             nxt = {"next_load_save": upcoming[0]["load_save"]}
         else:
@@ -435,12 +468,13 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
                 "start_group": group, "ascension": played_at,
                 "deck": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
                 "relics": [r.get("id") for r in p.get("relics") or []],
-                **({**commit, "commit": list(env.commit)} if env.commit else {})}) + chr(10))
+                **({"given": list(given[0])} if given[0] else {}), **({**commit, "commit": list(env.commit)} if env.commit else {})}) + chr(10))
             deck_file.flush()
+        more = {**commit, **({"given": len(given[0])} if given[0] else {})}
         fresh()
         e, _, _, _ = observe(0.0)
         return e, reward, True, {**{k: info.get(k) for k in ("floor", "player_won", "engine_error", "act", "stalled")},
-                                 "start_floor": start_floor[0], "start_group": group, "ascension": played_at, **commit}
+                                 "start_floor": start_floor[0], "start_group": group, "ascension": played_at, **more}
 
     def step(action):
         _, r, term, trunc, info = env.step(action)

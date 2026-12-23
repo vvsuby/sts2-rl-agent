@@ -32,7 +32,7 @@ def play(job):
     start, seed = job
     logging.disable(logging.WARNING)
     from sts2_env.game.env import STS2GameEnv
-    from sts2_env.game.rollout_worker import commit_pool
+    from sts2_env.game.rollout_worker import commit_pool, partners
     from sts2_env.gym_env import run_env as R
     global _envs
     if "_envs" not in globals():
@@ -41,6 +41,8 @@ def play(job):
     rng, seen, bad = random.Random(seed), Counter(), []
     options = {"run_seed": str(seed), "commit": rng.sample(commit_pool(), rng.randint(1, 2)) if rng.random() < 0.3 else [],
                **({"load_save": start, "practice": rng.random() < 0.3} if start else {"ascension": rng.randint(0, 10)})}
+    if not start and rng.random() < 0.5:  # cards that belong together from the start (train_entity --theme-frac), the committed one among them or not
+        options["start_cards"] = partners((options["commit"] or [rng.choice(commit_pool())])[0], 3, np.random.default_rng(seed)) + (options["commit"] if rng.random() < 0.5 else [])
     for env, on in zip(_envs, "01"):
         os.environ["STS2_TOKENS"] = on
         env.reset(options=options)

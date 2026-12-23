@@ -460,3 +460,39 @@ def test_a_run_saved_in_front_of_an_elite_goes_into_it(monkeypatch, tmp_path):
     parent.send(5)
     assert parent.poll(10), "worker died"
     assert taken[:2] == [(6, 0, 41), (6, 1, 5)]  # first the Elite's node, then the policy's own move
+
+
+def test_theme_runs_start_with_cards_that_belong_together(monkeypatch):
+    """--theme-frac: every card's partners share a theme with it, the first from the theme's other side; a committed run gets them
+    beside its card or, if it must find the card, without it."""
+    pool, themes, rng = set(worker_mod.commit_pool()), worker_mod.THEMES, np.random.default_rng(0)
+    assert {c for theme in themes for side in theme for c in side} <= pool
+    for card in sorted(pool):
+        got = worker_mod.partners(card, 3, rng)
+        if not got:
+            assert not any(card in side for theme in themes for side in theme)
+            continue
+        assert len({card, *got}) == 4
+        assert any((card in a and got[0] in b or card in b and got[0] in a) and {card, *got} <= {*a, *b} for a, b in themes)
+
+    class Runs(FakeEnv):
+        resets = []
+    monkeypatch.setattr(env_mod, "STS2GameEnv", Runs)
+    parent, child = Pipe()
+    th = threading.Thread(target=worker, args=(child, {"theme_frac": 0.5, "commit_frac": 0.5, "commit_start": 0.5}, 0, 10_000_000), daemon=True)
+    th.start()
+    for _ in range(400):
+        assert parent.poll(10), "worker died"
+        parent.recv()
+        parent.send(5)
+    assert parent.poll(10)
+    parent.recv()
+    parent.send(None)
+    th.join(5)
+    runs = [(set(o.get("commit", ())), list(o.get("start_cards", ()))) for o in Runs.resets]
+    free = [s for c, s in runs if not c]
+    assert 0.35 < np.mean([len(s) > 0 for s in free]) < 0.65 and all(len(s) <= 4 for s in free)
+    find = [s for c, s in runs if c and not c & set(s)]  # must find its card: some hold partners of it already
+    hold = [s for c, s in runs if c and c <= set(s)]
+    assert len(find) + len(hold) == sum(bool(c) for c, _ in runs)
+    assert any(find) and not all(find) and any(len(s) > 2 for s in hold)

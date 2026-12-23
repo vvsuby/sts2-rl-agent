@@ -878,6 +878,8 @@ def _env_kwargs(a) -> dict:
         kw["ascension_file"] = os.path.join(a.out, "ascension.json")
     if getattr(a, "commit_frac", 0) > 0:  # commitment runs (rollout_worker.commit_pool, env reset option "commit")
         kw.update(commit_frac=a.commit_frac, commit_start=a.commit_start)
+    if getattr(a, "theme_frac", 0) > 0:
+        kw["theme_frac"] = a.theme_frac
     return kw
 
 
@@ -920,8 +922,8 @@ class Curriculum:
 
     def update(self, episodes: list[dict]) -> dict:
         """Count the new fresh runs, move the frontier, rewrite the file; returns numbers for the log."""
-        for e in episodes:  # a committed run plays another task: the frontier counts free runs only
-            if not e.get("start_floor") and e.get("ascension") is not None and not e.get("engine_error") and not e.get("commit"):
+        for e in episodes:  # a committed run plays another task, one with cards given (--theme-frac) too: the frontier counts free runs only
+            if not e.get("start_floor") and e.get("ascension") is not None and not e.get("engine_error") and not e.get("commit") and not e.get("given"):
                 r = self.s["recent"].setdefault(str(e["ascension"]), [])
                 r.append(int(bool(e["player_won"])))
                 del r[:-self.games]
@@ -992,7 +994,7 @@ class Run:
         """Log, checkpoint; False when the run should stop because RAM is short."""
         self.steps += n
         self.upd += 1
-        eps = [e for e in col.episodes if not e.get("start_floor") and not e.get("commit")][-200:]  # whole free runs only
+        eps = [e for e in col.episodes if not e.get("start_floor") and not e.get("commit") and not e.get("given")][-200:]  # whole free runs only
         cs = [e for e in col.episodes if e.get("commit")][-200:]  # committed runs (--commit-frac): c_* below
         rs = [e for e in col.episodes if e.get("start_floor") and "practice" not in e][-200:]  # boss restarts
         pf = [(e["start_group"], e["practice"]) for e in col.episodes[-1500:] if "practice" in e]  # single fights
@@ -1901,6 +1903,9 @@ def main() -> None:
             p.add_argument("--commit-start", type=float, default=0.5,
                            help="--commit-frac: share of committed runs that start with the cards in the deck (the rest "
                                 "must take them when offered)")
+            p.add_argument("--theme-frac", type=float, default=0.0,
+                           help="share of fresh runs that start with 2-4 cards that belong together (rollout_worker.THEMES); a "
+                                "committed run gets 1-3 partners of its card, whether it holds the card already or must find it")
             p.add_argument("--floor", type=float, default=0.0,
                            help="hold the mean probability of an Elite node, Smith and card removal (entities.KEEP_ALIVE) "
                                 "near this where they are offered and the policy gives less, e.g. 0.05 (hold_open); 0 = off")
