@@ -1195,8 +1195,8 @@ def spare(logits, bent, flag, k, A, own: float):
     """--floor-own: (logits, advantages) for the policy loss that leave a KEEP_ALIVE option alone once the policy's own logits,
     without the offset *bent*, give it less than *own*: neither its bad outcomes nor the others' good ones push it down any
     further; where it was played (index *k* per row) and paid, it rises as ever. Without this the two raced: the offset kept the
-    option at 5%, so every update took its own logit lower, to -31 for an Elite and -20 for card removal after 5M decisions
-    from scratch (12-23), and greedy play, which has no offset, could never come back to it."""
+    option at 5%, so every update took its own logit lower and the offset higher. After 1M decisions from scratch the offset of
+    an Elite was at its limit of 20, its own logit went on to -40, and nobody tried one again (p 1e-7, p8_zero, 12-23)."""
     low = (flag > 0) & (torch.log_softmax(logits - bent, -1) < np.log(own))
     played = low.gather(1, k[:, None])[:, 0]
     logits = torch.where(low & ~(played & (A > 0))[:, None], logits.detach(), logits)
