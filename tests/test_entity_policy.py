@@ -322,6 +322,19 @@ def test_two_chain_gae_folds_fights_into_the_out_of_combat_decision():
     assert [tr[0]["adv"], tr[4]["adv"]] == ooc and abs(tr[5]["adv"] - (0.1 - 0.5 + 0.95 * -1.1)) < 1e-6
 
 
+def test_scaled_gives_each_room_the_same_size():
+    """--norm-rooms: a last boss (scale 10) does not set the size for act 1; one group is the plain normalization; three steps lean on all."""
+    from scripts.train_entity import _scaled
+
+    torch.manual_seed(0)
+    adv, place = torch.cat([torch.randn(5000) * 0.1 + 0.3, torch.randn(2000) * 10, torch.randn(3) * 0.01]), torch.tensor([0] * 5000 + [5] * 2000 + [2] * 3)
+    x = _scaled(adv, place)
+    for p in (0, 5):
+        assert float(x[place == p].mean()) == pytest.approx(0, abs=1e-4) and 0.8 < float(x[place == p].std()) < 1.2
+    assert float(x[place == 2].abs().max()) < 0.1
+    assert torch.allclose(_scaled(adv, place * 0), (adv - adv.mean()) / (adv.std() + 1e-8), atol=1e-5)
+
+
 def test_critic_judges_the_choices_and_teaches_the_own_value():
     """--critic: advantages as if the frozen network's values had been the actor's, its mean gap to the returns left out (apart in
     fights and outside); the value targets as without it. --critic-judge and --critic-teach mix the two."""

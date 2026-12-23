@@ -206,7 +206,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         spent["end" if done else "step"] += took
         spent["longest"] = max(spent["longest"], took)
         traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "ver": ver, "reward": r, "done": done,
-                     "act": e.get("act"), "combat": is_combat(e)})
+                     "act": e.get("act"), "at_boss": e.get("at_boss", False), "combat": is_combat(e)})
         if ep:
             traj[-1]["ep"] = ep
         e = nxt
@@ -350,6 +350,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
             n = len(e["cand_action"])
             if n > 1 and (shared is None or (len(e["tok_type"]) <= T_MAX and n <= C_MAX)):
                 e["act"] = getattr(env, "_act", 1) - 1  # 0-based like info["act"]: train_entity --aux-boss labels
+                e["at_boss"] = ((getattr(env, "_state", None) or {}).get("context") or {}).get("room_type") == "Boss"
                 return e, reward, False, None
             # n > 1 here: an observation too large for a shared row (none in 30k decisions, 12-18): a random legal action
             only = int(e["cand_action"][rng.integers(n)]) if n else int(np.flatnonzero(env.action_masks())[0])

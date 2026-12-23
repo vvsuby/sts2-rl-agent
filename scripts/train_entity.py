@@ -338,7 +338,7 @@ class Collector:
                     o = self.obs[i]
                     kk = int(k[j])
                     trajs[i].append({"obs": o, "k": kk, "logp": float(logp[j]), "value": float(value[j]),
-                                     "act": o.get("act"), "combat": is_combat(o)})
+                                     "act": o.get("act"), "at_boss": o.get("at_boss", False), "combat": is_combat(o)})
                     self.conns[i].send(int(o["cand_action"][kk]))
                     busy.add(i)
                 sent += len(ready)
@@ -1307,6 +1307,19 @@ def _expected_gain(model, obs: Flat, ids: np.ndarray, k: torch.Tensor, offsets) 
     return mix, own
 
 
+def _scaled(adv: torch.Tensor, place: torch.Tensor, spread: float | None = None) -> torch.Tensor:
+    """Advantages with mean 0 and size 1 (or in units of *spread*), each *place* by itself; a place with few steps (200: half
+    and half, on the log scale) leans on the size of all."""
+    whole, out = adv.std() + 1e-8, adv.clone()
+    for p in place.unique():
+        m = place == p
+        x, size = adv[m] - adv[m].mean(), adv[m].std() + 1e-8
+        if len(x) < len(adv):
+            size = whole * (size / whole) ** (len(x) / (len(x) + 200)) if len(x) > 1 else whole
+        out[m] = x / (spread or size)
+    return out
+
+
 def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, steps: int = 0, held: dict | None = None,
                 obs: Flat | None = None) -> dict:
     """*obs*: the observations of the steps in *data*, in their order (None: the steps hold them). *held*: the KEEP_ALIVE
@@ -1320,6 +1333,10 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     pull = anchor_coef(a, steps) if anchor is not None and not value_only else 0.0
     adv = torch.tensor([t["adv"] for t in data])
     grp = torch.tensor([t.get("ooc", False) for t in data])
+    # --norm-rooms: a win is worth 4, a fight of act 1 a few hundredths: scaled together, the last bosses set the size of a step
+    place = torch.tensor([2 * (t.get("act") or 0) + bool(t.get("at_boss")) for t in data])
+    rooms = {i: f"{i // 2 + 1}{'b' * (i % 2)}" for i in sorted(set(place[~grp].tolist()))}  # act 1 "1", its boss "1b", ...
+    where = torch.where(grp, 7, place).to(dev)
     ret = torch.tensor([t["ret"] for t in data], dtype=torch.float32)
     k_all = torch.tensor([t["k"] for t in data], device=dev)  # built once, indexed per piece
     ver = torch.tensor([t.get("ver", 0) for t in data])
@@ -1349,7 +1366,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
             ev[name] = 1 - float((ret[g] - val[g]).var() / (ret[g].var() + 1e-8))
             if name == "ev_ooc":
                 ev["adv_ooc"] = float(adv[g].std())
-            adv[g] = (adv[g] - adv[g].mean()) / (spread if name == "ev_ooc" and pick_all else adv[g].std() + 1e-8)
+            if name == "ev_combat":
+                ev |= {f"adv_{r}": float(adv[g & (place == i)].std(correction=0)) for i, r in rooms.items()}
+            adv[g] = _scaled(adv[g], place[g] if getattr(a, "norm_rooms", False) else place[g] * 0, spread if name == "ev_ooc" and pick_all else None)
     adv = adv.to(dev)
     logp_old = torch.tensor([t["logp"] for t in data], device=dev)
     ret_all = ret.to(dev)
@@ -1364,6 +1383,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     alive = torch.zeros(2, 1 + len(KEEP_ALIVE), device=dev)  # per KEEP_ALIVE option: summed probability, candidates seen
     gap = torch.zeros_like(alive)  # ... where it was played, before the first step: summed log-ratio, samples
     kl2 = torch.zeros(2, 2, device=dev)  # in / out of combat: summed approx KL, samples
+    kl8 = torch.zeros(2, 8, device=dev)  # the same by act and boss fight (*rooms*), 7 = out of combat
     lag = torch.zeros(2, device=dev)  # the same before the first step, where older weights played: the last update's move
     out: dict = defaultdict(lambda: torch.zeros((), device=dev))
     n = 0
@@ -1467,6 +1487,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     kl_s, new = (ratio - 1) - log_ratio, fresh[sel]
                     g = torch.stack([c, 1 - c]) * new  # the anchor holds the fights: the mean over all hides the rest
                     kl2 += torch.stack([(g * kl_s).sum(1), g.sum(1)])
+                    kl8 += torch.stack([torch.zeros_like(kl8[0]).index_add_(0, where[sel], x) for x in (new * kl_s, new)])
                     if n == 0:  # no step yet: a played choice starts at the probability the actor gave it
                         lag += torch.stack([(kl_s * (1 - new)).sum(), (1 - new).sum()])
                         played = F.one_hot(flag.gather(1, k_all[sel][:, None]).squeeze(1), alive.shape[1]).float()
@@ -1489,6 +1510,8 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     res = {**ev, **{k: float(v) / n for k, v in out.items()}}
     res["steps_taken"] = n - int(stop)
     res["kl_combat"], res["kl_ooc"] = (kl2[0] / kl2[1].clamp(min=1)).tolist()
+    moved = (kl8[0] / kl8[1].clamp(min=1)).tolist()
+    res |= {f"kl_{r}": moved[i] for i, r in rooms.items()}
     res["stale"], res["kl_lag"] = 1 - float(fresh.mean()), float(lag[0] / lag[1].clamp(min=1))
     alive, gap = alive.tolist(), gap.tolist()
     for i, name in enumerate(KEEP_ALIVE, start=1):  # mean probability the policy gave each option where it was offered
@@ -1608,6 +1631,7 @@ def main() -> None:
                            help="credit out-of-combat decisions along their own sequence (see _gae_two_chains)")
             p.add_argument("--lam-ooc", type=float, default=0.95, help="lambda per out-of-combat decision (--ooc-chain)")
             p.add_argument("--cut-fights", action="store_true", help="a fight's credit ends with the fight (_gae)")
+            p.add_argument("--norm-rooms", action="store_true", help="scale the advantages of each act and each act's boss fight by themselves")
             p.add_argument("--lam-pick", type=float, default=None,
                            help="... for its advantage alone; its value target keeps --lam-ooc (default: the same)")
             p.add_argument("--critic", default=None,
