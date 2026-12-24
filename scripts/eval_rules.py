@@ -96,11 +96,13 @@ def play(seeds, asc, rules, think, search=None):
         finder = Search(think, **search["settings"])
     start = [c for c in os.environ.get("STS2_START_CARDS", "").split(",") if c]  # e.g. RUPTURE: commitment-card probe
     commit = [c for c in os.environ.get("STS2_COMMIT", "").split(",") if c]  # the run's commitment (the policy sees it)
+    each = bool(os.environ.get("STS2_COMMIT_EACH"))  # one card of STS2_COMMIT a run, in turn by its seed
     seed = next(seeds, None)
     while seed is not None:
         following = next(seeds, None)
         env.reset(options={**({"load_save": seed, "run_seed": "0"} if seed.endswith(".save") else {"run_seed": seed, "next_run_seed": following}),
-                           **({"start_cards": start} if start else {}), **({"commit": commit} if commit else {})})
+                           **({"start_cards": start} if start else {}),
+                           **({"commit": [commit[int(seed) % len(commit)]] if each else commit} if commit else {})})
         used = Counter()
         if search:
             keep_room_saves(env)
@@ -127,7 +129,7 @@ def play(seeds, asc, rules, think, search=None):
                "upgraded": sum(bool(c.get("upgraded")) for c in p.get("deck") or []), "relics": len(p.get("relics") or []),
                "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
                **({"search": {k: v - before[k] for k, v in finder.stats.items()}, "failed_copies": dict(finder.reasons - before_r)} if search else {}),
-               **{k: v for k, v in info.items() if k.startswith("commit")}}
+               **{k: v for k, v in info.items() if k.startswith("commit")}, **({"promised": list(env.commit)} if env.commit else {})}
         seed = following
     if search:
         finder.close()
