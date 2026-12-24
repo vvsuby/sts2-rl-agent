@@ -822,6 +822,11 @@ def test_keep_plays_an_option_often_enough_without_pushing_it_down():
     seen = dict(choose(z[0, :4].detach().numpy(), np.random.default_rng(i), 0.0, flag[0, :4].numpy(), keep) for i in range(600))
     assert len(seen) == 4 and all(abs(v - float(lp[0, k])) < 1e-5 for k, v in seen.items())
 
+    # --floor-commit 0.4 beside them: two promised cards nobody wants on one screen, and still a distribution
+    keep, flag = (0.0, 0.05, 0.05, 0.05, 0.4, 0.02), torch.tensor([[4, 5, 4, 5, 0]])
+    p = torch.softmax(raised(torch.tensor([[-9.0, 5.0, -8.0, -7.0, -1e9]]), flag, keep)[0], -1)
+    assert torch.allclose(p, torch.tensor([[0.4, 0.18, 0.4, 0.02, 0.0]]), atol=1e-4)
+
     s = json.loads(json.dumps(STATES["shop"]))
     s["player"] = {**(s.get("player") or {}), "gold": 999}
     e = encode_entities(s, legal_actions(s))

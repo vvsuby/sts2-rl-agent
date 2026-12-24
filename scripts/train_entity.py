@@ -1148,7 +1148,9 @@ def ppo(a) -> None:
     if a.keep and a.floor:
         raise SystemExit("--keep takes the place of --floor: give one of them")
     if a.keep or a.keep_card:  # by cand_flag (rollout_worker.least)
-        a.keep = tuple([0.0] + [a.keep_card if k == "card" else a.keep for k in KEEP_ALIVE])
+        if a.floor_commit > 0.4:  # two promised cards on one screen and the others' floors have to stay below 1 together
+            raise SystemExit("--floor-commit with --keep: 0.4 at most")
+        a.keep = tuple([0.0] + [{"card": a.keep_card, "commit": a.floor_commit or a.keep}.get(k, a.keep) for k in KEEP_ALIVE])
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     follow, ema_file = getattr(a, "prior_ema", 0.0), os.path.join(a.out, "ema.pt")
@@ -1911,7 +1913,7 @@ def main() -> None:
                                 "near this where they are offered and the policy gives less, e.g. 0.05 (hold_open); 0 = off")
             p.add_argument("--floor-commit", type=float, default=0.0,
                            help="with --floor and --commit-frac: the same for taking or buying a committed card the deck "
-                                "does not hold yet, e.g. 0.5; 0 = off")
+                                "does not hold yet, e.g. 0.5; 0 = off. With --keep: its least probability, 0.4 at most (0: --keep's)")
             p.add_argument("--floor-gain", type=float, default=0.5)
             p.add_argument("--keep", type=float, default=0.0,
                            help="in place of --floor: such an option is played with at least this probability wherever it is offered, "
