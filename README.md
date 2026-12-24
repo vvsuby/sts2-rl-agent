@@ -27,16 +27,19 @@ The agent plays complete Ironclad runs at Ascension 10 (combat, map, card reward
 | Behaviour cloning, teacher (6.2M params) | validation accuracy 0.582; A10 Ironclad, 20 runs: **0 wins, mean floor 7.85** | 2026-12-08 |
 | PPO teacher at Ascension 10 only (long1 to long12, ~0.58B decisions) | A10 Ironclad, dev 300: **36.5 of 49 floors, 1 win**; the same network wins 35% at Ascension 0 | 2026-12-18 |
 | PPO teacher across ascensions with a 5% floor on Smith / elites / removal (long13, 5M decisions) | A10 Ironclad, dev 300: 34.8 floors, 1 win (-1.7 floors against long12: the learner pushed the floored options back down) | 2026-12-18 |
-| The same with observation v4 and a small reward per upgraded card and relic (long14) | training (40 engines, ~2,000 decisions/s on a Ryzen 9 7950X + RTX 4080 SUPER) | in progress |
-| Distilled student (1.4M params) | not started | — |
+| The same with observation v4 and a small reward per upgraded card and relic (long14 to long16) | A10 Ironclad, 2,400 dev runs: 10.7% wins | 2026-12-22 |
+| Learner fixed, commitment cards (p5, p7) | 4,800 dev runs: 14.7% wins, 41.5 floors | 2026-12-23 |
+| A fresh 11.5M-parameter network taught by the last one, then PPO with small steps (`p20_temp`) | 4,800 dev runs: 13.6% at the start, 28.7% after 165M decisions, **42.1% (45.1 of 49 floors) after 340M** | 2026-12-24, still training (72 engines, ~6,300 decisions/s on a Ryzen 9 7950X + RTX 4080 SUPER) |
+| The same network at 140M with look-ahead in fights and at card / event choices | 600 dev runs: **39.5%**, the network alone 26.7% on the same seeds | 2026-12-24 |
+| Distilled student (4.1M params) | not started | — |
 
-These are early numbers. Published agents reach 62–92% at Ascension 10 (AlphaDefect, [arXiv:2611.31076](https://arxiv.org/abs/2611.31076); SpireNet, [arXiv:2612.14299](https://arxiv.org/abs/2612.14299)); this project is far below them (no wins in 300 runs as of 2026-12-18). Checkpoints trained before 2026-12-18 also saw the enemies' true future rolls: see *Enemy moves* below.
+These are early numbers. Published agents reach 62–92% at Ascension 10 (AlphaDefect, [arXiv:2611.31076](https://arxiv.org/abs/2611.31076); SpireNet, [arXiv:2612.14299](https://arxiv.org/abs/2612.14299)); this project is still below them. Checkpoints trained before 2026-12-18 also saw the enemies' true future rolls: see *Enemy moves* below.
 
 ## Pipeline
 
 ```
  human replays          behaviour cloning        PPO (teacher)          distillation (student)
- (Spire Codex, A10  -->  6.2M-param entity  -->  on the real engine, --> 1.4M params, teacher labels
+ (Spire Codex, A10  -->  11.5M-param entity -->  on the real engine, --> 4.1M params, teacher labels
   wins, no mods)         transformer             KL anchor to BC         the states the student visits
 ```
 

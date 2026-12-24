@@ -20,8 +20,8 @@ from sts2_env.game.entities import (CAND_DIM, ID2_VOCAB, KEEP_ALIVE, KINDS, NUM3
 from sts2_env.game.rollout_worker import FLAT, least
 
 SIZES = {
-    "student": dict(d=128, layers=4, heads=4),   # ~1.3M parameters: trains on an RTX 3060 / 4060
-    "teacher": dict(d=256, layers=6, heads=8),   # ~6M parameters: the RTX 4080 run
+    "student": dict(d=128, layers=4, heads=4),   # 4,079,620 parameters: trains on an RTX 3060 / 4060
+    "teacher": dict(d=256, layers=6, heads=8),   # 11,540,996 parameters: the RTX 4080 run
 }
 MAX_SLOT = 8
 

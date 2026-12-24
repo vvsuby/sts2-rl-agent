@@ -160,6 +160,12 @@ fight's observation itself: with `STS2_TOKENS=1` the numbers of `entities.encode
 the JSON line, and what only they need is left out of the JSON. `scripts/check_tokens.py` compares them with
 Python's, number for number; scripts that read the fight's state (audits, search) run without the variable.
 
+Also since 12-24 (`patches/sts2-cli-replay.patch`, on top of the tokens patch) the state says how often a card of the hand would
+be carried out (`stats.replays` = the extra times; the damage rows count them) and how many cards on top of the draw pile the
+player has seen put there, in their order (`known_top`). `scripts/check_replay.py` plays every Ironclad card once and twice and
+compares what was announced with what happened: 172 plays, 7 cards announce a little too little when carried out twice because
+their first time changes the second (Bash, Break, Fight Me, Rampage, Setup Strike, Thunderclap, Uppercut), all others right.
+
 `scripts/audit_events.py` presses every unlocked option of every event, and
 `scripts/audit_encounters.py` fights every encounter at 999 HP; both report errors with the
 game frame that threw. 2026-12-10: 107 / 107 options and 88 / 88 encounters run (before the

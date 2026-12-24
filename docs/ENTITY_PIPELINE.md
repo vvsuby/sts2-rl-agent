@@ -6,14 +6,16 @@ train and run the deployed model:
 
 1. **Behaviour cloning** on verified human replays (Spire Codex, v0.111.0 and
    v0.111.1, no console commands, no gameplay mods, single player).
-2. **PPO teacher** (6.2M parameters) started from that, on a bigger GPU.
-3. **Distillation** into the student (1.4M parameters) with the teacher
+2. **PPO teacher** (11.5M parameters; 6.2M until 2026-12-11) started from that, on a bigger GPU.
+3. **Distillation** into the student (4.1M parameters) with the teacher
    labelling the states the student itself visits.
 
 | Size | d_model | layers | heads | parameters |
 |---|---|---|---|---|
-| student | 128 | 4 | 4 | 1,419,138 |
-| teacher | 256 | 6 | 8 | 6,154,498 |
+| student | 128 | 4 | 4 | 4,079,620 |
+| teacher | 256 | 6 | 8 | 11,540,996 |
+
+(Counted on 2026-12-24. About 5M of the teacher's are the two hashed name tables, which observation v4 brought.)
 
 ## Model
 
@@ -38,6 +40,19 @@ scores a state exactly as before until training gives the layer weights:
   up to 8 (name, value) pairs per token from what the engine already sent and the
   encoder ignored: every card variable (cards drawn, Vulnerable applied, energy,
   HP loss ...), keywords, rarity, enchantment, relic and potion variables.
+
+Later inputs, added the same way (a layer or a table row that starts at zero):
+
+- **What an action does this turn** (`_forecast`, ten numbers per candidate): HP taken from the targets, kills, block
+  against the damage that is coming, HP lost if the turn ended now and right after the action.
+- **A committed card** (slot 21): the card a run has promised to build around (`--commit-frac`).
+- **A card that is carried out more than once** (2026-12-24, named number `replays`): Replay from Soldier's Stew, Hidden
+  Gem, Glam (the first play of a fight) and Spiral, and One-Two Punch, Duplicator, Throwing Axe. The engine asks the game
+  (`Hook.ModifyCardPlayCount`), and the forecast counts damage and block that often. Before, a Strike after the Stew was
+  announced with 6 and did 12.
+- **A card known to be next** (2026-12-24, slot 22 of its deck token, 1 / place): cards the player has seen being put on
+  top of the draw pile (by Headbutt, for one), until the pile is shuffled. The order of the other cards is
+  not shown.
 
 Each enemy also gets one token per move: the one it shows now (step 0) and a
 forecast of what follows (`next_moves` in the state JSON). The patched engine
@@ -177,10 +192,12 @@ engine waits were fixed (docs/GAME_BACKEND.md), the same run made 1,100. The log
 
 ## Measured (2026-12-08, this PC)
 
+The parameter counts, samples and speeds of this table are those of that day; [EXPERIMENTS.md](EXPERIMENTS.md) has what came after.
+
 | Check | Result |
 |---|---|
 | Fresh engine from `setup_sts2_cli.sh` | `test_game_backend.py` + `test_entity_policy.py`: 63 passed in 57 s |
-| BC data | 10,114 samples from 46 runs |
+| BC data | 10,114 samples from 46 runs (41 gave samples; followed to the end by the engine: 3 of 46, measured 2026-12-24) |
 | BC student | best validation accuracy 0.553 (371 samples) after ~5 epochs, overfits later |
 | BC student, A10 Ironclad, 4 runs | floors 12, 6, 7, 14 (mean 9.75), no wins, no engine errors |
 | PPO, 16 engines | ~300 decisions/s including updates |
