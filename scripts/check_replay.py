@@ -125,9 +125,9 @@ try:
     known = [c["id"] for c in s.get("known_top") or []]
     print("     Headbutt fetched", fetched, "known on top", known)
     expect("one card known after Headbutt", (len(known), top(s)), (1, [1.0]))
-    before = [c["id"] for c in s["hand"]]
+    g.request({"cmd": "reseed", "seed": 7})  # what the look-ahead does to its copies: the seen card stays on top, the rest is shuffled anew
     s = act("end_turn")
-    expect("it is the first card drawn, and nothing is known any more", (s["hand"][0]["id"], s.get("known_top")), (known[0], None))
+    expect("it is the first card drawn, also after new dice, and nothing is known any more", (s["hand"][0]["id"], s.get("known_top")), (known[0], None))
 
     for path in sys.argv[1:]:
         s = g.request({"cmd": "load_save", "json": open(path, encoding="utf-8").read(), "lang": "en"})
