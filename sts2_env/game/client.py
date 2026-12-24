@@ -134,7 +134,7 @@ class GameClient:
                     ans = json.loads(line.decode("utf-8", "replace"))
                 except json.JSONDecodeError:
                     continue  # engine log line that happens to start with "{"
-                self._fill(ans, ("draw_pile", "discard_pile", "exhaust_pile", "draw_order"))
+                self._fill(ans, ("draw_pile", "discard_pile", "exhaust_pile", "draw_order", "known_top"))
                 self._fill(ans.get("player") or {}, ("deck", "relics"))
                 if "blob" in ans:  # a fight's numbers for the network come behind the line (entities.from_engine)
                     ans["tokens"] = blob = bytearray(ans["blob"])

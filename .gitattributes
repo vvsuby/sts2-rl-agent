@@ -2,3 +2,4 @@ patches/sts2-cli-search.patch -text
 patches/sts2-cli-priv.patch -text
 patches/sts2-cli-fast.patch -text
 patches/sts2-cli-tokens.patch -text
+patches/sts2-cli-replay.patch -text

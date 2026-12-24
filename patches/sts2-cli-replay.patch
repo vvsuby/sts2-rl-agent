@@ -1,0 +1,180 @@
+A card that is carried out more than once, and the card that is known to come next (12-24), on top of patches/sts2-cli-tokens.patch
+(engine folder sts2-cli-1224r).
+- RunSimulator.cs: PlayCount asks the game itself (GetEnchantedReplayCount, Hook.ModifyCardPlayCount) how often a card of the hand
+  would be carried out: Glam, Spiral, Hidden Gem, Soldier's Stew, Duplicator, One-Two Punch, Throwing Axe. More than once: stats
+  "replays" = the extra times, and total_damage counts them. Before, a Strike after a Soldier's Stew was announced with 6 and did 12.
+- KnownTop.cs: how many cards on top of the draw pile the player has seen put there (Headbutt, Thinking Ahead, ...), in their
+  order: "known_top". Forgotten at a shuffle.
+- Tokens.cs: both in the numbers for the network, the same as sts2_env/game/entities.py; the block, HP cost, plating and strength
+  of the forecast count every time; Second Wind's block counts the cards it exhausts.
+Checks: scripts/check_replay.py (every Ironclad card played once and twice, announced against done), scripts/check_tokens.py (the
+engine's numbers and Python's equal), scripts/regress_engine.py 5, scripts/engine_regression.py against the engine before (25 of 25
+the same end), scripts/audit_actions.py (nothing new).
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-replay.patch   then build -c Release.
+diff -ruN -x bin -x obj sts2-cli-1224/src/Sts2Headless/KnownTop.cs sts2-cli-1224r/src/Sts2Headless/KnownTop.cs
+--- sts2-cli-1224/src/Sts2Headless/KnownTop.cs	1970-01-01 09:00:00.000000000 +0900
++++ sts2-cli-1224r/src/Sts2Headless/KnownTop.cs	2026-12-24 15:40:21.430044600 +0900
+@@ -0,0 +1,45 @@
++using HarmonyLib;
++using MegaCrit.Sts2.Core.Commands;
++using MegaCrit.Sts2.Core.Entities.Cards;
++using MegaCrit.Sts2.Core.Models;
++
++namespace Sts2Headless;
++
++/// <summary>
++/// sts2-rl-agent: what a player who watches knows of the draw order (12-24): the cards put on top of the draw pile in plain sight
++/// (Headbutt, Thinking Ahead, Rebound, Nostalgia), the next one first. A shuffle ends it, and so does a card that goes in at a
++/// place nobody is told.
++/// </summary>
++internal static class KnownTop
++{
++    private static readonly List<CardModel> _next = new();
++
++    public static void Install()
++    {
++        var harmony = new Harmony("sts2headless.knowntop");
++        void Patch(string prefix, string method, params Type[] args) => harmony.Patch(
++            AccessTools.Method(typeof(CardPileCmd), method, args) ?? throw new MissingMethodException(nameof(CardPileCmd), method), new HarmonyMethod(typeof(KnownTop), prefix));
++        // the one every other Add ends in
++        Patch(nameof(Adding), "Add", typeof(IEnumerable<CardModel>), typeof(CardPile), typeof(CardPilePosition), typeof(AbstractModel), typeof(bool), typeof(bool));
++        Patch(nameof(Forget), "Shuffle", typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.PlayerChoiceContext), typeof(MegaCrit.Sts2.Core.Entities.Players.Player));
++    }
++
++    public static void Adding(IEnumerable<CardModel> cards, CardPile newPile, CardPilePosition position)
++    {
++        if (newPile.Type != PileType.Draw || position == CardPilePosition.Bottom) return;
++        if (position == CardPilePosition.Random) { Forget(); return; }
++        foreach (var c in cards) { _next.Remove(c); _next.Insert(0, c); }
++    }
++
++    public static void Forget() => _next.Clear();
++
++    /// <summary>How many cards from the top of the draw pile are known.</summary>
++    public static int Count(CardPile? pile)
++    {
++        if (_next.Count == 0 || pile == null) return 0;
++        _next.RemoveAll(c => !pile.Cards.Contains(c));  // drawn or played, or of an earlier fight
++        int n = 0;
++        while (n < _next.Count && ReferenceEquals(pile.Cards[n], _next[n])) n++;
++        return n;
++    }
++}
+diff -ruN -x bin -x obj sts2-cli-1224/src/Sts2Headless/RunSimulator.cs sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-1224/src/Sts2Headless/RunSimulator.cs	2026-12-24 02:15:13.896199000 +0900
++++ sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs	2026-12-24 15:40:27.373165700 +0900
+@@ -2456,6 +2456,15 @@
+         return c.Id.Entry == "HEAVENLY_DRILL" && x >= Var("energy", 4) ? 2 * x : x;
+     }
+ 
++    /// <summary>How often a card of the hand is carried out when it is played (CardModel.GeneratePlayCount, which only asks): Replay from
++    /// Soldier's Stew, Hidden Gem, Glam (the first time in a fight) or Spiral, and One-Two Punch, Duplicator, Throwing Axe. 12-24: none of
++    /// it was in the answer, a Strike after the Stew was announced with 6 and did 12.</summary>
++    private static int PlayCount(CardModel c)
++    {
++        try { return Math.Max(1, MegaCrit.Sts2.Core.Hooks.Hook.ModifyCardPlayCount(c.CombatState!, c, c.GetEnchantedReplayCount() + 1, null, out _)); }
++        catch { return 1; }
++    }
++
+     private Dictionary<string, object?> CombatPlayState(Player player, bool asText = false)
+     {
+         FastHooks.Freeze(player.Creature?.CombatState);
+@@ -2492,6 +2501,8 @@
+             // resets PreviewValue to BaseValue, and only damage/block/calculated vars override it,
+             // so reading PreviewValue uniformly is safe. Issues #65 #69 #70 #71 #74 #75.
+             var stats = new Dictionary<string, object?>(8);
++            int plays = PlayCount(c);
++            if (plays > 1) stats["replays"] = plays - 1;  // the first, for only so many numbers of a card fit into its token
+             try
+             {
+                 c.DynamicVars.ClearPreview();
+@@ -2536,7 +2547,7 @@
+                         int? perHit = tstats.TryGetValue("calculateddamage", out var cdv) && cdv is int cdi && cdi > 0
+                             ? cdi
+                             : (tstats.TryGetValue("damage", out var dv2) && dv2 is int di ? di : (int?)null);
+-                        int repeat = HitCount(c, tgt, tstats, pcs);
++                        int repeat = HitCount(c, tgt, tstats, pcs) * (c.Id.Entry == "FIEND_FIRE" ? 1 : plays);  // its second time finds no hand
+ 
+                         var row = new Dictionary<string, object?>(5)
+                         {
+@@ -2661,6 +2672,7 @@
+             ["discard_pile"] = Pile("discard_pile", pcs?.DiscardPile, asText),
+             ["exhaust_pile"] = Pile("exhaust_pile", pcs?.ExhaustPile, asText),
+         };
++        if (KnownTop.Count(pcs?.DrawPile) is > 0 and var known) result["known_top"] = asText ? PileCards("known_top", pcs!.DrawPile, inOrder: true, max: known) : known;
+         if (Privileged) result["draw_order"] = PileCards("draw_order", pcs?.DrawPile, inOrder: true, max: 10);
+ 
+         // Character-specific mechanics
+@@ -3764,6 +3776,7 @@
+         // so recorded runs replay exactly.
+         PatchRealGame();
+         FastHooks.Install();
++        KnownTop.Install();
+ 
+         // Game logic that calls into UI nodes (screen shake, debug audio, event layout) without
+         // a null check: empty UI singletons, and UI calls from logic do nothing (HeadlessUi.cs).
+diff -ruN -x bin -x obj sts2-cli-1224/src/Sts2Headless/Tokens.cs sts2-cli-1224r/src/Sts2Headless/Tokens.cs
+--- sts2-cli-1224/src/Sts2Headless/Tokens.cs	2026-12-24 02:10:08.931004500 +0900
++++ sts2-cli-1224r/src/Sts2Headless/Tokens.cs	2026-12-24 15:43:22.670882700 +0900
+@@ -15,7 +15,7 @@
+ {
+     private const int Global = 1, Hand = 2, Deck = 3, Enemy = 5, Intent = 6, Power = 7, Relic = 8, Potion = 9, Option = 11, Move = 12;
+     private static readonly int[] First = { 0, 0, 18, 39, 60, 81, 91, 95, 98, 100, 104, 107, 111 };  // where a type's numbers start (WIDTH)
+-    private const int Wide = 119, Wide3 = 24, StatSlots = 8, CandDim = 10, Pile0 = 16, Commit = 21, Doubt = 13, Count = 19;
++    private const int Wide = 119, Wide3 = 24, StatSlots = 8, CandDim = 10, Pile0 = 16, Commit = 21, Top = 22, Doubt = 13, Count = 19;
+     private const int MaxHand = 10, MaxEnemies = 5, MaxPotions = 9;  // legal_actions
+     private const long Sentinel = 999_999_999;
+     private static readonly string[] CardTypes = { "Attack", "Skill", "Power", "Status", "Curse" }, Targets = { "AnyEnemy", "AllEnemies", "Self", "None" };
+@@ -263,13 +263,18 @@
+         }
+         foreach (var c in hand)
+             if (place.TryGetValue((S(c, "id"), B(c, "upgraded"), S(c, "enchantment")), out var i)) cards[i].Copies[4]++;
+-        foreach (var (card, copies) in cards)
++        var top = new double[cards.Count];  // what the player knows of the draw order; the pile is in that order here
++        var next = (List<InPile>)s["draw_pile"]!;
++        for (int k = (int)N(s, "known_top") - 1; k >= 0; k--) top[place[(next[k].Id, next[k].Upgraded, next[k].Enchantment)]] = 1.0 / (k + 1);
++        for (int j = 0; j < cards.Count; j++)
+         {
++            var (card, copies) = cards[j];
+             int i = Put(DeckCard(card));
+             if (copies[0] > 0) { At.Add(i * Wide + First[Deck] + Count); Val.Add((float)(copies[0] / 5.0)); }
+             for (int k = 1; k < 5; k++) Also(i, Pile0 + k - 1, copies[k] / 5.0);
+             Also(i, Pile0 + 4, 1);
+             if (Pinned(S(card.Of, "id"))) Also(i, Commit, 1);
++            Also(i, Top, top[j]);
+         }
+         foreach (var name in _commit)
+             if (!cards.Any(c => Bare(S(c.Card.Of, "id")) == name)) Also(Put(new Token(Deck, "CARD." + name)), Commit, 1);
+@@ -322,7 +327,7 @@
+     /// <summary>Leaves of the answer what the agent itself still reads (env.py, rollout_worker.py); the rest went out as numbers.</summary>
+     public static void Slim(Data s)
+     {
+-        foreach (var key in (ReadOnlySpan<string>)["draw_pile", "discard_pile", "exhaust_pile", "player_powers", "fallen"]) s.Remove(key);
++        foreach (var key in (ReadOnlySpan<string>)["draw_pile", "discard_pile", "exhaust_pile", "known_top", "player_powers", "fallen"]) s.Remove(key);
+         s["hand"] = L(s, "hand").Select(c => Only(c, "index", "id", "type", "target_type", "can_play")).ToList();
+         s["enemies"] = L(s, "enemies").Select(e => Only(e, "index", "id", "name", "hp", "max_hp", "intents")).ToList();
+     }
+@@ -440,13 +445,19 @@
+             }
+             if (target >= 0) Strike(target, aimedAt);
+             bool weak = N(stats, "weakpower") != 0 || S(c, "id") is "CARD.UPPERCUT" or "CARD.SHOCKWAVE";
+-            double strength = N(stats, "enemystrength") - N(stats, "strengthloss");
+-            double block = S(c, "id") == "CARD.FISTICUFFS" ? dealt : Or(N(stats, "block"), N(stats, "calculatedblock"));
++            double plays = 1 + N(stats, "replays");  // the damage above has them in it
++            double strength = plays * (N(stats, "enemystrength") - N(stats, "strengthloss"));
++            double block = S(c, "id") switch
++            {
++                "CARD.FISTICUFFS" => dealt,
++                "CARD.SECOND_WIND" => N(stats, "block") * _hand.Count(h => !ReferenceEquals(h, c) && S(h, "type") != "Attack"),
++                _ => plays * Or(N(stats, "block"), N(stats, "calculatedblock")),
++            };
+             double hits = 0;
+             for (int i = 0; i < _enemies.Count; i++)
+                 if (!killed[i]) hits += (weak || strength != 0) && (target < 0 || i == target) ? Attack(_enemies[i], weak, strength) : _planned[i];
+-            var (left, drain) = Ends(c, _had + block, N(stats, "platingpower"), S(c, "type") == "Attack", hits);
+-            double then = Math.Max(0, Math.Max(0, left) + drain) + N(stats, "hploss");
++            var (left, drain) = Ends(c, _had + block, plays * N(stats, "platingpower"), S(c, "type") == "Attack", hits);
++            double then = Math.Max(0, Math.Max(0, left) + drain) + plays * N(stats, "hploss");
+             f[0] = (float)(loss / 30);
+             f[1] = kills;
+             f[2] = (float)(loss / Math.Max(there, 1));

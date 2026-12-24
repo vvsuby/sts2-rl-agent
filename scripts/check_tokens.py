@@ -58,8 +58,9 @@ def play(job):
         bad += differences(a, b, legal)
         seen["decisions"] += 1; seen["in fights"] += fight; seen["tokens"] += len(a["tok_type"]); seen["pairs cut"] += int(a["stat_cut"])
         seen["biggest"] = max(seen["biggest"], len(a["tok_type"]))
-        for key in ("fallen", "player_powers", "draw_order"):
+        for key in ("fallen", "player_powers", "draw_order", "known_top"):
             seen[key] += bool(s.get(key))
+        seen["replays"] += any((c.get("stats") or {}).get("replays") for c in s.get("hand") or [])
         ids = [c.get("id") for c in (s.get("hand") or [])] + [w.get("name") for e in s.get("enemies") or [] for w in e.get("powers") or []]
         seen.update({f"id:{i}": 1 for i in ids}); seen.update({f"foe:{e.get('name')}": 1 for e in s.get("enemies") or []})
         moves = sorted(legal)

@@ -75,6 +75,10 @@ PRIV_KEYS = ("tok_type", "tok_id", "tok_id2", "tok_num", "tok_num3", "tok_stat",
 # own (count 0). No token used that slot before: its weights are 0 in every checkpoint, so a model acts as before
 # until it learns them.
 COMMIT = 21
+# What the player knows of the draw order (12-24): a card put on top of the draw pile in plain sight (Headbutt, Thinking Ahead,
+# Rebound, Nostalgia) sets this slot of its deck token: 1 for the next card drawn, 1/2 for the one after it ... The engine
+# forgets them at a shuffle (sts2-cli KnownTop.cs). Its weights were 0 in every checkpoint, too.
+TOP = 22
 # Options a policy trained only where they do not pay drops to a probability of ~0 and then never
 # tries again (long12, 12-18: an Elite node 0.01%, Smith 0 of 582, card removal 0.07%). Candidates
 # flagged here keep a small probability (train_entity --floor): cand_flag = 1 + index, 0 for the rest.
@@ -322,9 +326,19 @@ def _strikes(c: dict, args: dict) -> dict:
     return {args["target_index"]: by.get(args["target_index"], 0)} if "target_index" in args else by
 
 
-def _block_of(c: dict, strikes: dict) -> float:
+def _plays(c: dict) -> int:
+    """How often a card of the hand is carried out when it is played: once, and once more for each Replay (Glam, Soldier's Stew,
+    Duplicator, One-Two Punch ...). The engine's total_damage has them in it."""
+    return 1 + ((c.get("stats") or {}).get("replays") or 0)
+
+
+def _block_of(c: dict, strikes: dict, hand: dict) -> float:
     stats = c.get("stats") or {}
-    return sum(strikes.values()) if c.get("id") == "CARD.FISTICUFFS" else stats.get("block") or stats.get("calculatedblock") or 0
+    if c.get("id") == "CARD.FISTICUFFS":
+        return sum(strikes.values())
+    if c.get("id") == "CARD.SECOND_WIND":  # for each card it exhausts (12-24: announced as for one); a second time finds none
+        return (stats.get("block") or 0) * sum(h is not c and h.get("type") != "Attack" for h in hand.values())
+    return (stats.get("block") or stats.get("calculatedblock") or 0) * _plays(c)
 
 
 def _attack(e: dict, weak: bool, strength: float) -> float:
@@ -398,12 +412,13 @@ def _forecast(state: dict, cards: dict, enemies: dict):
                 if there > 0 and lost >= there:
                     killed.add(i)
         weak = bool(stats.get("weakpower")) or c.get("id") in WEAKENS
-        strength = (stats.get("enemystrength") or 0) - (stats.get("strengthloss") or 0)
+        plays = _plays(c)
+        strength = plays * ((stats.get("enemystrength") or 0) - (stats.get("strengthloss") or 0))
         aimed = ({args["target_index"]} if "target_index" in args else enemies) if weak or strength else ()
-        block = _block_of(c, by)
+        block = _block_of(c, by, cards)
         hits = sum(_attack(e, weak, strength) if i in aimed else planned[i] for i, e in enemies.items() if i not in killed)
-        left, drain = ends(played, had + block, stats.get("platingpower") or 0, c.get("type") == "Attack", hits)
-        then = max(0.0, max(0.0, left) + drain) + (stats.get("hploss") or 0)
+        left, drain = ends(played, had + block, plays * (stats.get("platingpower") or 0), c.get("type") == "Attack", hits)
+        then = max(0.0, max(0.0, left) + drain) + plays * (stats.get("hploss") or 0)
         cost = c.get("card_cost", c.get("cost")) or 0
         cost = cost if isinstance(cost, (int, float)) and cost >= 0 else 0
         return [loss / 30, len(killed), loss / max(hp_sum, 1), min(block, need) / 30, max(0.0, block - need) / 30,
@@ -596,9 +611,14 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         # In a fight: where each card's copies are (v4). A card only the piles hold gets a token with count 0.
         piles = [_keep(k, (deck, state.get(k) or []), _pile_counts) for k in PILES]
         in_hand = Counter(map(_same, state.get("hand") or []))
+        top = {}
+        for k, c in enumerate(state.get("known_top") or ()):
+            top.setdefault(_same(c), 1 / (k + 1))
         wide = wide.copy()
         for j, column in enumerate((*(x for _, x, _ in piles), [in_hand.get(key, 0) / 5 for key in deck], 1.0)):
             wide[:, PILE0 + j] = column
+        if top:
+            wide[:, TOP] = [top.get(key, 0) for key in deck]
         wide = wide.ravel()
         at = np.flatnonzero(wide)
         tk.block(made, tok_num3=(at.astype(np.int32), wide[at]))
@@ -607,7 +627,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 if key not in others:
                     others[key] = c
                     o = tk.put(_deck_card(marshal.dumps(c, 2), 0, pinned(c))) * NUM3 + PILE0
-                    for j, x in enumerate((*(count.get(key, 0) / 5 for count, _, _ in piles), in_hand.get(key, 0) / 5, 1.0)):
+                    for j, x in enumerate((*(count.get(key, 0) / 5 for count, _, _ in piles), in_hand.get(key, 0) / 5, 1.0, 0, top.get(key, 0))):
                         if x:
                             tk.num3[0].append(o + j)
                             tk.num3[1].append(x)

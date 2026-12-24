@@ -597,6 +597,42 @@ def test_forecast_counts_strikes_calculated_block_and_the_end_of_the_turn():
     assert f[3][0] == 0 and f[3][1] == 0  # no energy left for a strike
 
 
+def test_forecast_and_tokens_count_a_card_that_is_carried_out_twice():
+    """12-24: a Strike after Soldier's Stew was announced with 6 damage and did 12, and nothing in its token said why."""
+    from sts2_env.game.entities import encode_entities, stat_rows
+    skill = {"can_play": True, "type": "Skill", "target_type": "Self", "cost": 1}
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player_powers": [], "player": {"hp": 50, "max_hp": 80, "block": 0},
+         "enemies": [{"index": 0, "hp": 40, "max_hp": 40, "intents": [{"type": "Attack", "damage": 30}]}],
+         "hand": [{"index": 0, "id": "CARD.STRIKE_IRONCLAD", "can_play": True, "type": "Attack", "target_type": "AnyEnemy", "cost": 1,
+                   "keywords": list("abcdef"), "rarity": "Basic", "stats": {"replays": 1, "damage": 6, "x": 1, "y": 1},
+                   "damage_by_target": [{"target_index": 0, "damage": 6, "repeat": 2, "total_damage": 12}]},
+                  {"index": 1, "id": "CARD.DEFEND_IRONCLAD", **skill, "stats": {"replays": 1, "block": 5}},
+                  {"index": 2, "id": "CARD.BLOODLETTING", **skill, "stats": {"replays": 1, "hploss": 3}},
+                  {"index": 3, "id": "CARD.SECOND_WIND", **skill, "stats": {"replays": 1, "block": 5}}]}
+    f = _forecasts(s)
+    assert round(float(f[0][0]) * 30) == 12
+    assert round(float(f[1][3]) * 30) == 10 and round(float(f[1][8]) * 30) == 20
+    assert round(float(f[2][8]) * 30) == 36
+    assert round(float(f[3][3]) * 30) == 10  # for each of the two other cards that are no attack, the second time for none
+    e = encode_entities(s, legal_actions(s))
+    assert [set(stat_rows("stat:replays")) <= {int(r) for r in row} for t, row in zip(e["tok_type"], e["tok_stat"]) if t == 2] == [True] * 4
+
+
+def test_cards_known_to_be_next_are_marked_on_their_deck_token():
+    """12-24: after Headbutt a player knows the next card drawn; the network was not told."""
+    from sts2_env.game.entities import TOP, encode_entities, hid
+    card = lambda n, **k: {"id": "CARD." + n, "type": "Attack", **k}
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player_powers": [], "enemies": [], "hand": [],
+         "player": {"hp": 50, "max_hp": 80, "deck": [card("BASH"), card("ANGER"), card("STRIKE_IRONCLAD")]},
+         "draw_pile": [card("ANGER"), card("BASH"), card("SLIMED"), card("STRIKE_IRONCLAD")], "discard_pile": [], "exhaust_pile": []}
+    marks = lambda: {int(i): round(float(x[TOP]), 3) for t, i, x in zip(e["tok_type"], e["tok_id"], e["tok_num3"]) if t == 3 and x[TOP]}
+    e = encode_entities(s, legal_actions(s))
+    assert marks() == {}
+    s["known_top"] = [card("BASH"), card("SLIMED"), card("BASH")]
+    e = encode_entities(s, legal_actions(s))
+    assert marks() == {hid("CARD.BASH"): 1.0, hid("CARD.SLIMED"): 0.5}
+
+
 def test_relic_counters_and_shown_power_numbers_reach_the_tokens():
     from sts2_env.game.entities import encode_entities, stat_rows
     s = {"decision": "combat_play", "energy": 3, "context": {}, "hand": [], "player_powers": [],
