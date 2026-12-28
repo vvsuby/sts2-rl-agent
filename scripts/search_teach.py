@@ -7,6 +7,8 @@ collect: the policy plays Ascension 10 as in training (half of the runs start at
 the others carry a commitment). At a share of its unsure fight decisions the search (sts2_env/game/search.py) scores its best
 moves in re-sampled copies of the fight, and the run goes on with the best. Each run's observations go to DATA/<worker>_<n>.npz.
     Outside fights: collect ... --boss 0 --share Outside=1 --tau 0.02 --k 4 --worlds 4 --commit 0.25 --greedy
+    Event options: collect ... --boss 0 --events --commit 0.25: no search; scripts/event_lab.py's table (entities.EVENT_WORTHS) scores
+    every option of an event page. Then fit --tau 0.08 --eps 0.1: an option the network has given up (12-28: e^-25) can come back at once.
 fit: where the search looked the network learns goal_of() and its value the goal's score, elsewhere its own former policy and value.
 STS2_CLI_DIR: an engine built with patches/sts2-cli-search.patch. Nothing else may use the GPU.
 """
@@ -23,18 +25,42 @@ import numpy as np
 
 sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), "scripts")]
 from eval_rules import at_home, gpu_free, on_gpu  # noqa: E402
+from sts2_env.game.entities import EVENT_WORTHS  # noqa: E402
 
 K = 16  # moves a row has room for (--eps: every option)
 ROOMS = {"Boss": 0, "Elite": 1, "Monster": 2, "Outside": 4}
 
 
-def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep, commit=0.5, greedy=False):
+class Table:
+    """In the search's place: the options of an event page scored by the table, in units of the critic (WIN: what a won run pays)."""
+
+    def __init__(self, think, win: float, tau: float, eps: float):
+        self.think, self.win, self.tau, self.eps, self.last, self.stats, self.reasons = think, win, tau, eps, None, {"events": 0}, {}
+
+    def choose(self, env, e, logits):
+        s = env._state or {}
+        if s.get("decision") != "event_choice":
+            return None
+        text, legal = {o.get("index", i): o.get("text_key") for i, o in enumerate(s.get("options") or [])}, env._legal()
+        gain = self.win * np.array([EVENT_WORTHS.get(text.get((legal[int(a)].get("args") or {}).get("option_index")), 0.0) for a in e["cand_action"]])
+        p = np.exp(logits - np.max(logits)).astype(float)
+        moves = np.argsort(-p, kind="stable")
+        self.last = moves, moves, self.think(env, e)[1] + (gain[moves] - gain[moves[0]])[:, None] + np.arange(len(p))[:, None] * [-1e-4, 1e-4]  # (fit() asks for some noise)
+        self.stats["events"] += 1
+        return int(np.argmax(np.log((1 - self.eps) * p / p.sum() + self.eps / len(p)) + gain / self.tau))
+
+    def close(self):
+        pass
+
+
+def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep, commit=0.5, greedy=False, events=False):
     from sts2_env.game.env import STS2GameEnv
     from sts2_env.game.rollout_worker import choose, commit_pool, flatten, is_combat, pack
     from sts2_env.game.search import Search, keep_room_saves
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, reward_shaping=True,
                       rewards=rewards, flat_obs=False)
-    finder, rng, pool = Search(think, seed=os.getpid(), **settings), np.random.default_rng(os.getpid()), commit_pool()
+    finder = Table(think, rewards["REWARD_WIN"], settings["tau"], settings["eps"]) if events else Search(think, seed=os.getpid(), **settings)
+    rng, pool = np.random.default_rng(os.getpid()), commit_pool()
     for n, seed in enumerate(seeds):
         obs, top, score, noise, value, where = [], [], [], [], [], []
         if time.time() < until:
@@ -44,7 +70,8 @@ def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep,
                 if rng.random() < 0.5:
                     opts["start_cards"] = opts["commit"]
             env.reset(options=opts)
-            keep_room_saves(env)
+            if not events:
+                keep_room_saves(env)
             term = trunc = False
             while not (term or trunc) and time.time() < until:
                 e = env.entities()
@@ -75,7 +102,7 @@ def record(seeds, asc, rules, think, out, until, share, rewards, settings, keep,
 
 
 def collect(a) -> None:
-    if not gpu_free():
+    if not gpu_free() and not a.share_gpu:
         raise SystemExit("another process uses the GPU")
     at_home(os.getcwd())
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
@@ -83,10 +110,10 @@ def collect(a) -> None:
     rng = random.Random(a.seed)
     saves = [sorted(glob.glob(os.path.abspath(f"{a.saves}/*_A10_a{g}_f*.save"))) for g in (1, 2, 3, 4)]
     seeds = [rng.choice(rng.choice(saves)) if rng.random() < a.boss else str(rng.randrange(2_000_000, 1 << 30)) for _ in range(a.runs)]
-    share = {k: float(v) for k, v in (x.split("=") for x in a.share.split(","))}
+    share = {"Outside": 1.0} if a.events else {k: float(v) for k, v in (x.split("=") for x in a.share.split(","))}
     run = functools.partial(record, out=os.path.abspath(a.data), until=time.time() + 10 + a.seconds, share=share, keep=a.keep,
                             rewards=json.load(open(a.rewards, encoding="utf-8")), settings={"k": a.k, "worlds": a.worlds, "z": a.z, "tau": a.tau, "eps": a.eps},
-                            commit=a.commit, greedy=a.greedy)
+                            commit=a.commit, greedy=a.greedy, events=a.events)
     res = on_gpu(a.ckpt, seeds, 10, set(), a.workers, run)
     last = {r["pid"]: r["stats"] for r in res}
     tot = {k: sum(s[k] for s in last.values()) for k in next(iter(last.values()))}
@@ -205,12 +232,14 @@ if __name__ == "__main__":
     c.add_argument("ckpt")
     c.add_argument("data")
     c.add_argument("seconds", type=float)
-    c.add_argument("--saves", required=True, help="folder of boss saves")
+    c.add_argument("--saves", default="", help="folder of boss saves (--boss)")
+    c.add_argument("--share-gpu", action="store_true", help="beside another evaluation")
     c.add_argument("--boss", type=float, default=0.5, help="share of runs that start at one")
     c.add_argument("--share", default="Boss=1,Elite=0.5,Monster=0.3", help="how often an unsure decision is searched, by room; Outside=1 (with --tau): outside fights")
     c.add_argument("--tau", type=float, default=0.0, help="> 0: outside fights the best log-probability + score / tau (eval_search.py)")
     c.add_argument("--eps", type=float, default=0.0, help="> 0: ... and every option is tried (eval_search.py)")
     c.add_argument("--commit", type=float, default=0.5, help="share of the runs from the start with a commitment")
+    c.add_argument("--events", action="store_true", help="score the event options by scripts/event_lab.py's table, no search")
     c.add_argument("--greedy", action="store_true", help="the policy's best move where nothing is searched, as in an evaluation, not one drawn from it")
     c.add_argument("--keep", type=float, default=0.15, help="share of the other decisions that are kept")
     c.add_argument("--k", type=int, default=3)
