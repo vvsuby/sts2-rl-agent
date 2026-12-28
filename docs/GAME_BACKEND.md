@@ -108,6 +108,9 @@ always starts with Neow and cannot spawn a boss directly.
   the monster's state machine walked without reading a random stream: fixed follow-ups with
   `prob` 1 up to three turns ahead, and at a roll every move it can land on with its `prob`
   (docs/ENTITY_PIPELINE.md). Until 2026-12-18 this was a roll-ahead on a copy of the game's RNG.
+  Known gap (2026-12-28): the act-1 fight with Two-Tailed Rats. Their call for help is allowed by a count of the rat's own
+  moves that changes while the forecast stands still, so `next_moves` does not list a rat's first call (72 of 74 calls in 40
+  fights). The other enemies whose rolls have such rules were read in the game's code: their forecasts are complete.
 - **Ascension 10's second final boss** is fought (2026-12-16; sts2-cli reported victory after the
   first), and the act choice hashes the seed as the game does. `write_continue_save` /
   `load_save` keep and restore the game's own save (boss restarts).
