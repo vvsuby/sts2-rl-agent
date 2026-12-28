@@ -496,3 +496,14 @@ def test_theme_runs_start_with_cards_that_belong_together(monkeypatch):
     hold = [s for c, s in runs if c and c <= set(s)]
     assert len(find) + len(hold) == sum(bool(c) for c, _ in runs)
     assert any(find) and not all(find) and any(len(s) > 2 for s in hold)
+
+
+def test_cards_held_out_are_practised_but_never_promised():
+    """STS2_HOLD_OUT (docs/PROMISE_TEST.md, T4): the same draws as without it, only the name of the promise is taken away."""
+    pool, out = worker_mod.commit_pool(), {"BODY_SLAM", "VICIOUS"}
+    plain, held = ([worker_mod.promise(rng, pool, 0.5, o) for _ in range(4000)] for rng, o in ((np.random.default_rng(3), ()), (np.random.default_rng(3), out)))
+    assert all(1 <= len(p["commit"]) <= 2 and p.get("start_cards", p["commit"]) == p["commit"] for p in plain)
+    for a, b in zip(plain, held):
+        assert a.get("start_cards") == b.get("start_cards") and b.get("commit", []) == [c for c in a["commit"] if c not in out]
+        assert b.get("commit") != []  # no promise left: no key at all
+    assert any("commit" not in b and "start_cards" in b for b in held)

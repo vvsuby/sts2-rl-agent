@@ -30,6 +30,14 @@ def commit_pool() -> tuple[str, ...]:
     return tuple(n for n in names if n not in COMMIT_SKIP)
 
 
+def promise(rng, pool, start: float, hold_out=()) -> dict:
+    """One or two promised cards; a share *start* of these runs begins with them in the deck. The cards of *hold_out* (STS2_HOLD_OUT,
+    docs/PROMISE_TEST.md T4) are drawn and lie in the decks as often as the others, but a run is never told it promised one."""
+    cards = [str(c) for c in rng.choice(pool, int(rng.integers(1, 3)), replace=False)]
+    told = [c for c in cards if c not in hold_out]
+    return {**({"commit": told} if told else {}), **({"start_cards": cards} if rng.random() < start else {})}
+
+
 # What belongs together, from the cards' texts: the cards that feed a theme, the cards that live on it (train_entity --theme-frac).
 # 12-24: four cards of one theme in the deck from the start won 9.8 +-1.0 points more than the same cards mixed; the critic saw 1.6 of
 # them, and a policy that held one took no more of its partners: 1-2 random cards of 82 hardly ever fit together.
@@ -324,6 +332,8 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     commit_start = env_kwargs.pop("commit_start", 0.5)  # ... of those, the share that starts with the cards in its deck
     theme_frac = env_kwargs.pop("theme_frac", 0.0)  # train_entity --theme-frac: share of fresh runs that start with cards of one theme
     pool = commit_pool() if commit_frac or theme_frac else ()
+    hold_out = frozenset(filter(None, os.environ.get("STS2_HOLD_OUT", "").split(",")))
+    assert not commit_frac or hold_out <= set(pool), hold_out - set(pool)
     if deck_log:
         os.makedirs(deck_log, exist_ok=True)
         deck_file = open(os.path.join(deck_log, f"w{seed}.jsonl"), "a", encoding="utf-8")  # noqa: SIM115 (worker lifetime)
@@ -403,9 +413,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
         a = ascension()
         run = {"run_seed": draw()} if a is None else {"run_seed": draw(), "ascension": a}
         if commit_frac and rng.random() < commit_frac:  # 1 or 2 cards; drawn only then, so other runs keep their seeds
-            run["commit"] = [str(c) for c in rng.choice(pool, int(rng.integers(1, 3)), replace=False)]
-            if rng.random() < commit_start:
-                run["start_cards"] = run["commit"]
+            run.update(promise(rng, pool, commit_start, hold_out))
         if theme_frac and rng.random() < theme_frac:  # a committed run gets partners of its card (in the deck already or still to be found)
             card = run["commit"][0] if "commit" in run else str(rng.choice(pool))
             held = run.get("start_cards", [] if "commit" in run else [card])
