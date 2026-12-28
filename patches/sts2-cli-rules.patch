@@ -11,9 +11,9 @@ sts2-cli-1228; described in docs/GAME_BACKEND.md, "Rules that live in the game's
 Checks: scripts/check_screens.py (every rule pressed), scripts/regress_engine.py 5, scripts/engine_regression.py,
 scripts/audit_actions.py, scripts/audit_events.py, scripts/audit_encounters.py.
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-rules.patch   then build -c Release.
-diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli-1228/src/Sts2Headless/RunSimulator.cs
---- sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs	2026-12-24 15:40:27.373165700 +0900
-+++ sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:14:19.350250300 +0900
+diff -ruN -x bin -x obj sts2-cli-base/src/Sts2Headless/RunSimulator.cs sts2-cli-1228/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-base/src/Sts2Headless/RunSimulator.cs	2026-12-28 12:44:09.743841100 +0900
++++ sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 12:44:09.916885400 +0900
 @@ -40,7 +40,7 @@
  /// </summary>
  internal class InlineSynchronizationContext : SynchronizationContext
