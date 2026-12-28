@@ -55,7 +55,7 @@ the card never came; *none* repeats the look of the same network in 98% of 600 r
 The 16 cards of T4, drawn 2026-12-28 before any training of the pupil: the 82 cards in the order of how often the 215M network takes
 them without a promise (597 stored rewards), cut into four groups, four from each (numpy, seed 20261228): DRUM_OF_BATTLE, ONE_TWO_PUNCH,
 SECOND_WIND, VICIOUS | BODY_SLAM, MANGLE, THUNDERCLAP, TREMBLE | BLUDGEON, SETUP_STRIKE, SHRUG_IT_OFF, STAMPEDE | FIGHT_ME, NOT_YET,
-PERFECTED_STRIKE, UNMOVABLE. In the pupil's training they lie in the practice decks as often as the others, never with the mark of a promise or its bonus.
+PERFECTED_STRIKE, UNMOVABLE. In the pupil's training a run is never told that it promised one of them, and no run starts with a promised card (change of 13:30 below).
 
 T2 to T5 share one 5% error (Holm). Card by card: the 82 costs shrunk toward their mean, "surely costly" by Benjamini-Hochberg at 10%.
 
@@ -64,3 +64,8 @@ under none / own / on: *own* lies on the line of T2 (-0.02 points, -1.4 to +1.4)
 
 Changes: 2026-12-28 11:25, before any run: *loud:1.5* and *loud:2* added to the pilot. On 433 stored offers (415M network, CPU, no run played) a promised card
 that the network takes in under 1% without a promise is its first choice in 37% with the trained strength of the mark, 77% at 1.5 and 91% at 2.
+
+2026-12-28 13:30, before any run of the pupil and while the pilot ran, no number of it read: **no practice run starts with a promised card any more**. Until 440M
+half of the promised practice runs (12.5% of the fresh runs) had the card in the starting deck; from 440M on every fresh run starts with the game's
+own 11 cards, and the pupil never has anything else. For T4 this means that a held-out card is also practised less than a promised one,
+which makes the test harder, never easier. Evaluations never had free cards.
