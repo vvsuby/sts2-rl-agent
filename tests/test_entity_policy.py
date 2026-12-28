@@ -303,6 +303,21 @@ def test_route_summary_counts_rooms_to_the_boss():
     assert r[(0, 1)]["len"] == 2 and r[("here", 0, 1)]["len"] == 1  # the boss (row 9) is off the map: 0
 
 
+def test_rooms_marked_by_fur_coat_reach_the_map_tokens():
+    """12-28: every enemy there has 1 HP; the game shows the marks, the network was not told."""
+    from sts2_env.game.entities import encode_entities, stat_rows
+    from sts2_env.game.env import route_summary
+    node = lambda c, r, kind, kids, **k: {"col": c, "row": r, "type": kind, "children": [{"col": a, "row": b} for a, b in kids], **k}
+    r = route_summary({"rows": [[node(0, 1, "Monster", [(0, 2)], marked=True), node(1, 1, "Monster", [(0, 2), (1, 2)], marked=None)],
+                                [node(0, 2, "Elite", [(0, 9)], marked=True), node(1, 2, "Monster", [(0, 9)])]]})
+    assert (r[(0, 1)]["Marked"], r[(0, 1)]["here"]) == ((2, 2), 1) and (r[(1, 1)]["Marked"], r[(1, 1)]["here"]) == ((0, 1), 0)
+    s = {"decision": "map_select", "context": {}, "player": {"hp": 50, "max_hp": 80}, "choices": [{"col": c, "row": 1, "type": "Monster"} for c in (0, 1)],
+         "route_choices": {(c, 1): r[(c, 1)] for c in (0, 1)}}
+    e = encode_entities(s, legal_actions(s))
+    seen = [{n for n in ("mark:here", "mark:most", "mark:fewest") if set(stat_rows(n)) <= {int(x) for x in row}} for t, row in zip(e["tok_type"], e["tok_stat"]) if t == 10]
+    assert seen == [{"mark:here", "mark:most", "mark:fewest"}, {"mark:most"}]
+
+
 def test_a_selection_that_gives_cards_up_is_told_apart():
     """12-28: Toasty Mittens' "Choose a card to Exhaust" looked like Headbutt's "put a card on top of your Draw Pile"."""
     from sts2_env.game.entities import GIVES_UP, NUM3
@@ -633,6 +648,35 @@ def test_forecast_counts_strikes_calculated_block_and_the_end_of_the_turn():
     assert abs(f[1][3] * 30 - 10) < 1e-5 and abs(f[1][4] * 30 - 2) < 1e-5 and lost[1] == 4  # block: no Orichalcum any more
     assert f[2][1] == 0 and lost[2] == 4  # Weak: 7 + 7 - 10
     assert f[3][0] == 0 and f[3][1] == 0  # no energy left for a strike
+
+
+def test_forecast_counts_block_that_depends_on_the_turn():
+    """12-28: Evil Eye blocks twice once a card was exhausted this turn (the game's gold rim); Rage blocks for every Attack;
+    Fisticuffs' block is a card's block: Dexterity and Frail change it."""
+    skill = {"id": "CARD.EVIL_EYE", "can_play": True, "type": "Skill", "target_type": "Self", "cost": 1}
+    hit = {"can_play": True, "type": "Attack", "target_type": "AnyEnemy", "cost": 1, "damage_by_target": [{"target_index": 0, "damage": 7}]}
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player": {"hp": 50, "max_hp": 80, "block": 0},
+         "player_powers": [{"name": "Rage", "amount": 3}, {"name": "Dexterity", "amount": 2}, {"name": "Frail", "amount": 1}],
+         "enemies": [{"index": 0, "hp": 40, "max_hp": 40, "intents": [{"type": "Attack", "damage": 30}]}],
+         "hand": [{"index": 0, **skill, "stats": {"block": 7}}, {"index": 1, **skill, "stats": {"golden": 1, "block": 7}},
+                  {"index": 2, "id": "CARD.BASH", **hit, "stats": {"damage": 7}}, {"index": 3, "id": "CARD.FISTICUFFS", **hit, "stats": {"damage": 7}}]}
+    assert [round(float(_forecasts(s)[i][3]) * 30, 3) for i in range(4)] == [7, 14, 3, 9.75]
+
+
+def test_forecast_counts_the_block_of_relics_and_feel_no_pain():
+    """12-28: five relics made 84% of the wrong forecasts of block."""
+    relic = lambda n, block, **k: {"id": "RELIC." + n, "name": n, "vars": {"Block": block}, **k}
+    card = lambda i, n, kind, cost, **k: {"index": i, "id": "CARD." + n, "can_play": True, "type": kind, "target_type": "Self", "cost": cost, **k}
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player_powers": [{"name": "Feel No Pain", "amount": 4}],
+         "player": {"hp": 50, "max_hp": 80, "block": 0, "relics": [relic("DAUGHTER_OF_THE_WIND", 1), relic("ORNAMENTAL_FAN", 4, counter=1), relic("TUNING_FORK", 7, counter=9),
+                                                                   relic("INTIMIDATING_HELMET", 4), relic("PERMAFROST", 7)]},
+         "enemies": [{"index": 0, "hp": 40, "max_hp": 40, "intents": [{"type": "Attack", "damage": 90}]}],
+         "hand": [card(0, "BASH", "Attack", 2), card(1, "ANGER", "Attack", 0, stats={"replays": 1}), card(2, "TREMBLE", "Skill", 1, keywords=["Exhaust"]),
+                  card(3, "INFLAME", "Power", 1), card(4, "SECOND_WIND", "Skill", 1, stats={"block": 5})]}
+    block = lambda: [round(float(_forecasts(s)[i][3]) * 30, 3) for i in range(5)]
+    assert block() == [1 + 4, 2 + 4, 7 + 4, 7, 7 + 2 * 5 + 2 * 4]  # Bash; Anger twice: the third Attack; the tenth Skill, exhausted; the first Power; two cards exhausted
+    s["player"]["relics"][4]["used"] = True
+    assert block()[3] == 0
 
 
 def test_forecast_and_tokens_count_a_card_that_is_carried_out_twice():

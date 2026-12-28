@@ -198,6 +198,20 @@ agent cannot: potions outside fights, a Foul Potion for a merchant, leaving a re
 `patches/sts2-cli-v115.patch` carries the host over to game v0.115.0 (the names the network knows are kept where v0.115 only
 renamed a move or a number). The runs of the two versions are different runs for the same seed: compare sets of seeds only.
 
+`patches/sts2-cli-memory.patch` (12-28, engine `sts2-cli-115e`) tells what a player sees or remembers and the engine did not say. The
+network has no memory: what it is not told now it does not know.
+
+| What | How it is told | Whom it concerns |
+|---|---|---|
+| the gold rim of a card in hand: its condition is met | `golden` in the card's stats | Evil Eye (blocks twice once a card was exhausted this turn), Forgotten Ritual |
+| what Mad Science (event Tinker Time) became | only the numbers of its type and its rider; before, those of all nine cards it could be | 12% of the final decks |
+| a relic without a sign on its icon has done its work for this turn or fight | `used` | Music Box, Permafrost, Ruined Helmet, Centennial Puzzle, Lava Lamp, Demon Tongue |
+| Attacks played this turn; block given this turn | `shown` of the powers Juggling and Skittish | |
+| the rooms that Fur Coat marks (every enemy there has 1 HP) | `marked` in `get_map`; per route the fewest and the most (`route_summary`) | |
+
+`env.py` asks for the map again when Golden Compass or Fur Coat is taken: they change the map of the act they are found in, and the
+network saw the routes of the old one for all of act 2.
+
 ## Action mapping
 
 | Decision | Slots | Sends |

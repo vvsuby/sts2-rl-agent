@@ -167,17 +167,17 @@ def _merge_routes(rs: list) -> dict | None:
     rs = [r for r in rs if r]
     if not rs:
         return None
-    out = {k: (min(r[k][0] for r in rs), max(r[k][1] for r in rs)) for k in rs[0] if k != "len"}
+    out = {k: (min(r[k][0] for r in rs), max(r[k][1] for r in rs)) for k, v in rs[0].items() if isinstance(v, tuple)}
     out["len"] = max(r["len"] for r in rs)
     return out
 
 
-ROUTE_KINDS = ("RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure")
+ROUTE_KINDS = ("RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure", "Marked")  # Marked: Fur Coat's rooms (12-28), of any kind
 
 
 def route_summary(m: dict) -> dict:
     """For each node of a get_map reply: min / max rooms of each kind on its routes to the boss
-    (itself included) and its floors to go; ("here", col, row) = the same from the node's children."""
+    (itself included), its floors to go and "here", its own mark; ("here", col, row) = the same from the node's children."""
     nodes = {(n["col"], n["row"]): n for row in m.get("rows") or [] for n in row}
     memo: dict = {}
 
@@ -188,8 +188,9 @@ def route_summary(m: dict) -> dict:
                 memo[key] = {**{k: (0, 0) for k in ROUTE_KINDS}, "len": 0}
             else:
                 kids = _merge_routes([walk((c["col"], c["row"])) for c in n.get("children") or []]) or                     {**{k: (0, 0) for k in ROUTE_KINDS}, "len": 0}
-                own = {k: (kids[k][0] + (n.get("type") == k), kids[k][1] + (n.get("type") == k)) for k in ROUTE_KINDS}
-                memo[key] = {**own, "len": kids["len"] + 1}
+                marked = bool(n.get("marked"))
+                own = {k: tuple(x + (marked if k == "Marked" else n.get("type") == k) for x in kids[k]) for k in ROUTE_KINDS}
+                memo[key] = {**own, "len": kids["len"] + 1, "here": int(marked)}
         return memo[key]
 
     out = {key: walk(key) for key in nodes}
@@ -503,7 +504,7 @@ class STS2GameEnv(gymnasium.Env):
         self._purpose: str | None = None  # what the next card selection is for (observation v3)
         self._opener: str | None = None
         self._route: dict | None = None   # route summary of this act's map, by node
-        self._route_act, self._pos = None, None
+        self._route_act, self._route_relics, self._pos = None, None, None
         self._set_state(state)
         p = state.get("player") or {}
         self._prev_total_floor = self.total_floor
@@ -852,10 +853,11 @@ class STS2GameEnv(gymnasium.Env):
         if resp.get("type") == "error":
             if resp.get("error_code") == "combat_turn_timeout":
                 raise GameEngineError(f"combat_turn_timeout: {resp.get('message')}")
-            self._note_fallback(f"engine rejected {cmd.get('action')}: {resp.get('message')}")
+            first = resp.get("message")
+            self._note_fallback(f"engine rejected {cmd.get('action')}: {first}")
             resp = self._client.request(fallback_command(before))
             if resp.get("type") == "error":
-                raise GameEngineError(f"fallback rejected too: {resp.get('message')}")
+                raise GameEngineError(f"fallback rejected too: {resp.get('message')} (first: {first})")
         elif (
             cmd.get("action", "").startswith("buy_")
             and resp.get("decision") == "shop"
@@ -935,11 +937,14 @@ class STS2GameEnv(gymnasium.Env):
         if d == "card_select":
             s["select_purpose"] = PROMPTS.get((s["prompt"] or "").split(".")[0]) if "prompt" in s else self._purpose
             s["select_opener"] = self._opener
-        if d == "map_select" and self._route_act != self._act and self._client is not None and self._client.alive:
+        # Two relics change the map of the act they are found in: Golden Compass makes another one (until 12-28 the network then
+        # saw the old one's routes for all of act 2), Fur Coat marks rooms.
+        relics = [r["id"] for r in (s.get("player") or {}).get("relics") or [] if r.get("id") in ("RELIC.GOLDEN_COMPASS", "RELIC.FUR_COAT")]
+        if d == "map_select" and (self._route_act, self._route_relics) != (self._act, relics) and self._client is not None and self._client.alive:
             try:
                 m = self._client.request({"cmd": "get_map"})
                 if m.get("type") == "map":
-                    self._route, self._route_act = route_summary(m), self._act
+                    self._route, self._route_act, self._route_relics = route_summary(m), self._act, relics
             except GameEngineError:  # a missing map only leaves the extras at zero
                 self._route = None
         if self._route is None or self._route_act != self._act:

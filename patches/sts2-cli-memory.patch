@@ -1,0 +1,287 @@
+What a player sees or remembers and the engine did not say (12-28), on top of patches/sts2-cli-v115.patch (engine folder sts2-cli-115e). RunSimulator.cs, Tokens.cs:
+- a card of the hand whose rim the game shows in gold has "golden" in its stats (Evil Eye, Forgotten Ritual: a card was exhausted this turn);
+- Mad Science (the event Tinker Time) carries the numbers of what it became, not those of all nine cards it could be;
+- the six relics that work once a turn or once a fight without a sign on their icon (Music Box, Permafrost, Ruined Helmet, Centennial Puzzle, Lava Lamp,
+  Demon Tongue) are "used" when they have; Skittish shows 0 after its block of the turn, Juggling the Attacks played this turn;
+- get_map marks the rooms of Fur Coat;
+- the forecast of a card's block knows Evil Eye's second time, Rage, Feel No Pain, Dexterity and Frail for Fisticuffs, and the five relics that give block for
+  a card played (exact for 98.9% of 13,816 cards, 90.2% before; scripts' twin: sts2_env/game/entities.py);
+- set_player gives relics the game's own way; an event option may take 20 s to finish, not 3 (fresh engines beside 87 others).
+Checks: scripts/check_tokens.py, scripts/regress_engine.py 5, scripts/engine_regression.py, scripts/audit_actions.py, scripts/audit_events.py.
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-memory.patch   then build -c Release.
+diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-115e/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-115d/src/Sts2Headless/RunSimulator.cs	2026-12-28 13:20:11.816659800 +0900
++++ sts2-cli-115e/src/Sts2Headless/RunSimulator.cs	2026-12-28 22:20:46.761085900 +0900
+@@ -393,18 +393,11 @@
+ 
+             if (args.TryGetValue("relics", out var relicsEl))
+             {
+-                var list = GetBackingList<RelicModel>(player, "_relics");
+-                if (list != null)
+-                {
+-                    list.Clear();
+-                    foreach (var rEl in relicsEl.EnumerateArray())
+-                    {
+-                        var id = rEl.GetString();
+-                        if (id == null) continue;
+-                        var model = ModelDb.GetById<RelicModel>(new ModelId("RELIC", id));
+-                        if (model != null) list.Add(model.ToMutable());
+-                    }
+-                }
++                // By the game's own way: a relic without an owner broke the run at its first hook (12-28).
++                foreach (var r in player.Relics.ToList()) player.RemoveRelicInternal(r, silent: true);
++                foreach (var rEl in relicsEl.EnumerateArray())
++                    if (rEl.GetString() is { } id && ModelDb.GetById<RelicModel>(new ModelId("RELIC", id)) is { } model)
++                        player.AddRelicInternal(model.ToMutable(), silent: true);
+             }
+             if (args.TryGetValue("deck", out var deckEl))
+             {
+@@ -2172,7 +2165,7 @@
+                 ["cards"] = bundle.Select(card =>
+                 {
+                     var stats = new Dictionary<string, object?>();
+-                    try { foreach (var dv in card.DynamicVars.Values) stats[VarName(dv, card)] = (int)dv.BaseValue; } catch { }
++                    try { foreach (var dv in Vars(card)) stats[VarName(dv, card)] = (int)dv.BaseValue; } catch { }
+                     var bkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+                     return new Dictionary<string, object?>
+                     {
+@@ -2222,7 +2215,7 @@
+             var cards = rewardCards.Select((cr, i) =>
+             {
+                 var stats = new Dictionary<string, object?>();
+-                try { foreach (var dv in cr.Card.DynamicVars.Values) stats[VarName(dv, cr.Card)] = (int)dv.BaseValue; } catch { }
++                try { foreach (var dv in Vars(cr.Card)) stats[VarName(dv, cr.Card)] = (int)dv.BaseValue; } catch { }
+                 var rrkws = cr.Card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+                 return new Dictionary<string, object?>
+                 {
+@@ -2261,7 +2254,7 @@
+             var opts = _cardSelector.PendingOptions.Select((card, i) =>
+             {
+                 var stats = new Dictionary<string, object?>();
+-                try { foreach (var dv in card.DynamicVars.Values) stats[VarName(dv, card)] = (int)dv.BaseValue; } catch { }
++                try { foreach (var dv in Vars(card)) stats[VarName(dv, card)] = (int)dv.BaseValue; } catch { }
+                 var selkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+                 return new Dictionary<string, object?>
+                 {
+@@ -2492,6 +2485,11 @@
+             ["amount"] = pw.Amount,
+         };
+         try { if (pw.DisplayAmount != pw.Amount) info["shown"] = pw.DisplayAmount; } catch { }
++        if (pw is SkittishPower { HasGainedBlockThisTurn: true }) info["shown"] = 0;  // once a turn
++        // Juggling copies the third Attack of a turn: a player counts them, the network remembers nothing (12-28).
++        if (pw is JugglingPower && pw.Owner?.Player is { } me)
++            info["shown"] = CombatManager.Instance.History.CardPlaysStarted.Count(e =>
++                e.CardPlay.Card.Type == CardType.Attack && e.CardPlay.Player == me && e.HappenedThisTurn(me.Creature.CombatState));
+         return info;
+     }
+ 
+@@ -2501,6 +2499,16 @@
+     private static string VarName(MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVar v, CardModel c) =>
+         v.Name != "HitCount" ? v.Name.ToLowerInvariant() : NewHitCount.Contains(c.Id.Entry) ? "hits" : "repeat";
+ 
++    // The numbers of a card that say something about it. Mad Science (the event Tinker Time) carries those of all nine cards it can be: the
++    // network could not tell which one it held, and took an attack for one that blocks as well (12-28). What is left tells the nine apart.
++    private static IEnumerable<MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVar> Vars(CardModel c) =>
++        c is not MegaCrit.Sts2.Core.Models.Cards.MadScience m ? c.DynamicVars.Values : c.DynamicVars.Values.Where(v => v.Name switch
++        {
++            "Damage" => m.TinkerTimeType == CardType.Attack,
++            "Block" => m.TinkerTimeType == CardType.Skill,
++            _ => v.Name.StartsWith(m.TinkerTimeRider.ToString(), StringComparison.Ordinal),  // SappingWeak, ViolenceHits ...
++        });
++
+     // Moves that v0.115 only renamed (Rocket, Tunneler; Infested Prism strikes twice in a row now), by the names the network knows.
+     private static readonly Dictionary<string, string> OldMoves = new() { ["CALCULATING_MOVE"] = "TARGETING_RETICLE_MOVE", ["PRECISE_SMASH_MOVE"] = "PRECISION_BEAM_MOVE", ["ROCKET_CLAW_MOVE"] = "LASER_MOVE", ["FROM_BELOW_MOVE"] = "BELOW_MOVE", ["JAB_MOVE_2"] = "JAB_MOVE" };
+     private static string? MoveName(string? id) => id != null && OldMoves.TryGetValue(id, out var old) ? old : id;
+@@ -2585,11 +2593,13 @@
+             if (plays > 1) stats["replays"] = plays - 1;  // the first, for only so many numbers of a card fit into its token
+             try
+             {
++                // The gold rim: the card's condition is met (Evil Eye, Forgotten Ritual: a card was exhausted this turn). Nothing else says so.
++                if (c.ShouldGlowGold) stats["golden"] = 1;
+                 c.DynamicVars.ClearPreview();
+                 c.UpdateDynamicVarPreview(
+                     MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal,
+                     c.CurrentTarget, c.DynamicVars);
+-                foreach (var dv in c.DynamicVars.Values)
++                foreach (var dv in Vars(c))
+                 {
+                     stats[VarName(dv, c)] = (int)dv.PreviewValue;
+                 }
+@@ -2620,7 +2630,7 @@
+                             MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.MultiCreatureTargeting,
+                             tgt, c.DynamicVars);
+                         var tstats = new Dictionary<string, object?>(8);
+-                        foreach (var dv in c.DynamicVars.Values)
++                        foreach (var dv in Vars(c))
+                             tstats[VarName(dv, c)] = (int)dv.PreviewValue;
+ 
+                         // Per-hit damage = calculateddamage (override cards) or damage.
+@@ -2936,7 +2946,7 @@
+         var cards = _pendingCardReward.Cards.Select((c, i) =>
+         {
+             var stats = new Dictionary<string, object?>();
+-            try { foreach (var dv in c.DynamicVars.Values) stats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
++            try { foreach (var dv in Vars(c)) stats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
+             var crkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+             return new Dictionary<string, object?>
+             {
+@@ -3221,7 +3231,7 @@
+                             fresh.UpgradeInternal();
+                             fresh.FinalizeUpgradeInternal();
+                         }
+-                        foreach (var dv in fresh.DynamicVars.Values)
++                        foreach (var dv in Vars(fresh))
+                             stats[VarName(dv, fresh)] = (int)dv.BaseValue;
+                     }
+                 }
+@@ -3444,7 +3454,9 @@
+         var task = _pendingEventOptionTask;
+         if (task == null) return;
+ 
+-        var deadline = Environment.TickCount64 + 3000;
++        // 20 s, not 3: the first time an engine presses Amalgamator the work after the selection takes half a second of processor
++        // time, and with 88 engines starting at once it ran past 3 s in about 2% of them; the run was then thrown away (12-28)
++        var deadline = Environment.TickCount64 + 20000;
+         while (!task.IsCompleted)
+         {
+             _syncCtx.Pump();
+@@ -3453,7 +3465,7 @@
+                 (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted) || CrystalSpherePending)
+                 return;
+             if (Environment.TickCount64 >= deadline)
+-                throw new TimeoutException("Event option did not finish or reach a selection within 3 seconds");
++                throw new TimeoutException("Event option did not finish or reach a selection within 20 seconds");
+             Thread.Sleep(1);
+         }
+ 
+@@ -3471,7 +3483,7 @@
+     {
+         var task = _pendingOptionTask;
+         if (task == null) return false;
+-        var deadline = Environment.TickCount64 + 2000;
++        var deadline = Environment.TickCount64 + 20000;
+         while (!task.IsCompleted && Environment.TickCount64 < deadline)
+         {
+             _syncCtx.Pump();
+@@ -3564,7 +3576,7 @@
+             clone.FinalizeUpgradeInternal();
+ 
+             var stats = new Dictionary<string, object?>();
+-            try { foreach (var dv in clone.DynamicVars.Values) stats[VarName(dv, clone)] = (int)dv.BaseValue; } catch { }
++            try { foreach (var dv in Vars(clone)) stats[VarName(dv, clone)] = (int)dv.BaseValue; } catch { }
+ 
+             // Compare keywords before/after upgrade
+             var oldKws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToHashSet() ?? new();
+@@ -3615,7 +3627,7 @@
+     {
+         var c = (CardModel)model;
+         var stats = new Dictionary<string, object?>();
+-        try { foreach (var dv in c.DynamicVars.Values) stats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
++        try { foreach (var dv in Vars(c)) stats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
+         var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+         var card = new Dictionary<string, object?>
+         {
+@@ -3636,7 +3648,7 @@
+     {
+         var c = (CardModel)model;
+         var dstats = new Dictionary<string, object?>();
+-        try { foreach (var dv in c.DynamicVars.Values) dstats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
++        try { foreach (var dv in Vars(c)) dstats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
+         var dkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+         var dcard = new Dictionary<string, object?>
+         {
+@@ -3692,9 +3704,17 @@
+         try { if (r.ShowCounter) counter = r.DisplayAmount; } catch { }
+         // The game sets Disabled when a relic melts or is spent and does not save it: a loaded run showed it as working.
+         bool spent = r.IsMelted || r.IsUsedUp || r is MegaCrit.Sts2.Core.Models.Relics.LavaRock { HasTriggered: true };
+-        return (counter, spent ? MegaCrit.Sts2.Core.Entities.Relics.RelicStatus.Disabled : r.Status, r.IsUsedUp);
++        bool done = CombatManager.Instance.IsInProgress && Memories.TryGetValue(r.Id.Entry, out var field) && AccessTools.Field(r.GetType(), field)?.GetValue(r) is true;
++        return (counter, spent ? MegaCrit.Sts2.Core.Entities.Relics.RelicStatus.Disabled : r.Status, r.IsUsedUp || done);
+     }
+ 
++    // Relics that work once a turn or once a fight and show nothing on their icon: a player saw it happen, the network remembers nothing (12-28).
++    private static readonly Dictionary<string, string> Memories = new()
++    {
++        ["CENTENNIAL_PUZZLE"] = "_usedThisCombat", ["RUINED_HELMET"] = "_usedThisCombat", ["PERMAFROST"] = "_activatedThisCombat",
++        ["LAVA_LAMP"] = "_tookDamageThisCombat", ["MUSIC_BOX"] = "_wasUsedThisTurn", ["DEMON_TONGUE"] = "_triggeredThisTurn",
++    };
++
+     // The deck, the piles and the relics go out with every answer and hardly ever change (12-23: 80% of an answer, 90% of
+     // that as in the answer before): the text of each is kept beside what it was made from, and made anew when that differs.
+     private sealed class Written
+@@ -4676,6 +4696,8 @@
+                     ["children"] = children,
+                     ["visited"] = isVisited,
+                     ["current"] = isCurrent,
++                    // Fur Coat's mark: every enemy there has 1 HP. (Spoils Map marks the one Treasure all its routes meet at.)
++                    ["marked"] = point.Quests.Any(q => q is MegaCrit.Sts2.Core.Models.Relics.FurCoat) ? true : null,
+                 });
+             }
+             if (rowNodes.Count > 0)
+diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/src/Sts2Headless/Tokens.cs
+--- sts2-cli-115d/src/Sts2Headless/Tokens.cs	2026-12-28 13:20:11.813155500 +0900
++++ sts2-cli-115e/src/Sts2Headless/Tokens.cs	2026-12-28 22:20:46.760582700 +0900
+@@ -20,6 +20,7 @@
+     private const long Sentinel = 999_999_999;
+     private static readonly string[] CardTypes = { "Attack", "Skill", "Power", "Status", "Curse" }, Targets = { "AnyEnemy", "AllEnemies", "Self", "None" };
+     private static readonly string[] PotionTargets = { "AnyEnemy", "AllEnemies", "AnyPlayer", "None" };
++    private static readonly HashSet<string> OnPlayBlock = new() { "RELIC.DAUGHTER_OF_THE_WIND", "RELIC.ORNAMENTAL_FAN", "RELIC.TUNING_FORK", "RELIC.INTIMIDATING_HELMET", "RELIC.PERMAFROST" };
+     private static readonly HashSet<string> EndTurnBlock = new() { "RELIC.ORICHALCUM", "RELIC.FAKE_ORICHALCUM", "RELIC.RIPPLE_BASIN", "RELIC.CLOAK_CLASP" };
+     private static readonly Dictionary<string, (string Kind, int Base)> EndTurnInHand = new()
+     {
+@@ -380,9 +381,10 @@
+     private sealed class Forecast
+     {
+         private readonly IReadOnlyList<Data> _hand, _enemies;
+-        private readonly double _energy, _hp, _had, _plating, _drained, _burning, _now, _need;
++        private readonly double _energy, _hp, _had, _plating, _drained, _burning, _rage, _painless, _dexterity, _frail, _now, _need;
+         private readonly double[] _health, _planned;
+         private readonly List<(string Id, double Worth, bool Active)> _relics = new();
++        private readonly List<(string Id, double Worth, double Count, bool Used)> _onPlay = new();
+ 
+         public Forecast(Data s, Data p, IReadOnlyList<Data> hand, IReadOnlyList<Data> enemies)
+         {
+@@ -392,9 +394,14 @@
+             double Has(string name) => has.GetValueOrDefault(name);
+             (_plating, _drained) = (Has("Plating"), Has("Demise") - Has("Regen"));
+             _burning = Has("Constrict") + Has("Disintegration") + Has("Magic Bomb");
++            (_rage, _painless, _dexterity, _frail) = (Has("Rage"), Has("Feel No Pain"), Has("Dexterity"), Has("Frail") > 0 ? 0.75 : 1);
+             if (p.GetValueOrDefault("relics") is Texts relics)
+                 foreach (var r in relics.Items)
+-                    if (S(r.Of, "id") is { } id && EndTurnBlock.Contains(id)) _relics.Add((id, N(D(r.Of, "vars"), "Block"), S(r.Of, "status") == "Active"));
++                {
++                    if (S(r.Of, "id") is not { } id) continue;
++                    if (EndTurnBlock.Contains(id)) _relics.Add((id, N(D(r.Of, "vars"), "Block"), S(r.Of, "status") == "Active"));
++                    else if (OnPlayBlock.Contains(id)) _onPlay.Add((id, N(D(r.Of, "vars"), "Block"), N(r.Of, "counter"), B(r.Of, "used")));
++                }
+             _health = enemies.Select(e => EnemyHp(e).Hp).ToArray();
+             _planned = enemies.Select(e => Total(L(e, "intents"))).ToArray();
+             var (left, drain) = Ends(null, _had, 0, false, _planned.Sum());
+@@ -447,12 +454,25 @@
+             bool weak = N(stats, "weakpower") != 0 || S(c, "id") is "CARD.UPPERCUT" or "CARD.SHOCKWAVE";
+             double plays = 1 + N(stats, "replays");  // the damage above has them in it
+             double strength = plays * (N(stats, "enemystrength") - N(stats, "strengthloss"));
++            var kind = S(c, "type");
++            double exhausted = Words(c, "keywords").Contains("Exhaust") ? 1 : 0;
++            if (S(c, "id") == "CARD.SECOND_WIND") exhausted += _hand.Count(h => !ReferenceEquals(h, c) && S(h, "type") != "Attack");
+             double block = S(c, "id") switch
+             {
+-                "CARD.FISTICUFFS" => dealt,
++                "CARD.FISTICUFFS" => Math.Max(0, dealt + plays * _dexterity) * _frail,
+                 "CARD.SECOND_WIND" => N(stats, "block") * _hand.Count(h => !ReferenceEquals(h, c) && S(h, "type") != "Attack"),
++                "CARD.EVIL_EYE" when N(stats, "golden") != 0 => 2 * plays * N(stats, "block"),
+                 _ => plays * Or(N(stats, "block"), N(stats, "calculatedblock")),
+-            };
++            } + (kind == "Attack" ? plays * _rage : 0) + exhausted * _painless;
++            foreach (var (id, worth, count, used) in _onPlay)
++                block += worth * id switch
++                {
++                    "RELIC.DAUGHTER_OF_THE_WIND" => kind == "Attack" ? plays : 0,
++                    "RELIC.ORNAMENTAL_FAN" => kind == "Attack" ? Math.Floor((count + plays) / 3) : 0,
++                    "RELIC.TUNING_FORK" => kind == "Skill" ? Math.Floor((count + plays) / 10) : 0,
++                    "RELIC.INTIMIDATING_HELMET" => N(c, "cost") >= 2 ? plays : 0,
++                    _ => kind == "Power" && !used ? 1 : 0,  // Permafrost
++                };
+             double hits = 0;
+             for (int i = 0; i < _enemies.Count; i++)
+                 if (!killed[i]) hits += (weak || strength != 0) && (target < 0 || i == target) ? Attack(_enemies[i], weak, strength) : _planned[i];

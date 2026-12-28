@@ -323,6 +323,13 @@ END_TURN_IN_HAND = {"CARD.BURN": ("damage", 2), "CARD.DECAY": ("damage", 2), "CA
 
 
 END_TURN_BLOCK = {"RELIC.ORICHALCUM", "RELIC.FAKE_ORICHALCUM", "RELIC.RIPPLE_BASIN", "RELIC.CLOAK_CLASP"}  # _forecast
+# How often a relic gives its block when a card is played, from the card's type, how often it is carried out, its cost, the relic's
+# counter and whether it has done its work in this fight (12-28: these five made 84% of the wrong forecasts of block).
+ON_PLAY_BLOCK = {"RELIC.DAUGHTER_OF_THE_WIND": lambda kind, plays, cost, n, used: plays * (kind == "Attack"),
+                 "RELIC.ORNAMENTAL_FAN": lambda kind, plays, cost, n, used: (n + plays) // 3 * (kind == "Attack"),
+                 "RELIC.TUNING_FORK": lambda kind, plays, cost, n, used: (n + plays) // 10 * (kind == "Skill"),
+                 "RELIC.INTIMIDATING_HELMET": lambda kind, plays, cost, n, used: plays * (cost >= 2),
+                 "RELIC.PERMAFROST": lambda kind, plays, cost, n, used: kind == "Power" and not used}
 WEAKENS = {"CARD.UPPERCUT", "CARD.SHOCKWAVE"}  # they apply Weak under another name than "weakpower"
 
 
@@ -340,13 +347,20 @@ def _plays(c: dict) -> int:
     return 1 + ((c.get("stats") or {}).get("replays") or 0)
 
 
-def _block_of(c: dict, strikes: dict, hand: dict) -> float:
-    stats = c.get("stats") or {}
+def _block_of(c: dict, strikes: dict, hand: dict, has: dict, relics: list) -> float:
+    """Block gained by playing *c*: its own, and what powers and relics add."""
+    stats, plays, kind, exhausted = c.get("stats") or {}, _plays(c), c.get("type"), int("Exhaust" in (c.get("keywords") or []))
+    block = (stats.get("block") or stats.get("calculatedblock") or 0) * plays
     if c.get("id") == "CARD.FISTICUFFS":
-        return sum(strikes.values())
-    if c.get("id") == "CARD.SECOND_WIND":  # for each card it exhausts (12-24: announced as for one); a second time finds none
-        return (stats.get("block") or 0) * sum(h is not c and h.get("type") != "Attack" for h in hand.values())
-    return (stats.get("block") or stats.get("calculatedblock") or 0) * _plays(c)
+        block = max(0, sum(strikes.values()) + plays * has.get("Dexterity", 0)) * (0.75 if has.get("Frail", 0) > 0 else 1)
+    elif c.get("id") == "CARD.SECOND_WIND":  # for each card it exhausts (12-24: announced as for one); a second time finds none
+        others = sum(h is not c and h.get("type") != "Attack" for h in hand.values())
+        block, exhausted = (stats.get("block") or 0) * others, exhausted + others
+    elif c.get("id") == "CARD.EVIL_EYE" and stats.get("golden"):  # its gold rim: a card was exhausted this turn (12-28)
+        block *= 2
+    for times, worth, n, used in relics:
+        block += worth * times(kind, plays, c.get("cost") or 0, n, used)
+    return block + (plays * has.get("Rage", 0) if kind == "Attack" else 0) + exhausted * has.get("Feel No Pain", 0)
 
 
 def _attack(e: dict, weak: bool, strength: float) -> float:
@@ -374,6 +388,7 @@ def _forecast(state: dict, cards: dict, enemies: dict):
     plating, drained = has.get("Plating", 0), has.get("Demise", 0) - has.get("Regen", 0)
     burning = sum(has.get(k, 0) for k in ("Constrict", "Disintegration", "Magic Bomb"))
     relics = [(r["id"], (r.get("vars") or {}).get("Block") or 0, r.get("status") == "Active") for r in p.get("relics") or [] if r.get("id") in END_TURN_BLOCK]
+    on_play = [(ON_PLAY_BLOCK[r["id"]], (r.get("vars") or {}).get("Block") or 0, r.get("counter") or 0, bool(r.get("used"))) for r in p.get("relics") or [] if r.get("id") in ON_PLAY_BLOCK]
     hurts = [h for h in cards.values() if h.get("id") in END_TURN_IN_HAND]
     health = {i: enemy_hp(e)[0] for i, e in enemies.items()}
     planned = {i: _total(e.get("intents") or []) for i, e in enemies.items()}
@@ -423,7 +438,7 @@ def _forecast(state: dict, cards: dict, enemies: dict):
         plays = _plays(c)
         strength = plays * ((stats.get("enemystrength") or 0) - (stats.get("strengthloss") or 0))
         aimed = ({args["target_index"]} if "target_index" in args else enemies) if weak or strength else ()
-        block = _block_of(c, by, cards)
+        block = _block_of(c, by, cards, has, on_play)
         hits = sum(_attack(e, weak, strength) if i in aimed else planned[i] for i, e in enemies.items() if i not in killed)
         left, drain = ends(played, had + block, plays * (stats.get("platingpower") or 0), c.get("type") == "Attack", hits)
         then = max(0.0, max(0.0, left) + drain) + plays * (stats.get("hploss") or 0)
@@ -693,9 +708,11 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     offer: dict[tuple, int] = {}
     if d == "map_select":
         for k, ch in enumerate(state.get("choices") or []):
+            r = (state.get("route_choices") or {}).get((ch.get("col"), ch.get("row"))) or {}
+            fewest, most = r.get("Marked", (0, 0))
             offer[("map", ch.get("col"), ch.get("row"))] = tk.add(
                 "map", f"node:{ch.get('type')}", [_n(ch.get("col"), 7), _n(ch.get("row"), 16), _n(k, 5)],
-                v3=_route_feats((state.get("route_choices") or {}).get((ch.get("col"), ch.get("row")))))
+                v3=_route_feats(r), stats=_numbers({"here": r.get("here"), "most": most, "fewest": fewest}, "mark:"))
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
             offer[("card", c.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), selected=c.get("index", k) in selected))
