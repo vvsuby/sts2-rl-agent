@@ -1,6 +1,7 @@
 """Tables from the runs of scripts/eval_promise.py: what a promised card costs and what it brings, pooled and card by card.
 
     python scripts/promise_table.py RUNS.jsonl.gz [LOOK.json] [--cards] [--curve steer:2:0,steer:4:0] [--draws 4000] [--check]
+                                    [--hold-out configs/promise_hold_out.json]
 
 LOOK.json (a results file of the same network and seeds without a promise) stands in for the condition "none".
 use    share of the run's fights in which the named card was played (0 if it was never held): what "the deck is built around it" means
@@ -10,6 +11,7 @@ cost   wins minus the wins of the same seeds without a promise, in points
 Intervals: 95% from a bootstrap over seeds (a seed is played with several cards and conditions, which stay together).
 chord  cost of "own" minus the point on the straight line none - on at its held share: above 0 = choosing the moment is worth something
 curve  cost of "own" minus the cost of steering at the same use (straight line between the two settings around it)
+--hold-out  test T4: what the mark of a promise does for cards never promised in training, against the other cards of their group
 --check only the stop rules of docs/PROMISE_TEST.md: engine errors, "own" = "on" where the card never came, "none" = the look of the same network
 """
 import argparse
@@ -67,6 +69,22 @@ def show(x, unit=""):
     return f"{x[0]:+.2f}{unit} [{lo:+.2f}, {hi:+.2f}]"
 
 
+def hold_out(runs, none, path, draws):
+    """T4 of docs/PROMISE_TEST.md. Gain = use (or held) with the promise less without it, a card's mean over its runs; the groups count equally. Chance: as many
+    cards of each group drawn at random, as if the held-out cards were cards like the others."""
+    h = json.load(open(path, encoding="utf-8"))
+    for what, i, j in (("use", 2, 7), ("held", 3, 6)):
+        gain = {k: (t[:, i] - t[:, j]).mean() for g in h["groups"] for k in g if len(t := rows(runs, none, "own", {k}))}
+        groups = [[k for k in g if k in gain] for g in h["groups"]]
+        side = lambda new, inside: [np.mean([gain[k] for k in g if (k in new) == inside]) for g in groups]
+        ratio = lambda new: sum(side(new, True)) / sum(side(new, False))
+        real, rng = set(h["held_out"]), np.random.default_rng(0)
+        by_chance = np.array([ratio({k for g in groups for k in rng.choice(g, len(real & set(g)), replace=False)}) for _ in range(draws)])
+        print(f"T4 by {what}: the {len(real)} new cards gain {np.mean(side(real, True)):.1f}, the trained cards of their groups {np.mean(side(real, False)):.1f} points: ratio {ratio(real):.2f}"
+              f" (random cards {np.percentile(by_chance, 2.5):.2f} to {np.percentile(by_chance, 97.5):.2f}, as low as this in {np.mean(by_chance <= ratio(real)):.1%}); by group "
+              + ", ".join(f"{a:.0f}/{b:.0f}" for a, b in zip(side(real, True), side(real, False))))
+
+
 def check(path, look):
     raw = list(map(json.loads, gzip.open(path, "rt", encoding="utf-8")))
     runs, looked = {(r["seed"], r["card"], r["cond"]): r for r in raw}, {int(r["seed"]): r for r in json.load(open(look, encoding="utf-8"))["results"]} if look else {}
@@ -85,6 +103,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs"), ap.add_argument("look", nargs="?")
     ap.add_argument("--cards", action="store_true"), ap.add_argument("--curve"), ap.add_argument("--draws", type=int, default=4000), ap.add_argument("--check", action="store_true")
+    ap.add_argument("--hold-out")
     a = ap.parse_args()
     if a.check:
         return check(a.runs, a.look)
@@ -112,6 +131,8 @@ def main():
         lo, hi = a.curve.split(",")
         w = (m["own"]["use"] - m[lo]["use"]) / (m[hi]["use"] - m[lo]["use"])
         print(f"curve: own minus steering at the same use (between {lo} and {hi}, weight {w[0]:.2f})", show(m["own"]["cost"] - (1 - w) * m[lo]["cost"] - w * m[hi]["cost"]))
+    if a.hold_out:
+        hold_out(runs, none, a.hold_out, a.draws)
     if a.cards:
         cards = sorted({k for _, k, _ in runs if k})
         by = {c: {k: rows(runs, none, c, {k}) for k in cards} for c in table}

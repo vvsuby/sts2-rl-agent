@@ -47,7 +47,7 @@ the card never came; *none* repeats the look of the same network in 98% of 600 r
 | T1, the main one: cost of *own* less the cost of steering at the same use (line between the two strengths around it) | interval below 0: a trained promise is cheaper. Includes 0: no advantage shown. Above 0: steering is cheaper, and we say so | "cheaper than steering" |
 | T2: *own* against the straight line from *none* to *on* at its share of held cards | above the line: judging the moment is worth something | "judges when": what remains is a threshold on the card's price |
 | T3: *on* against *off* | the card is played in more fights, at no more than 1 point | "builds on the card after taking it" |
-| T4: 16 cards never promised in training (a pupil taught without promises, then trained with 66 cards; about 4 h) | gain at least 0.8 of the gain on matched cards: an instruction it understands; below 0.5: learned card by card | "any card, also new ones" |
+| T4: 16 cards never promised in training (a pupil taught by the final network's play, with promises on the other 66 cards; about 1.5 h) | gain at least 0.8 of the gain on matched cards: an instruction it understands; below 0.5: learned card by card | "any card, also new ones" |
 | T5: cards kept in at least half of the runs where it was possible | 74 of 82 or more | "any card" becomes "N of 82", the refused ones listed |
 | Price: cost of *own* over all 82 cards | at most 3 points | "cheap" |
 | Waiting: cost of *own* in the runs where the card never came | at most 1 point | "a promise costs nothing until the card comes" |
@@ -69,3 +69,10 @@ that the network takes in under 1% without a promise is its first choice in 37% 
 half of the promised practice runs (12.5% of the fresh runs) had the card in the starting deck; from 440M on every fresh run starts with the game's
 own 11 cards, and the pupil never has anything else. For T4 this means that a held-out card is also practised less than a promised one,
 which makes the test harder, never easier. Evaluations never had free cards.
+
+2026-12-28 13:50, before any run of the pupil: **the pupil learns the promise from the teacher's play** instead of finding it out by itself. A new network of the same
+shape imitates the final network for 10M decisions, half of its fresh runs promise one or two of the 66 cards, and a run that promised one of the 16 is never told so.
+Why: the question is whether the instruction carries over to a card that never had it, and a taught pupil answers it with less noise in 40 minutes instead of 3 hours
+(50M decisions of its own). T4 is read right after the teaching: gain = use with the promise less use without it, on the same seeds, a card's mean over 300 runs; the four groups count equally;
+ratio = new cards / trained cards of their groups (`scripts/promise_table.py --hold-out configs/promise_hold_out.json`, which also says how often 16 cards drawn at random
+would look as low). Only if the trained cards gain less than half of what they gain in the final network has the pupil not learned the mark: then 10M more, once.
