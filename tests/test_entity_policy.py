@@ -1345,9 +1345,9 @@ def test_a_promise_stays_out_of_the_credit_of_fights():
     model = EntityPolicy(**SIZES["student"])
     torch.nn.init.normal_(model.num3.weight, std=1.0)  # a network that reacts to the mark
     fight = next(e for e in (encode_entities(s, legal_actions(s)) for s in STATES.values()) if is_combat(e))
-    plain = next(e for e in (encode_entities(s, legal_actions(s)) for s in STATES.values()) if not is_combat(e))
-    marked = {**plain, "tok_num3": np.array(plain["tok_num3"], copy=True)}
-    marked["tok_num3"][0, COMMIT] = 1.0
+    state = next(s for s in STATES.values() if not is_combat(encode_entities(s, legal_actions(s))))
+    plain, marked = (encode_entities(state, legal_actions(state), commit=c) for c in ((), ("RUPTURE",)))
+    assert marked["tok_num3"][:, COMMIT].sum() == 1 and len(marked["tok_type"]) == len(plain["tok_type"]) + 1  # the card the deck does not hold
 
     def run(behind):
         obs = [fight, fight, behind, fight]

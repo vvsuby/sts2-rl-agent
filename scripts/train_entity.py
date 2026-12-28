@@ -36,7 +36,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from sts2_env.game.entities import COMMIT, KEEP_ALIVE, NUMS
+from sts2_env.game.entities import COMMIT, KEEP_ALIVE, NUMS, TYPES
 from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, in_fight, mixed_log_softmax,
                                         n_params, raised, to_card)
 from sts2_env.game.rollout_worker import OPTION, OPTIONS, flatten, is_combat
@@ -692,10 +692,11 @@ def _promise_free_ends(model, trajs, obs: Flat, amp, n: int = 1024) -> int:
         for i in range(0, len(first), n):
             part = np.array(first[i:i + n])
             b = obs.batch(part)
-            on = (b["tok_num3"][..., COMMIT] != 0).any(1).cpu().numpy()
-            if on.any():
-                b["tok_num3"] = b["tok_num3"].clone()
-                b["tok_num3"][..., COMMIT] = 0
+            mark = b["tok_num3"][..., COMMIT] != 0
+            on = mark.any(1).cpu().numpy()
+            if on.any():  # without the mark, and without the token of a promised card the deck does not hold (count 0)
+                b["tok_mask"] = b["tok_mask"] & ~(mark & (b["tok_type"] == TYPES.index("deck")) & (b["tok_num"] == 0).all(-1))
+                b["tok_num3"] = b["tok_num3"].masked_fill(torch.arange(b["tok_num3"].shape[-1], device=mark.device) == COMMIT, 0.0)
                 for j, v in zip(part[on], model(b)[1].float().cpu().numpy()[on]):
                     steps[j]["plain"] = float(v)
                 marked += int(on.sum())
