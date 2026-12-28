@@ -95,9 +95,9 @@ show which two steering strengths lie around the use of *own*; the numbers of th
 than *own*, the pair whose line gives the lowest cost at the use of *own* (the best that steering can do), chosen on A-dev and fixed before the first test seed is played.
 
 2026-12-28 15:22, before any run of A-dev, two additions:
-1. **Which network is the final one** is settled by a rule before the first promise is measured. The looks at 690, 715, 740, 765 and 790M play 4,800 dev runs as a team (mean of their log-probabilities).
-   If the team wins at least 48 runs (1 point) more than the 790M look alone, one network is taught the team's play for 5M decisions, starting from the 790M look; if that network wins at least 48 more
-   as well, it is the final network, else the 790M look is. No test seed is involved.
+1. **Which network is the final one** is settled by a rule before the first promise is measured. The last five looks of the training (1,190 to 1,290M; until 12-28 16:05 the plan ended at 790M, no promise of either has been measured) play 4,800 dev runs as a team (mean of their log-probabilities).
+   If the team wins at least 48 runs (1 point) more than the last look alone, one network is taught the team's play for 5M decisions, starting from the last look; if that network wins at least 48 more
+   as well, it is the final network, else the last look is. No test seed is involved.
 2. **The finished player with a promise** (the look-ahead of `scripts/eval_search.py` in fights and outside them, on top of the network): 1,200 runs on the seeds 3,000,000+, the 12 cards of B-test in
    turn by seed, beside the same player on the same seeds without a promise. It answers whether a promise survives the look-ahead (use, held at the end) and roughly at what price (+-3.5 points for
    all cards together; a single card has 100 runs, too few to say anything about it). No test above depends on it.
