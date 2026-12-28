@@ -5,13 +5,14 @@ sts2-cli-1228; described in docs/GAME_BACKEND.md, "Rules that live in the game's
 - a potion reward with a full belt is asked about (decision "potion_reward", actions take_potion / skip_potion); the Fake Merchant
   sells (decision "shop"); a card reward's other buttons, REROLL and SACRIFICE (other_options, action card_reward_option);
 - a chest gives its gold before its relic; an offered card says that it is upgraded; set_player deck_order, relic_order (for scripts/replay_to_bc.py);
+- Neutralize is the game's own card again (the host's stand-in was no attack for the game's hooks); a star card that a power makes free can be played;
 - the queue of the inline synchronization context is safe for the pool's threads ("Queue empty" ended about one run in 5,000).
 Checks: scripts/check_screens.py (every rule pressed), scripts/regress_engine.py 5, scripts/engine_regression.py,
 scripts/audit_actions.py, scripts/audit_events.py, scripts/audit_encounters.py.
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-rules.patch   then build -c Release.
 diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli-1228/src/Sts2Headless/RunSimulator.cs
 --- sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs	2026-12-24 15:40:27.373165700 +0900
-+++ sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 10:10:39.224025700 +0900
++++ sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:05:08.970914000 +0900
 @@ -40,7 +40,7 @@
  /// </summary>
  internal class InlineSynchronizationContext : SynchronizationContext
@@ -348,7 +349,19 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
          }
  
          return new Dictionary<string, object?>
-@@ -2741,6 +2809,20 @@
+@@ -2567,8 +2635,9 @@
+                 }
+             }
+ 
+-            // Use CurrentStarCost (combat-modified) for UI/can_play; BaseStarCost ignores temporary reductions.
+-            var starCost = c.CurrentStarCost;
++            // The star cost as the game charges it: with the powers that change it (Void Form makes cards free;
++            // CurrentStarCost alone called such a card unplayable for a player without stars).
++            var starCost = c.GetStarCostWithModifiers();
+             var cardInfo = new Dictionary<string, object?>(17)
+             {
+                 ["index"] = i,
+@@ -2741,6 +2810,20 @@
          _syncCtx.Pump();
      }
  
@@ -369,7 +382,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
      private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
      {
          Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
-@@ -2750,7 +2832,8 @@
+@@ -2750,7 +2833,8 @@
          if (_pendingRewards == null && !_rewardsProcessed)
          {
              _goldBeforeCombat = player.Gold;
@@ -379,7 +392,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
              {
                  var rewardsSet = new RewardsSet(player).WithRewardsFromRoom(combatRoom);
                  // build 23372702: GenerateWithoutOffering() now returns Task (void);
-@@ -2785,6 +2868,7 @@
+@@ -2785,6 +2869,7 @@
          if (_pendingRewards != null && !_rewardsProcessed)
          {
              WaitExtraReward();
@@ -387,7 +400,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
              if (_queuedCardRewards.Count > 0)
              {
                  _pendingCardReward = _queuedCardRewards.Dequeue();
-@@ -2794,14 +2878,7 @@
+@@ -2794,14 +2879,7 @@
              {
                  var extra = _extraRewards.Dequeue();
                  Log($"Extra reward: {extra.GetType().Name}");
@@ -403,7 +416,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
              }
          }
  
-@@ -2859,11 +2936,12 @@
+@@ -2859,11 +2937,12 @@
                  ["description"] = Desc("cards", c.Id.Entry),
                  ["stats"] = stats.Count > 0 ? stats : null,
                  ["keywords"] = crkws?.Count > 0 ? crkws : null,
@@ -417,7 +430,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
          {
              ["type"] = "decision",
              ["decision"] = "card_reward",
-@@ -2873,6 +2951,8 @@
+@@ -2873,6 +2952,8 @@
              ["gold_earned"] = _runState!.Players[0].Gold - _goldBeforeCombat,
              ["player"] = PlayerSummary(_runState!.Players[0]),
          };
@@ -426,7 +439,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
      }
  
      private void ForceToMap()
-@@ -2896,6 +2976,8 @@
+@@ -2896,6 +2977,8 @@
          var localEvent = RunManager.Instance.EventSynchronizer?.GetLocalEvent();
          _syncCtx.Pump();
  
@@ -435,7 +448,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
          // If event is finished, proceed to map
          if (localEvent == null || localEvent.IsFinished)
          {
-@@ -3092,9 +3174,17 @@
+@@ -3092,9 +3175,17 @@
          };
      }
  
@@ -455,7 +468,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
          if (inv == null) { ForceToMap(); return MapSelectState(); }
  
          var cards = inv.CharacterCardEntries.Concat(inv.ColorlessCardEntries)
-@@ -3135,6 +3225,7 @@
+@@ -3135,6 +3226,7 @@
                      ["description"] = Desc("cards", entry),
                      ["stats"] = stats.Count > 0 ? stats : null,
                      ["keywords"] = shopkws?.Count > 0 ? shopkws : null,
@@ -463,7 +476,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
                      ["after_upgrade"] = card != null ? GetUpgradedInfo(card) : null,
                      ["cost"] = e.Cost,
                      ["is_stocked"] = e.IsStocked,
-@@ -3162,7 +3253,7 @@
+@@ -3162,7 +3254,7 @@
              ["is_stocked"] = e.IsStocked,
          }).ToList();
  
@@ -472,7 +485,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
  
          return new Dictionary<string, object?>
          {
-@@ -3172,7 +3263,7 @@
+@@ -3172,7 +3264,7 @@
              ["cards"] = cards,
              ["relics"] = relics,
              ["potions"] = potions,
@@ -481,7 +494,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
              ["player"] = PlayerSummary(player),
          };
      }
-@@ -3185,6 +3276,32 @@
+@@ -3185,6 +3277,32 @@
          WaitForActionExecutor();
          _syncCtx.Pump();
  
@@ -514,7 +527,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
          // TreasureRoom.EnterInternal opens a relic-picking session (BeginRelicPicking) that the
          // headless must drive, otherwise (a) no relic is ever awarded and (b) the session stays
          // open so the NEXT treasure room's BeginRelicPicking throws "relic picking session while
-@@ -3235,29 +3352,6 @@
+@@ -3235,29 +3353,6 @@
          }
          catch (Exception ex) { Log($"Treasure relic pick: {ex.Message}"); }
  
@@ -544,7 +557,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
  
          ForceToMap();
          return MapSelectState();
-@@ -3311,6 +3405,9 @@
+@@ -3311,6 +3406,9 @@
      /// continuations inline, but one posted from a pool thread while this thread was inside another callback
      /// is only queued. The engine then never answered, about once in 1,900 runs (12-18). So: pump while
      /// waiting, give the turn back when the task stops to ask the player something, give up after 5 s.</summary>
@@ -554,7 +567,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
      private void Await(Task task)
      {
          if (!task.IsCompleted)
-@@ -3663,26 +3760,27 @@
+@@ -3663,26 +3761,27 @@
              ["block"] = player.Creature?.Block ?? 0,
              ["gold"] = player.Gold,
              ["relics"] = player.Relics == null ? null : new Texts("relics", player.Relics.Select(r => TextOf(_deckTexts, r, RelicInfo)).ToList()),
@@ -597,7 +610,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
      /// <summary>Common context added to every decision point.</summary>
      private Dictionary<string, object?> RunContext()
      {
-@@ -3874,6 +3972,11 @@
+@@ -3874,6 +3973,11 @@
                  finalizer: kind == "finalizer" ? hm : null);
          }
          Patch(typeof(MerchantPotionEntry), "CalcCost", nameof(RealGamePatches.PotionCostPostfix), "postfix");
@@ -609,7 +622,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
          Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.CallingBell), "GenerateRewards", nameof(RealGamePatches.CallingBellPrefix), "prefix");
          Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.Cauldron), "GenerateRewards", nameof(RealGamePatches.CauldronPrefix), "prefix");
          // Death hooks that reach for UI singletons (null here) before any null check; the
-@@ -4040,6 +4143,7 @@
+@@ -4040,6 +4144,7 @@
              var optList = options.ToList();
              if (optList.Count == 0)
                  return Task.FromResult<IEnumerable<CardModel>>(Array.Empty<CardModel>());
@@ -617,7 +630,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
  
              // If only one option and minSelect requires it, auto-select
              if (optList.Count == 1 && minSelect >= 1)
-@@ -4085,11 +4189,15 @@
+@@ -4085,11 +4190,15 @@
          // The thread that created the selector is the one that reads commands (RunSimulator makes one per run).
          public readonly int CommandThread = Environment.CurrentManagedThreadId;
          public readonly Queue<List<MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult>> Deferred = new();
@@ -633,7 +646,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
  
          // NOTE: STS2 build 23372702 changed ICardSelector.GetSelectedCardReward to return
          // a CardRewardSelection struct { CardModel card; CardRewardAlternative alternative }.
-@@ -4115,7 +4223,8 @@
+@@ -4115,7 +4224,8 @@
  
              // Store pending and block until main loop resolves
              PendingRewardCards = options.ToList();
@@ -643,7 +656,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
              _rewardWait = new ManualResetEventSlim(false);
  
              Console.Error.WriteLine($"[SIM] Card reward pending: {options.Count} cards (blocking)");
-@@ -4125,6 +4234,8 @@
+@@ -4125,6 +4235,8 @@
              PendingRewardCards = null;
              _rewardWait = null;
  
@@ -652,7 +665,7 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
              if (choice >= 0 && choice < options.Count)
                  return new MegaCrit.Sts2.Core.TestSupport.CardRewardSelection { card = options[choice].Card };
              return default;  // Skip (card=null, alternative=null)
-@@ -4132,9 +4243,9 @@
+@@ -4132,9 +4244,9 @@
  
          public bool HasPendingReward => PendingRewardCards != null && _rewardWait is { IsSet: false };
  
@@ -664,7 +677,62 @@ diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli
              _rewardWait?.Set();
          }
  
-@@ -4656,6 +4767,37 @@
+@@ -4371,24 +4483,9 @@
+             }
+             catch (Exception ex) { Console.Error.WriteLine($"[WARN] Bundle patch: {ex.Message}"); }
+ 
+-            // Patch Neutralize.OnPlay to avoid NullRef in DamageCmd.Attack().Execute()
+-            try
+-            {
+-                var neutralizeType = typeof(MegaCrit.Sts2.Core.Models.Cards.Neutralize);
+-                var neutralizeOnPlay = neutralizeType.GetMethod("OnPlay",
+-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+-                if (neutralizeOnPlay != null)
+-                {
+-                    var neutPrefix = typeof(LocPatches).GetMethod(nameof(LocPatches.NeutralizePrefix),
+-                        System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public);
+-                    if (neutPrefix != null)
+-                    {
+-                        harmony.Patch(neutralizeOnPlay, new HarmonyMethod(neutPrefix));
+-                        Console.Error.WriteLine("[INFO] Patched Neutralize.OnPlay");
+-                    }
+-                }
+-            }
+-            catch (Exception ex) { Console.Error.WriteLine($"[WARN] Neutralize patch: {ex.Message}"); }
++            // (Until 12-28 Neutralize.OnPlay was replaced here by a plain damage command "to avoid a NullRef": the card was
++            // then no attack for the game's hooks, e.g. a Phantasmal Gardener's Skittish gave no block against it.
++            // The game's own card runs without error.)
+ 
+             // Patch HasEntry to always return true
+             PatchMethod(harmony, typeof(LocTable), "HasEntry", nameof(LocPatches.HasEntryPrefix));
+@@ -4456,26 +4553,6 @@
+         }
+ 
+ 
+-        /// <summary>Harmony prefix: replace Neutralize.OnPlay with safe damage+weak.</summary>
+-        public static bool NeutralizePrefix(CardModel __instance, ref Task __result,
+-            PlayerChoiceContext choiceContext, CardPlay cardPlay)
+-        {
+-            if (cardPlay.Target == null) { __result = Task.CompletedTask; return false; }
+-            __result = NeutralizeSafe(__instance, choiceContext, cardPlay);
+-            return false;
+-        }
+-
+-        private static async Task NeutralizeSafe(CardModel card, PlayerChoiceContext ctx, CardPlay play)
+-        {
+-            try
+-            {
+-                await CreatureCmd.Damage(ctx, play.Target!, card.DynamicVars.Damage, card, play);
+-                await PowerCmd.Apply<WeakPower>(ctx, play.Target!, card.DynamicVars["WeakPower"].BaseValue,
+-                    card.Owner.Creature, card, false);
+-            }
+-            catch (Exception ex) { Console.Error.WriteLine($"[WARN] Neutralize safe: {ex.Message}"); }
+-        }
+-
+         public static bool HasEntryPrefix(ref bool __result)
+         {
+             __result = true;
+@@ -4656,6 +4733,37 @@
              ____cost = (int)MathF.Round((float)____cost * ____player.PlayerRng.Shops.NextFloat(0.95f, 1.05f));
      }
  
