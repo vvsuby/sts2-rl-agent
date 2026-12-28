@@ -997,6 +997,7 @@ class Run:
         self.a, self.model, self.opt, self.kind = a, model, opt, kind
         self.steps, self.upd, self.episodes = 0, 0, 0
         self.state: dict = {}  # controller state that must survive --resume
+        self.beside = ()  # another network to keep with last.pt: (network, file)
         last = os.path.join(a.out, "last.pt")
         if a.resume and os.path.exists(last):
             ck = torch.load(last, map_location=next(model.parameters()).device, weights_only=False)
@@ -1078,6 +1079,8 @@ class Run:
         asked, short = os.path.exists(stop), row["free_gb"] < self.a.min_free_gb
         if self.upd % LAST_EVERY == 0 or asked or short or self.done():
             save(self.model, os.path.join(self.a.out, "last.pt"), opt=self.opt, **meta)
+            if self.beside:
+                save(*self.beside, steps=self.steps)
         if self.upd % self.a.save_every == 0:
             save(self.model, os.path.join(self.a.out, f"{self.kind}_{self.steps}.pt"), **meta)
         if asked:
@@ -1194,6 +1197,8 @@ def ppo(a) -> None:
         raise SystemExit("--pick-all needs --pick-gain, --pick-gain needs --ooc-chain")
     if a.keep and a.floor:
         raise SystemExit("--keep takes the place of --floor: give one of them")
+    if (getattr(a, "fight_temp", 1.0) != 1 or getattr(a, "act_mean", 0)) and not a.overlap:
+        raise SystemExit("--fight-temp and --act-mean need --overlap: without it the workers play the plain policy")
     if a.keep or a.keep_card or a.keep_event:  # by cand_flag (rollout_worker.least)
         if a.floor_commit > 0.4:  # two promised cards on one screen and the others' floors have to stay below 1 together
             raise SystemExit("--floor-commit with --keep: 0.4 at most")
@@ -1235,9 +1240,10 @@ def ppo(a) -> None:
     if teach_phase(a, run.steps) == 1:
         actor.load_state_dict(anchor.state_dict())
     stay = 0.5 ** (1 / a.act_mean) if getattr(a, "act_mean", 0) else 0.0  # --act-mean: the share of its weights the actor keeps at an update
-    act_file = os.path.join(a.out, "actor.pt")
-    if stay and a.resume and os.path.exists(act_file):
-        actor.load_state_dict(load(act_file, dev).state_dict())
+    if stay:
+        run.beside = (actor, os.path.join(a.out, "actor.pt"))
+        if a.resume and os.path.exists(run.beside[1]):
+            actor.load_state_dict(load(run.beside[1], dev).state_dict())
     held = {0: actor.alive_bias.clone()} if a.overlap else None  # see _ppo_update
     if a.overlap:
         import sys
@@ -1348,8 +1354,6 @@ def ppo(a) -> None:
                         held[col.version] = actor.alive_bias.clone()
                         held.pop(col.version - 20, None)  # a late worker hands over 10 cuts later at most
                 col.hold = False
-                if stay and (run.upd + 1) % a.save_every == 0:
-                    save(actor, act_file, steps=run.steps)
                 stats["wait_collect_s"] = wait_s  # the learner waiting for the rollout
                 f = max(count["fwd"], 1)
                 stats["rows_per_fwd"], stats["paused_s"] = count["rows"] / f, count["paused_s"]
