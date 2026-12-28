@@ -89,7 +89,9 @@ TOP = 22
 # taken 0 times: with nothing tried there is nothing to learn from).
 # "card" = every option of a card reward (train_entity --keep-card; 12-24: the network taught by the old one had an option
 # above 99% on 47% of these screens, STOKE below 0.1% on 92% of its offers; the one learning from scratch on 4%).
-KEEP_ALIVE = ["elite", "smith", "remove", "commit", "card"]
+# "event" = every option of an event page (train_entity --keep-event; 12-28: Reflections' "Shatter", the whole deck twice and a
+# curse, was taken in every run that met it from 40M to 415M, and these runs won 33% against 56%). At most 4 options (env.legal_actions).
+KEEP_ALIVE = ["elite", "smith", "remove", "commit", "card", "event"]
 KEEP_ALIVE_HP = 0.5  # an Elite node or a Smith is only held open with at least this share of HP
 CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
 TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
@@ -763,6 +765,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             alive = "commit"
         elif d == "card_reward" and len(legal) > 1:
             alive = "card"
+        elif d == "event_choice" and len(legal) > 1:
+            alive = "event"
         flag.append(1 + KEEP_ALIVE.index(alive) if alive else 0)
         if name == "play_card":
             s = hand.get(args.get("card_index"), -1)

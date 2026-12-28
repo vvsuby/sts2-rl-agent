@@ -52,6 +52,11 @@ the card never came; *none* repeats the look of the same network in 98% of 600 r
 | Price: cost of *own* over all 82 cards | at most 3 points | "cheap" |
 | Waiting: cost of *own* in the runs where the card never came | at most 1 point | "a promise costs nothing until the card comes" |
 
+The 16 cards of T4, drawn 2026-12-28 before any training of the pupil: the 82 cards in the order of how often the 215M network takes
+them without a promise (597 stored rewards), cut into four groups, four from each (numpy, seed 20261228): DRUM_OF_BATTLE, ONE_TWO_PUNCH,
+SECOND_WIND, VICIOUS | BODY_SLAM, MANGLE, THUNDERCLAP, TREMBLE | BLUDGEON, SETUP_STRIKE, SHRUG_IT_OFF, STAMPEDE | FIGHT_ME, NOT_YET,
+PERFECTED_STRIKE, UNMOVABLE. In the pupil's training they lie in the practice decks as often as the others, never with the mark of a promise or its bonus.
+
 T2 to T5 share one 5% error (Holm). Card by card: the 82 costs shrunk toward their mean, "surely costly" by Benjamini-Hochberg at 10%.
 
 What is known before the start (290M network, old rules and old bonus, 2,400 runs a condition): held 16 / 33 / 58% and won 41.4 / 39.9 / 37.7%

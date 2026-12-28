@@ -717,6 +717,15 @@ def test_keep_alive_flags_mark_elite_smith_and_removal():
     assert flags(s).count(remove) == 1 and collate([encode_entities(s, legal_actions(s))])["cand_flag"].max() == remove
 
 
+def test_every_option_of_an_event_page_is_held_open():
+    """KEEP_ALIVE "event" (--keep-event): all options where there is a choice."""
+    from sts2_env.game.entities import KEEP_ALIVE
+    page = lambda n: {"decision": "event_choice", "event_name": "Reflections", "player": {"hp": 50, "max_hp": 80},
+                      "options": [{"index": i, "title": f"Option {i}", "text_key": f"REFLECTIONS.{i}"} for i in range(n)]}
+    flags = lambda s: encode_entities(s, legal_actions(s))["cand_flag"].tolist()
+    assert [flags(page(n)) for n in (1, 2, 4)] == [[0], [1 + KEEP_ALIVE.index("event")] * 2, [1 + KEEP_ALIVE.index("event")] * 4]
+
+
 def test_a_committed_card_is_held_open_where_it_can_be_taken_until_the_deck_has_it():
     """KEEP_ALIVE "commit": taking (reward) or buying (shop) a committed card the deck does not hold yet, beside
     another choice. Nothing without a commitment, for another card, for a second copy, or outside rewards and shops."""

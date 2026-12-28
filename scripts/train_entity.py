@@ -1166,10 +1166,10 @@ def ppo(a) -> None:
         raise SystemExit("--pick-all needs --pick-gain, --pick-gain needs --ooc-chain")
     if a.keep and a.floor:
         raise SystemExit("--keep takes the place of --floor: give one of them")
-    if a.keep or a.keep_card:  # by cand_flag (rollout_worker.least)
+    if a.keep or a.keep_card or a.keep_event:  # by cand_flag (rollout_worker.least)
         if a.floor_commit > 0.4:  # two promised cards on one screen and the others' floors have to stay below 1 together
             raise SystemExit("--floor-commit with --keep: 0.4 at most")
-        a.keep = tuple([0.0] + [{"card": a.keep_card, "commit": a.floor_commit or a.keep}.get(k, a.keep) for k in KEEP_ALIVE])
+        a.keep = tuple([0.0] + [{"card": a.keep_card, "event": a.keep_event, "commit": a.floor_commit or a.keep}.get(k, a.keep) for k in KEEP_ALIVE])
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     follow, ema_file = getattr(a, "prior_ema", 0.0), os.path.join(a.out, "ema.pt")
@@ -1940,6 +1940,8 @@ def main() -> None:
                                 "went wrong lowered the option's own logit, the offset followed, and at its limit the option was gone")
             p.add_argument("--keep-card", type=float, default=0.0,
                            help="--keep for every option of a card reward, e.g. 0.02: a card that is never taken is never learned")
+            p.add_argument("--keep-event", type=float, default=0.0,
+                           help="--keep for every option of an event page, 0.2 at most (scripts/event_lab.py shows what the passed-by options are worth)")
             p.add_argument("--asc-curriculum", action="store_true",
                            help="fresh runs across ascensions, around the highest one still won often enough (Curriculum)")
             p.add_argument("--asc-win", type=float, default=0.15, help="win rate an ascension needs to be the frontier")
