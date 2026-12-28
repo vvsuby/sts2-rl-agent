@@ -380,7 +380,7 @@ def test_an_update_on_the_surprises_is_on_average_the_one_on_all_decisions(monke
 
 
 def test_the_learner_reads_the_temperature_the_fights_were_played_at():
-    """--fight-temp: the worker draws from softmax(scores / T) in fights only; the same T in the lesson: nothing has moved before the first step."""
+    """--fight-temp, --ooc-temp: the worker draws from softmax(scores / T); with the same T in the lesson nothing has moved before the first step."""
     import torch
     import train_entity
     from types import SimpleNamespace
@@ -395,13 +395,14 @@ def test_the_learner_reads_the_temperature_the_fights_were_played_at():
         assert is_combat(e) == (not outside)
         logits = model(collate([e]))[0][0].detach().numpy()
         for _ in range(16):
-            k, logp = choose(logits / (0.6 if is_combat(e) else 1.0), rng, flag=e["cand_flag"])
+            k, logp = choose(logits / (0.6 if is_combat(e) else 0.8), rng, flag=e["cand_flag"])
             data.append({"obs": e, "k": k, "logp": logp, "ooc": outside, "adv": float(rng.normal()), "ret": 0.0})
     still = torch.optim.AdamW(model.parameters(), lr=0.0)
     a = dict(epochs=1, minibatch=len(data), clip=0.2, vf_coef=0.5, ent_coef=0.0)
-    r = [train_entity._ppo_update(model, still, data, SimpleNamespace(**a, fight_temp=t), "cpu", None) for t in (0.6, 1.0)]
+    r = [train_entity._ppo_update(model, still, data, SimpleNamespace(**a, fight_temp=t, ooc_temp=u), "cpu", None) for t, u in ((0.6, 0.8), (1.0, 0.8), (0.6, 1.0))]
     assert abs(r[0]["kl_combat"]) < 1e-5 and abs(r[0]["kl_ooc"]) < 1e-5
     assert r[1]["kl_combat"] > 1e-3 and abs(r[1]["kl_ooc"]) < 1e-5 and r[0]["ent_combat"] < r[1]["ent_combat"]
+    assert r[2]["kl_ooc"] > 1e-4 and abs(r[2]["kl_combat"]) < 1e-5 and r[0]["ent_ooc"] < r[2]["ent_ooc"]
 
 
 def test_the_actors_running_mean_moves_its_share_and_keeps_whole_numbers():

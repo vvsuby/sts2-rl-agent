@@ -433,7 +433,7 @@ class SharedCollector:
 
     def __init__(self, n: int, env_kwargs: dict, seed: int, explore_eps: float, policy, n_steps: int,
                  wait_ms: float = 3.0, frac: float = 0.8, spawn=None, threads: int = 1, keep: float = 0.0,
-                 per_process: int = 1, fight_temp: float = 1.0):
+                 per_process: int = 1, temps: tuple = (1.0, 1.0)):
         import multiprocessing as mp
         import sys
         import threading
@@ -452,7 +452,7 @@ class SharedCollector:
             for i in range(n):
                 a, b = ctx.Pipe()
                 self.conns.append(a)
-                runs.append((b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps, keep, fight_temp)))
+                runs.append((b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps, keep, temps)))
                 if spawn is not None:
                     spawn(worker, runs[-1])
             for i in range(0, n if spawn is None else 0, per_process):
@@ -1197,8 +1197,8 @@ def ppo(a) -> None:
         raise SystemExit("--pick-all needs --pick-gain, --pick-gain needs --ooc-chain")
     if a.keep and a.floor:
         raise SystemExit("--keep takes the place of --floor: give one of them")
-    if (getattr(a, "fight_temp", 1.0) != 1 or getattr(a, "act_mean", 0)) and not a.overlap:
-        raise SystemExit("--fight-temp and --act-mean need --overlap: without it the workers play the plain policy")
+    if (getattr(a, "fight_temp", 1.0) != 1 or getattr(a, "ooc_temp", 1.0) != 1 or getattr(a, "act_mean", 0)) and not a.overlap:
+        raise SystemExit("--fight-temp, --ooc-temp and --act-mean need --overlap: without it the workers play the plain policy")
     if a.keep or a.keep_card or a.keep_event:  # by cand_flag (rollout_worker.least)
         if a.floor_commit > 0.4:  # two promised cards on one screen and the others' floors have to stay below 1 together
             raise SystemExit("--floor-commit with --keep: 0.4 at most")
@@ -1256,7 +1256,7 @@ def ppo(a) -> None:
             psutil.Process().cpu_affinity(list(range(2 * a.own_cores, os.cpu_count())))
         col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
                               a.infer_wait_ms, a.infer_frac, threads=a.infer_threads, keep=a.keep, per_process=a.engines_per_worker,
-                              fight_temp=getattr(a, "fight_temp", 1.0))
+                              temps=(getattr(a, "fight_temp", 1.0), getattr(a, "ooc_temp", 1.0)))
         if a.own_cores:
             psutil.Process().cpu_affinity(list(range(2 * a.own_cores)))
         col.strict = a.alternate and not a.play_on
@@ -1522,7 +1522,8 @@ def draw_surprises(adv: np.ndarray, logp: np.ndarray, miss: np.ndarray, share: f
     Each is drawn with a chance in proportion to that (the largest for sure) and counts 1 / its chance, so that on average the update is the one
     of all decisions. Generals.io (arXiv 2606.23348) and Stratego (arXiv 2511.07312) keep the largest |credit| alone: there an option with many
     small gains and a rare large loss looks bad whatever its mean."""
-    s = np.abs(adv) * (1 - np.exp(logp)) + 0.5 * np.abs(miss) / (miss.std() + 1e-8) + 0.1
+    # 0.1 and 0.03: at 490M half of the decisions drawn so add 0.20 of a rollout's own noise to the policy in fights and 0.44 to the critic (12-28)
+    s = np.abs(adv) * (1 - np.exp(logp)) + 0.1 * np.abs(miss) / (miss.std() + 1e-8) + 0.03
     n, p = share * len(s), np.zeros(len(s))
     sure = p > 0
     while not sure.all():  # those that would get more than 1 get 1, the rest share what is left
@@ -1656,7 +1657,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                 if counts is not None:
                     W = counts[sel]
                 combat = in_fight(b)
-                temp = torch.where(combat, getattr(a, "fight_temp", 1.0), 1.0)[:, None]
+                temp = torch.where(combat, getattr(a, "fight_temp", 1.0), getattr(a, "ooc_temp", 1.0))[:, None]
                 res_m = model({**b, "bias": offsets[sel]} if held else b, aux=bool(aux_coef), dist=hl, plain=priv,
                               gains=gain_goal is not None)
                 logits, value = res_m[0], res_m[1]
@@ -1922,6 +1923,9 @@ def main() -> None:
             p.add_argument("--fight-temp", type=float, default=1.0,
                            help="--overlap: in fights the policy is the softmax of the scores / this, for the play and for the lesson: below 1 it is "
                                 "sharper at once (SpireNet plays at 0.85). Lower --ent-coef by the same factor, or the entropy bonus takes it back")
+            p.add_argument("--ooc-temp", type=float, default=1.0,
+                           help="the same outside fights (with --ent-coef-ooc). At 490M drawing the moves cost 4 points of wins in fights and 13 outside "
+                                "them (runs/p2/temp_eval.py, 12-28); the forced tries (--keep) come after it and stay as they are")
             p.add_argument("--act-mean", type=float, default=0.0, metavar="N",
                            help="--overlap: the actor plays with a running mean of the learner's weights whose half-life is N updates (kept in "
                                 "actor.pt) instead of the newest: PPO's clip then holds the learner near its own mean (arXiv 2603.06009, SpireNet)")

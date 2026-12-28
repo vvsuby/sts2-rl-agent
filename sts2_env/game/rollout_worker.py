@@ -259,7 +259,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
     import multiprocessing as mp
     import queue
     import threading
-    row, n, name, ask, go, eps, keep, temp = shared
+    row, n, name, ask, go, eps, keep, temps = shared  # temps: train_entity --fight-temp, --ooc-temp
     slots = Slots(n, name)
     S, parent, out = slots.a, mp.parent_process(), queue.Queue()
 
@@ -287,7 +287,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
             return
         spent["queue"] += S["t_take"][row] - asked            # the acting thread wrote when a forward took the row
         spent["wake"] += time.perf_counter() - S["t_done"][row]  # ... and when it answered (one clock for all processes)
-        logits = S["logits"][row, :len(e["cand_kind"])] / (temp if is_combat(e) else 1.0)  # train_entity --fight-temp
+        logits = S["logits"][row, :len(e["cand_kind"])] / temps[not is_combat(e)]
         k, logp = choose(logits, rng, eps if e.get("explore") else 0.0, e["cand_flag"], keep)
         value, ver = float(S["value"][row]), int(S["ver"][row])
         for epoch in range(epoch + 1, int(S["epoch"][0]) + 1):  # one for every cut: two can go by within one long step (until 12-23
