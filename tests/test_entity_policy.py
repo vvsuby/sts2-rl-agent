@@ -1346,3 +1346,24 @@ def test_files_a_dead_pc_left_full_of_zeros_are_dropped_and_saves_are_whole(tmp_
     net.config = {}
     save(net, str(tmp_path / "x.pt"), steps=7)
     assert torch.load(tmp_path / "x.pt", weights_only=False)["meta"]["steps"] == 7 and not (tmp_path / "x.pt.tmp").exists()
+
+
+def test_measured_event_options_start_ahead(monkeypatch):
+    """KEEP_ALIVE "good" (scripts/event_lab.py's table, train_entity --good): the options near a page's best carry the flag, and the
+    flag's offset turns the choice; pages the table knows nothing about, or where all options are as good, stay as they were."""
+    from sts2_env.game import entities
+    monkeypatch.setattr(entities, "EVENT_WORTHS", {"E.A": 0.10, "E.B": 0.08, "E.C": -0.10})
+    good, event = (1 + entities.KEEP_ALIVE.index(k) for k in ("good", "event"))
+
+    def page(*names):
+        s = {"decision": "event_choice", "event_name": "E", "player": {"hp": 50, "max_hp": 80},
+             "options": [{"index": i, "title": n, "text_key": n} for i, n in enumerate(names)]}
+        return entities.encode_entities(s, legal_actions(s))
+    flags = lambda *n: page(*n)["cand_flag"].tolist()
+    assert flags("E.A", "E.B", "E.C") == [good, good, event] and flags("E.B", "E.C", "E.new") == [good, event, event]
+    assert flags("E.A", "E.B") == flags("F.A", "F.B") == [event, event] and flags("E.C", "E.new") == [event, good]
+    model, e = EntityPolicy(d=32, layers=1, heads=2).eval(), page("E.A", "E.C")
+    with torch.no_grad():
+        plain = model(collate([e]))[0][0]
+        model.alive_bias[good] = 10.0
+        assert torch.allclose(model(collate([e]))[0][0] - plain, torch.tensor([10.0, 0.0]), atol=1e-4)

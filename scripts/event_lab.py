@@ -3,15 +3,17 @@
     python scripts/event_lab.py CKPT OUT.jsonl.gz [--seeds 0:2400] [--runs 12000] [--only REFLECTIONS,...] [--kinds event_choice | map_select,rest_site] [--engines 44 | --cpu]
 
 1. Each seed once as the network plays it (greedy), every event page with two or more options written down. 2. Every other option of
-these pages (--runs of them, the frequent pairs cut equally): the same seed again, that one choice changed, all the rest played by
-the network. The difference in wins on the same seeds is what the option would bring where the network now passes it by. The second
-table gives every option of an event one worth (ridge regression over all changed choices of the event; the Ancients offer 3 of many
-relics) and says what a player going by these worths would gain, fitted on one half of the seeds and read on the other.
+these pages (--runs of them, the frequent pairs cut equally; the second half of them only where the passed-by option may be as good):
+the same seed again, that one choice changed, all the rest played by the network. The difference in wins on the same seeds is what the option would bring where the network now passes it by. The second
+table gives every option of an event one worth (regression over all changed choices of the event, drawn towards 0 as far as the data ask for;
+the Ancients offer 3 of many relics) and says what going by these worths would gain (entities.good_options: the network chooses among a page's
+best options only), the table made on one half of the seeds, read on the other. --write FILE: the table for the network (train_entity --good).
 --seeds LO:HI are the dev seeds 1,000,000 + i (or give seeds, comma separated). OUT is written as the parts end; what is in it is not played again.
 --kinds map_select,rest_site: the same for the way on the map and the rest sites, by act and share of health (low < 40% < mid < 70% < high).
 Found with it (12-28): Reflections' "Shatter" (the whole deck twice), taken in every run that met the event since the first checkpoints.
 """
 import argparse
+import bisect
 import gzip
 import json
 import os
@@ -22,6 +24,7 @@ from collections import defaultdict
 import numpy as np
 
 sys.path[:0] = [os.path.join(os.getcwd(), "scripts"), os.getcwd()]
+from sts2_env.game.entities import good_options  # noqa: E402
 
 
 def names(s: dict, cmds: list[dict], act: int) -> list[str]:
@@ -62,7 +65,7 @@ def run(jobs, asc, kinds, think):
                         k = int(forced)
                     p = np.exp(scores - np.max(scores))
                     pages.append({"floor": env.total_floor, "options": names(s, [legal[int(a)] for a in e["cand_action"]], env._act), "took": k,
-                                  "p": [round(float(x), 5) for x in p / p.sum()], "value": round(float(value), 3)})
+                                  "lp": [round(float(x), 2) for x in np.log(p / p.sum() + 1e-30)], "value": round(float(value), 3)})
                 action = int(e["cand_action"][k])
             _, _, term, trunc, info = env.step(action)
             if term or trunc:
@@ -83,7 +86,7 @@ def table(rows, few=20):
         b = base.get(r["seed"])
         if r["at"] and b and not r["err"] and not b["err"]:
             page = b["pages"][int(r["at"])]
-            cell[page["options"][page["took"]], page["options"][int(r["forced"])]].append((r["won"] - b["won"], b["won"], page["p"][int(r["forced"])], r["floor"] - b["floor"]))
+            cell[page["options"][page["took"]], page["options"][int(r["forced"])]].append((r["won"] - b["won"], b["won"], float(np.exp(page["lp"][int(r["forced"])])), r["floor"] - b["floor"]))
     met = defaultdict(int)
     for b in base.values():
         for page in b["pages"]:
@@ -100,56 +103,90 @@ def table(rows, few=20):
             print(f"  {event_of(took):28s} took {took.split('.')[-1][:26]:26s} instead {other.split('.')[-1][:26]:26s} n {n:4d} | met in {freq:5.1f}% | won {won:5.1f}% {diff:+6.1f} +-{ci:4.1f} | floors {floors:+5.1f} | all {100 * all_:+5.2f} | the network gives it {p:.2f}%")
 
 
-def worths(rows, shrink=8.0):
+def fit(x, tau: float, noise: float):
+    """x: [(took, other, difference)] of one event -> (worth of each option: posterior mean under N(0, tau^2), its standard error around the
+    event's middle, log evidence of tau). Only differences between options are measured."""
+    names = sorted({n for t, o, _ in x for n in (t, o)})
+    at, A, y = {n: i for i, n in enumerate(names)}, np.zeros((len(x), len(names))), np.array([d for *_, d in x], float)
+    for i, (t, o, _) in enumerate(x):
+        A[i, at[t]], A[i, at[o]] = -1.0, 1.0
+    G, lam, one = A.T @ A, noise / tau ** 2, np.eye(len(names))
+    inv, mid = np.linalg.inv(G + lam * one), one - 1 / len(names)
+    v = inv @ A.T @ y
+    return (dict(zip(names, v)), dict(zip(names, np.sqrt(noise * np.diag(mid @ inv @ mid)))),
+            -0.5 * (np.linalg.slogdet(one + G / lam)[1] + (y @ y - y @ A @ v) / noise))
+
+
+def study(rows):
+    """What the runs say: base (seed -> the run as played), played ((seed, page, option) -> won there, less what was to be expected of this page
+    with the network's own choice), noise (its variance), learn(use) -> (choices tried by event, tau, the table) from the seeds *use* takes.
+    Expected: the critic's value there, turned into a chance to win by all the pages as played, corrected by how the runs that took the same
+    option ended. Half the variance of the same seed's one result, which hardly repeats after another choice (correlation 0.15)."""
     base = {r["seed"]: r for r in rows if not r["at"] and not r["err"]}
-    tried, seen = defaultdict(list), defaultdict(lambda: [0, 0])
+    at = [(s, i, p) for s, b in base.items() for i, p in enumerate(b["pages"])]
+    v, f = np.array([p["value"] for *_, p in at], float), np.array([p["floor"] for *_, p in at], float) / 50
+    X = np.stack([np.ones_like(v), v, v * v, f, f * f, v * f], 1)
+    won = np.array([base[s]["won"] for s, *_ in at], float)
+    fair = X @ np.linalg.lstsq(X, won, rcond=None)[0]
+    off = defaultdict(list)
+    for (_, _, p), d in zip(at, won - fair):
+        off[p["options"][p["took"]]].append(d)
+    fair = {(s, i): e + sum(off[o := p["options"][p["took"]]]) / (len(off[o]) + 5) for (s, i, p), e in zip(at, fair)}
+    played = {(r["seed"], int(r["at"]), int(r["forced"])): r["won"] - fair[r["seed"], int(r["at"])] for r in rows if r["at"] and r["seed"] in base and not r["err"]}
+    noise = float(np.mean(np.square(list(played.values())))) if played else 1.0
+
+    def learn(use):  # how far apart options are (tau) comes from the data, too: one number for all events
+        tried = defaultdict(list)
+        for (seed, at, k), d in played.items():
+            page = base[seed]["pages"][at]
+            if use(int(seed)) and page["options"][page["took"]] != page["options"][k]:
+                tried[event_of(page["options"][k])].append((page["options"][page["took"]], page["options"][k], d))
+        tau = max((.01, .02, .03, .04, .06, .08, .12, .16, .25), key=lambda t: sum(fit(x, t, noise)[2] for x in tried.values()))
+        return tried, tau, {o: v for x in tried.values() for o, v in fit(x, tau, noise)[0].items()}
+    return base, played, noise, learn
+
+
+def worths(rows, dst=None):
+    """The second table, and what going by it would gain. dst: writes it for the network (entities.EVENT_WORTHS)."""
+    base, played, noise, learn = study(rows)
+    seen, pages = defaultdict(lambda: [0, 0]), sum(len(b["pages"]) for b in base.values())
     for b in base.values():
         for page in b["pages"]:
             for k, o in enumerate(page["options"]):
                 seen[o][0] += 1
                 seen[o][1] += k == page["took"]
-    for r in rows:
-        if r["at"] and r["seed"] in base and not r["err"]:
-            page = base[r["seed"]]["pages"][int(r["at"])]
-            took, other = page["options"][page["took"]], page["options"][int(r["forced"])]
-            if took != other:
-                tried[event_of(took)].append((int(r["seed"]), took, other, r["won"] - base[r["seed"]]["won"]))
-
-    def fit(x):
-        names = sorted({n for _, t, o, _ in x for n in (t, o)})
-        at, A, y = {n: i for i, n in enumerate(names)}, np.zeros((len(x), len(names))), np.array([d for *_, d in x], float)
-        for i, (_, t, o, _) in enumerate(x):
-            A[i, at[t]], A[i, at[o]] = -1.0, 1.0
-        inv = np.linalg.inv(A.T @ A + shrink * np.eye(len(names)))
-        mid = np.eye(len(names)) - 1 / len(names)  # only differences are known: worths and errors around the event's middle
-        return dict(zip(names, mid @ inv @ A.T @ y)), dict(zip(names, np.sqrt(np.diag(mid @ inv @ mid) * max(y.var(), 1e-9))))
-    print("worth of each option in points of winning (0 = the middle of its event), how often the network takes it when offered")
+    tried, tau, table = learn(lambda seed: True)
+    print(f"worth of each option in points of winning (0 = the middle of its event; prior +-{100 * tau:.0f}), how often the network takes it when offered")
     for ev, x in sorted(tried.items(), key=lambda t: -len(t[1])):
         if len(x) >= 40:
-            v, se = fit(x)
+            v, se, _ = fit(x, tau, noise)
             print(f"  {ev} ({len(x)}): " + ", ".join(f"{o.split('.')[-1]} {100 * v[o]:+.0f}+-{196 * se[o]:.0f} (taken {100 * seen[o][1] / max(seen[o][0], 1):.0f}% of {seen[o][0]})" for o in sorted(v, key=lambda o: -v[o])))
-    gain, pages = [], sum(len(b["pages"]) for b in base.values())
-    for half in (0, 1):  # going by the worths of one half of the seeds, read on the other
-        v = {ev: fit([q for q in x if q[0] % 2 == half])[0] for ev, x in tried.items() if any(q[0] % 2 == half for q in x)}
-        for ev, x in tried.items():
-            switch = defaultdict(list)
-            for seed, t, o, d in x:
-                if seed % 2 != half and v.get(ev, {}).get(o, 0) - v.get(ev, {}).get(t, 0) > 0.03:
-                    switch[t, o].append(d)
-            for (t, o), d in switch.items():
-                times = sum(page["options"][page["took"]] == t and o in page["options"] and max(page["options"], key=lambda n: v[ev].get(n, 0)) == o
-                            for b in base.values() if int(b["seed"]) % 2 != half for page in b["pages"])
-                gain.append((times / max(sum(int(s) % 2 != half for s in base), 1), np.mean(d), np.var(d) / len(d) if len(d) > 1 else 0.5))
-    if gain:
-        g = np.array(gain)
-        print(f"going by the worths (better by 3 points or more on the other half of the seeds): {50 * (g[:, 0] * g[:, 1]).sum():+.1f} +-{98 * (g[:, 0] ** 2 * g[:, 2]).sum() ** .5:.1f} points of the win rate, {g[:, 0].sum() / 2:.2f} changed choices a run of {pages / max(len(base), 1):.1f} pages")
+    gain = var = moved = blind = 0.0
+    for half in (0, 1):  # the table of one half of the seeds, read on the other
+        v, cell, n = learn(lambda seed: seed % 2 == half)[2], defaultdict(list), sum(int(s) % 2 != half for s in base)
+        for seed, b in base.items():
+            for at, page in enumerate(b["pages"]) if int(seed) % 2 != half else ():
+                mark = good_options(page["options"], v)
+                if any(mark) and not mark[page["took"]]:
+                    k = max((k for k in range(len(mark)) if mark[k]), key=lambda k: page["lp"][k])
+                    cell[page["options"][page["took"]], page["options"][k]].append(played.get((seed, at, k)))
+        for d in cell.values():
+            got = [q for q in d if q is not None]
+            moved, blind = moved + len(d) / n / 2, blind + (0 if got else len(d) / n / 2)
+            if got:
+                gain, var = gain + len(d) / n / 2 * np.mean(got), var + (len(d) / n / 2) ** 2 * noise / len(got)
+    print(f"going by the table (made on one half of the seeds, read on the other): {100 * gain:+.1f} +-{196 * var ** .5:.1f} points of the win rate; {moved:.2f} changed choices a run of {pages / max(len(base), 1):.1f} pages ({blind:.2f} of them never played)")
+    if dst:
+        with open(dst, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({o: round(table[o], 4) for o in sorted(table)}, f, indent=0)
+        print(f"{len(table)} options written to {dst}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ckpt"), ap.add_argument("out")
     ap.add_argument("--seeds", default="0:2400"), ap.add_argument("--runs", type=int, default=12000), ap.add_argument("--only", default=""), ap.add_argument("--kinds", default="event_choice")
-    ap.add_argument("--engines", type=int, default=44), ap.add_argument("--cpu", action="store_true"), ap.add_argument("--table", action="store_true")
+    ap.add_argument("--engines", type=int, default=44), ap.add_argument("--cpu", action="store_true"), ap.add_argument("--table", action="store_true"), ap.add_argument("--write", default="")
     a = ap.parse_args()
     kinds = set(a.kinds.split(","))
     import eval_rules as er
@@ -176,12 +213,23 @@ def main():
                     for k, o in enumerate(page["options"]):
                         if k != page["took"] and (not only or event_of(o) in only or event_of(page["options"][page["took"]]) in only):
                             cells[page["options"][page["took"]], o].append(f"{r['seed']}|{at}|{k}")
-        rng, n = np.random.default_rng(0), [len(c) for c in cells.values()]
-        cap = next((c for c in range(max(n, default=1), 0, -1) if sum(min(x, c) for x in n) <= a.runs), 1)
-        print(f"{sum(n)} choices could be changed, {len(n)} pairs of options, at most {cap} of each", flush=True)
-        play([str(j) for j in rng.permutation([cells[c][i] for c in sorted(cells) for i in rng.permutation(len(cells[c]))[:cap]])])
+        rng = np.random.default_rng(0)
+        cells = {c: [cells[c][i] for i in rng.permutation(len(cells[c]))] for c in sorted(cells)}
+
+        def spread(cells, runs):  # so many new runs over the pairs, the frequent ones cut equally
+            done = {f"{r['seed']}|{r['at']}|{r['forced']}" for r in read()}
+            new = lambda cap: [j for c in cells.values() for j in c[:cap] if j not in done]
+            cap = max(bisect.bisect_right(range(1, 1 + max(map(len, cells.values()), default=0)), runs, key=lambda c: len(new(c))), 1)
+            print(f"{sum(map(len, cells.values()))} choices could be changed, {len(cells)} pairs of options, at most {cap} of each", flush=True)
+            play([str(j) for j in rng.permutation(new(cap))])
+        spread(cells, a.runs // 2)
+        # the second half where it can still matter: the passed-by option may be as good as the taken one or better
+        base, played, noise, learn = study(read())
+        tried, tau, worth = learn(lambda seed: True)
+        se = {o: e for x in tried.values() for o, e in fit(x, tau, noise)[1].items()}
+        spread({(t, o): c for (t, o), c in cells.items() if worth.get(o, 0) - worth.get(t, 0) + (se.get(o, tau) ** 2 + se.get(t, tau) ** 2) ** .5 > 0}, a.runs - a.runs // 2)
     table(read(), 1 if a.cpu else 20)
-    worths(read())
+    worths(read(), a.write)
 
 
 if __name__ == "__main__":

@@ -1169,7 +1169,7 @@ def ppo(a) -> None:
     if a.keep or a.keep_card or a.keep_event:  # by cand_flag (rollout_worker.least)
         if a.floor_commit > 0.4:  # two promised cards on one screen and the others' floors have to stay below 1 together
             raise SystemExit("--floor-commit with --keep: 0.4 at most")
-        a.keep = tuple([0.0] + [{"card": a.keep_card, "event": a.keep_event, "commit": a.floor_commit or a.keep}.get(k, a.keep) for k in KEEP_ALIVE])
+        a.keep = tuple([0.0] + [{"card": a.keep_card, "event": a.keep_event, "good": a.keep_event, "commit": a.floor_commit or a.keep}.get(k, a.keep) for k in KEEP_ALIVE])
     model = load(a.init, dev, hl) if a.init else EntityPolicy(**SIZES[a.size], **hl).to(dev)
     ref = getattr(a, "anchor", None) or a.init  # a fork from a later checkpoint can keep its parent's anchor
     follow, ema_file = getattr(a, "prior_ema", 0.0), os.path.join(a.out, "ema.pt")
@@ -1189,6 +1189,8 @@ def ppo(a) -> None:
     opt = (AdamMuon(model, a.lr, a.muon) if a.muon else
            torch.optim.AdamW([q for q in model.parameters() if q.requires_grad], lr=a.lr, weight_decay=0.0))
     run = Run(a, model, opt, "ppo")
+    if a.good:  # after --resume: the checkpoint's offset gives way to the one asked for
+        model.alive_bias[1 + KEEP_ALIVE.index("good")] = a.good
     if a.reset_value:  # e.g. a critic fit to the WaterfallGiant ~2e6 rewards (fixed in cae953b): start it over
         for m in model.value:
             if hasattr(m, "reset_parameters"):
@@ -1940,6 +1942,9 @@ def main() -> None:
                                 "went wrong lowered the option's own logit, the offset followed, and at its limit the option was gone")
             p.add_argument("--keep-card", type=float, default=0.0,
                            help="--keep for every option of a card reward, e.g. 0.02: a card that is never taken is never learned")
+            p.add_argument("--good", type=float, default=0.0,
+                           help="event options that came out best in scripts/event_lab.py (entities.EVENT_WORTHS) start this many logits ahead; the "
+                                "offset stays in the checkpoint and counts in play, too (0: as the checkpoint has it)")
             p.add_argument("--keep-event", type=float, default=0.0,
                            help="--keep for every option of an event page, 0.2 at most (scripts/event_lab.py shows what the passed-by options are worth)")
             p.add_argument("--asc-curriculum", action="store_true",

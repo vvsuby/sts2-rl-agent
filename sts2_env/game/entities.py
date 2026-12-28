@@ -14,11 +14,13 @@ features sit in a slice per token type, so one linear layer reads them all.
 
 from __future__ import annotations
 
+import json
 import marshal
 import threading
 import zlib
 from collections import Counter
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -91,7 +93,13 @@ TOP = 22
 # above 99% on 47% of these screens, STOKE below 0.1% on 92% of its offers; the one learning from scratch on 4%).
 # "event" = every option of an event page (train_entity --keep-event; 12-28: Reflections' "Shatter", the whole deck twice and a
 # curse, was taken in every run that met it from 40M to 415M, and these runs won 33% against 56%). At most 4 options (env.legal_actions).
-KEEP_ALIVE = ["elite", "smith", "remove", "commit", "card", "event"]
+# "good" = the options of an event page that came out best (within GOOD_NEAR of the best one) where scripts/event_lab.py played every
+# option on the same seeds; EVENT_WORTHS is its table, in shares of winning. Their logit offset (train_entity --good, alive_bias)
+# starts them ahead of the network's old habit; what they earn decides whether PPO keeps them there.
+KEEP_ALIVE = ["elite", "smith", "remove", "commit", "card", "event", "good"]
+GOOD_NEAR = 0.03
+_worths = Path(__file__).with_name("event_worths.json")
+EVENT_WORTHS: dict[str, float] = json.loads(_worths.read_text(encoding="utf-8")) if _worths.exists() else {}
 KEEP_ALIVE_HP = 0.5  # an Elite node or a Smith is only held open with at least this share of HP
 CARD_TYPES = ["Attack", "Skill", "Power", "Status", "Curse"]
 TARGETS = ["AnyEnemy", "AllEnemies", "Self", "None"]
@@ -574,6 +582,14 @@ def _with_draw_order(state: dict, out: dict) -> dict:
     return out
 
 
+def good_options(options: list, worth: dict[str, float]) -> list[bool]:
+    """Which options of an event page count as its best by *worth* (KEEP_ALIVE "good"): within GOOD_NEAR of the best one. An option the
+    table lacks counts 0, the middle of its event. Nothing is marked where that holds for all of them."""
+    v = [worth.get(o, 0.0) for o in options]
+    near = [x >= max(v) - GOOD_NEAR for x in v]
+    return [False] * len(v) if all(near) else near
+
+
 def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0,
                     commit: tuple[str, ...] = (), packed: bool = False) -> dict:
     """Token arrays plus candidates (one per *legal* action, in sorted action order).
@@ -748,6 +764,11 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     rest_offered = {rest_id.get((c.get("args") or {}).get("option_index")) for c in legal.values()}
     wanted = {c.get("index", k) for k, c in enumerate(state.get("cards") or []) if pinned(c)
               and str(c.get("id") or "").split(".", 1)[-1] not in held} if commit and d in ("card_reward", "shop") else ()
+    good = {}
+    if d == "event_choice" and EVENT_WORTHS:
+        text = {o.get("index", i): o.get("text_key") for i, o in enumerate(state.get("options") or [])}
+        at = [(c.get("args") or {}).get("option_index") for c in legal.values()]
+        good = dict(zip(at, good_options([text.get(i) for i in at], EVENT_WORTHS)))
     forecast = _forecast(state, cards, enemies) if d == "combat_play" else None
     for a in sorted(legal):
         cmd = legal[a]
@@ -766,7 +787,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         elif d == "card_reward" and len(legal) > 1:
             alive = "card"
         elif d == "event_choice" and len(legal) > 1:
-            alive = "event"
+            alive = "good" if good.get(args.get("option_index")) else "event"
         flag.append(1 + KEEP_ALIVE.index(alive) if alive else 0)
         if name == "play_card":
             s = hand.get(args.get("card_index"), -1)
