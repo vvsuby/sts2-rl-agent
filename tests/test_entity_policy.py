@@ -454,7 +454,8 @@ def test_the_gain_head_learns_the_rise_behind_each_pick_and_credits_only_the_dif
     sys.path.insert(0, "scripts")
     from train_entity import _ppo_update
     torch.manual_seed(0)
-    e, reward = (encode_entities(s, legal_actions(s)) for s in (json.loads(json.dumps(STATES[k])) for k in ("shop", "card_reward")))
+    e, reward = (encode_entities({**s, "card_removal_cost": None}, legal_actions(s))  # (what it learns in 80 steps hangs on the exact input)
+                 for s in (json.loads(json.dumps(STATES[k])) for k in ("shop", "card_reward")))
     old = EntityPolicy(**SIZES["student"])
     model = EntityPolicy(**SIZES["student"], gain=True)
     model.load_state_dict(old.state_dict())  # a checkpoint without the head: same play, no gain expected of anything
@@ -687,6 +688,49 @@ def test_hp_taken_at_the_start_of_the_next_turn_is_told_and_foretold():
     end = _forecasts(s)["end"]
     assert round(float(end[8]) * 30, 3) == 12 and end[9] == 1  # 10 and 2: dead
     assert set(stat_rows("power:costs")) <= {int(r) for r in encode_entities(s, legal_actions(s))["tok_stat"].ravel()}
+
+
+def test_an_event_option_points_at_what_its_text_names():
+    """The relics of a trade, the card the bridge takes, the potion that is given up: drawn for the run, so the option's key does not tell."""
+    from sts2_env.game.entities import _OFF, TYPES, hid, stat_rows
+    deck = [{"id": "CARD.BASH"}, {"id": "CARD.STRIKE"}, {"id": "CARD.STRIKE"}, {"id": "CARD.STRIKE", "upgraded": True}]
+    player = {"deck": deck, "relics": [{"id": "RELIC.ANCHOR"}, {"id": "RELIC.LANTERN"}], "potions": [{"index": 0, "id": "POTION.FIRE_POTION"}, {"index": 2, "id": "POTION.BLOCK_POTION"}]}
+
+    def page(*options):
+        state = {"decision": "event_choice", "player": player, "options": [{"index": i, **o} for i, o in enumerate(options)]}
+        e = encode_entities(state, {i: {"action": "choose_option", "args": {"option_index": i}} for i in range(len(options))})
+        def what(j):
+            return None if j < 0 else (TYPES[e["tok_type"][j]], int(e["tok_id"][j]), float(e["tok_num"][j][_OFF["relic"] + 1]) if TYPES[e["tok_type"][j]] == "relic" else None, j)
+        return e, [(what(s), what(t)) for s, t in zip(e["cand_src"], e["cand_tgt"])]
+    of = lambda kind, key: (kind, hid(key))
+    e, ways = page({"text_key": "RELIC_TRADER.pages.INITIAL.options.TOP", "names": ["RELIC.LANTERN", "CARD.SHIV", "RELIC.VAJRA", "POWER.X"]},
+                   {"text_key": "RELIC_TRADER.pages.INITIAL.options.MIDDLE", "names": ["RELIC.ANCHOR", "RELIC.KUNAI"]})
+    assert [(s[:2], t[:3]) for s, t in ways] == [(of("relic", "RELIC.LANTERN"), (*of("relic", "RELIC.VAJRA"), 1.0)), (of("relic", "RELIC.ANCHOR"), (*of("relic", "RELIC.KUNAI"), 1.0))]
+    e, ways = page({"text_key": "SLIPPERY_BRIDGE.pages.INITIAL.options.OVERCOME", "names": [3]}, {"text_key": "SLIPPERY_BRIDGE.pages.INITIAL.options.HOLD_ON_0"})
+    assert ways[0][0][0] == "option" and ways[0][1][:2] == of("deck", "CARD.STRIKE") and e["tok_num"][ways[0][1][3]][_OFF["deck"] + 1] == 1.0  # the upgraded one
+    assert ways[1][0][0] == "option" and ways[1][1] is None
+    e, ways = page({"text_key": "THE_FUTURE_OF_POTIONS.pages.INITIAL.options.POTION", "names": ["POTION.BLOCK_POTION", "CARD.SHIV"], "gives": "Power"},
+                   {"text_key": "MUSEUM_OF_TORTURE.pages.DISPLAY.options.TAKE", "names": ["RELIC.THUMBSCREW"]}, {"text_key": "RELIC_TRADER.X", "names": ["CARD.SHIV"]})
+    assert [t and t[:2] for _, t in ways] == [of("potion", "POTION.BLOCK_POTION"), of("relic", "RELIC.THUMBSCREW"), None]
+    assert stat_rows("gives:Power")[0] in e["tok_stat"][ways[0][0][3]] and not e["tok_stat"][ways[1][0][3]].any()
+    old = page({"text_key": "LOST_WISP.pages.INITIAL.options.CLAIM"})[0]  # an event that is the same in every run: nothing new
+    new = page({"text_key": "LOST_WISP.pages.INITIAL.options.CLAIM", "names": ["RELIC.LOST_WISP", "CARD.DECAY"]})[0]
+    assert all(np.array_equal(old[k], new[k]) for k in old)
+
+
+def test_the_shop_tells_the_price_of_a_removal_and_a_bundle_its_cards():
+    from sts2_env.game.entities import TYPES, hid, stat_rows
+    shop = {"decision": "shop", "player": {}, "card_removal_cost": 125}
+    e = encode_entities(shop, {0: {"action": "remove_card"}})
+    assert e["tok_stat"][0][:2].tolist() == list(stat_rows("shop:removal")) and e["tok_stat_val"][0][:2].tolist() == [1.25, 1.25]
+    assert not encode_entities({**shop, "card_removal_cost": None}, {})["tok_stat"].any()
+    cards = [["CARD.ANGER", "CARD.CLASH", "CARD.UPPERCUT"], ["CARD.HAVOC", "CARD.FLEX", "CARD.SHOCKWAVE"]]
+    e = encode_entities({"decision": "bundle_select", "player": {}, "bundles": [{"index": i, "cards": [{"id": c} for c in b]} for i, b in enumerate(cards)]},
+                        {i: {"action": "select_bundle", "args": {"bundle_index": i}} for i in range(2)})
+    for i, b in enumerate(cards):
+        s, t = e["cand_src"][i], e["cand_tgt"][i]
+        assert TYPES[e["tok_type"][s]] == "option" and TYPES[e["tok_type"][t]] == "offer" and e["tok_id"][t] == hid(b[-1])
+        assert [int(x) for x, slot in zip(e["tok_id"], e["tok_slot"]) if slot == i + 1] == [hid("bundle"), *map(hid, b)]
 
 
 def test_wuppy_takes_the_attacks_and_beating_remnant_caps_the_loss():

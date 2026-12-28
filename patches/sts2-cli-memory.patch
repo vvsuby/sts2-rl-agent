@@ -8,12 +8,14 @@ What a player sees or remembers and the engine did not say (12-28), on top of pa
   a card played (exact for 98.9% of 13,816 cards, 90.2% before; scripts' twin: sts2_env/game/entities.py);
 - Crimson Mantle and Inferno say what they take at the start of a turn ("costs"), Beating Remnant what can still be lost this turn (its counter); the
   forecast of the HP lost when the turn ends knows them, and Wuppy, who takes every attack before the block (exact for 96.2% of the turns, 88.1% before);
+- an option of an event says what its text names ("names": the ids of the relics, potions and cards in its hover tips, a card of the deck as its place
+  there) and, at The Future of Potions, the type of the cards it gives ("gives"); the cards of a bundle carry their id, "upgraded" and "after_upgrade";
 - set_player gives relics the game's own way; an event option may take 20 s to finish, not 3 (fresh engines beside 87 others).
 Checks: scripts/check_tokens.py, scripts/regress_engine.py 5, scripts/engine_regression.py, scripts/audit_actions.py, scripts/audit_events.py.
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-memory.patch   then build -c Release.
 diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-115e/src/Sts2Headless/RunSimulator.cs
 --- sts2-cli-115d/src/Sts2Headless/RunSimulator.cs	2026-12-28 13:20:11.816659800 +0900
-+++ sts2-cli-115e/src/Sts2Headless/RunSimulator.cs	2026-12-28 22:43:35.476858000 +0900
++++ sts2-cli-115e/src/Sts2Headless/RunSimulator.cs	2026-12-28 23:45:28.522040200 +0900
 @@ -393,18 +393,11 @@
  
              if (args.TryGetValue("relics", out var relicsEl))
@@ -38,7 +40,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
              }
              if (args.TryGetValue("deck", out var deckEl))
              {
-@@ -2172,7 +2165,7 @@
+@@ -2172,10 +2165,11 @@
                  ["cards"] = bundle.Select(card =>
                  {
                      var stats = new Dictionary<string, object?>();
@@ -47,7 +49,20 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
                      var bkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
                      return new Dictionary<string, object?>
                      {
-@@ -2222,7 +2215,7 @@
++                        ["id"] = card.Id.ToString(),
+                         ["name"] = _loc.Card(card.Id.Entry),
+                         ["cost"] = card.EnergyCost?.GetResolved() ?? 0,
+                         ["type"] = card.Type.ToString(),
+@@ -2183,6 +2177,8 @@
+                         ["description"] = Desc("cards", card.Id.Entry),
+                         ["stats"] = stats.Count > 0 ? stats : null,
+                         ["keywords"] = bkws?.Count > 0 ? bkws : null,
++                        ["upgraded"] = card.IsUpgraded,
++                        ["after_upgrade"] = GetUpgradedInfo(card),
+                     };
+                 }).ToList(),
+             }).ToList();
+@@ -2222,7 +2218,7 @@
              var cards = rewardCards.Select((cr, i) =>
              {
                  var stats = new Dictionary<string, object?>();
@@ -56,7 +71,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  var rrkws = cr.Card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
                  return new Dictionary<string, object?>
                  {
-@@ -2261,7 +2254,7 @@
+@@ -2261,7 +2257,7 @@
              var opts = _cardSelector.PendingOptions.Select((card, i) =>
              {
                  var stats = new Dictionary<string, object?>();
@@ -65,7 +80,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  var selkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
                  return new Dictionary<string, object?>
                  {
-@@ -2492,6 +2485,13 @@
+@@ -2492,6 +2488,13 @@
              ["amount"] = pw.Amount,
          };
          try { if (pw.DisplayAmount != pw.Amount) info["shown"] = pw.DisplayAmount; } catch { }
@@ -79,7 +94,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
          return info;
      }
  
-@@ -2501,6 +2501,16 @@
+@@ -2501,6 +2504,16 @@
      private static string VarName(MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVar v, CardModel c) =>
          v.Name != "HitCount" ? v.Name.ToLowerInvariant() : NewHitCount.Contains(c.Id.Entry) ? "hits" : "repeat";
  
@@ -96,7 +111,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
      // Moves that v0.115 only renamed (Rocket, Tunneler; Infested Prism strikes twice in a row now), by the names the network knows.
      private static readonly Dictionary<string, string> OldMoves = new() { ["CALCULATING_MOVE"] = "TARGETING_RETICLE_MOVE", ["PRECISE_SMASH_MOVE"] = "PRECISION_BEAM_MOVE", ["ROCKET_CLAW_MOVE"] = "LASER_MOVE", ["FROM_BELOW_MOVE"] = "BELOW_MOVE", ["JAB_MOVE_2"] = "JAB_MOVE" };
      private static string? MoveName(string? id) => id != null && OldMoves.TryGetValue(id, out var old) ? old : id;
-@@ -2585,11 +2595,13 @@
+@@ -2585,11 +2598,13 @@
              if (plays > 1) stats["replays"] = plays - 1;  // the first, for only so many numbers of a card fit into its token
              try
              {
@@ -111,7 +126,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  {
                      stats[VarName(dv, c)] = (int)dv.PreviewValue;
                  }
-@@ -2620,7 +2632,7 @@
+@@ -2620,7 +2635,7 @@
                              MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.MultiCreatureTargeting,
                              tgt, c.DynamicVars);
                          var tstats = new Dictionary<string, object?>(8);
@@ -120,7 +135,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
                              tstats[VarName(dv, c)] = (int)dv.PreviewValue;
  
                          // Per-hit damage = calculateddamage (override cards) or damage.
-@@ -2936,7 +2948,7 @@
+@@ -2936,7 +2951,7 @@
          var cards = _pendingCardReward.Cards.Select((c, i) =>
          {
              var stats = new Dictionary<string, object?>();
@@ -129,7 +144,52 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
              var crkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
              return new Dictionary<string, object?>
              {
-@@ -3221,7 +3233,7 @@
+@@ -2984,6 +2999,35 @@
+         }
+     }
+ 
++    /// <summary>What an option's text names, in its order (its hover tips): "RELIC.ANCHOR", "POTION.FIRE_POTION"; a card of the deck as its place there.</summary>
++    private List<object>? NamesOf(MegaCrit.Sts2.Core.Events.EventOption opt)
++    {
++        try
++        {
++            var deck = _runState!.Players[0].Deck.Cards.Where(c => c != null).ToList();
++            var names = new List<object>();
++            foreach (var tip in opt.HoverTips)
++            {
++                int at = tip is MegaCrit.Sts2.Core.HoverTips.CardHoverTip card ? deck.IndexOf(card.Card) : -1;
++                if (at >= 0) names.Add(at);
++                else if (tip.CanonicalModel != null) names.Add(tip.CanonicalModel.Id.ToString());
++            }
++            return names.Count > 0 ? names : null;
++        }
++        catch (Exception ex) { Log($"NamesOf: {ex.Message}"); return null; }
++    }
++
++    /// <summary>The type of card The Future of Potions gives for the potion of its option *i* (drawn for each potion, told in the option's text).</summary>
++    private string? CardTypeFor(EventModel localEvent, int i)
++    {
++        try
++        {
++            var types = (Dictionary<PotionModel, CardType>)AccessTools.Property(localEvent.GetType(), "PotionToCardType").GetValue(localEvent)!;
++            return types[_runState!.Players[0].Potions.ElementAt(i)].ToString();
++        }
++        catch (Exception ex) { Log($"CardTypeFor: {ex.Message}"); return null; }
++    }
++
+     private Dictionary<string, object?> EventChoiceState(EventRoom eventRoom)
+     {
+         var localEvent = RunManager.Instance.EventSynchronizer?.GetLocalEvent();
+@@ -3126,6 +3170,8 @@
+                     ["text_key"] = opt.TextKey,
+                     ["is_locked"] = opt.IsLocked,
+                     ["vars"] = optVars?.Count > 0 ? optVars : null,
++                    ["names"] = NamesOf(opt),
++                    ["gives"] = localEvent is MegaCrit.Sts2.Core.Models.Events.TheFutureOfPotions ? CardTypeFor(localEvent, i) : null,
+                 };
+             }).ToList();
+ 
+@@ -3221,7 +3267,7 @@
                              fresh.UpgradeInternal();
                              fresh.FinalizeUpgradeInternal();
                          }
@@ -138,7 +198,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
                              stats[VarName(dv, fresh)] = (int)dv.BaseValue;
                      }
                  }
-@@ -3444,7 +3456,9 @@
+@@ -3444,7 +3490,9 @@
          var task = _pendingEventOptionTask;
          if (task == null) return;
  
@@ -149,7 +209,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
          while (!task.IsCompleted)
          {
              _syncCtx.Pump();
-@@ -3453,7 +3467,7 @@
+@@ -3453,7 +3501,7 @@
                  (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted) || CrystalSpherePending)
                  return;
              if (Environment.TickCount64 >= deadline)
@@ -158,7 +218,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
              Thread.Sleep(1);
          }
  
-@@ -3471,7 +3485,7 @@
+@@ -3471,7 +3519,7 @@
      {
          var task = _pendingOptionTask;
          if (task == null) return false;
@@ -167,7 +227,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
          while (!task.IsCompleted && Environment.TickCount64 < deadline)
          {
              _syncCtx.Pump();
-@@ -3564,7 +3578,7 @@
+@@ -3564,7 +3612,7 @@
              clone.FinalizeUpgradeInternal();
  
              var stats = new Dictionary<string, object?>();
@@ -176,7 +236,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
  
              // Compare keywords before/after upgrade
              var oldKws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToHashSet() ?? new();
-@@ -3615,7 +3629,7 @@
+@@ -3615,7 +3663,7 @@
      {
          var c = (CardModel)model;
          var stats = new Dictionary<string, object?>();
@@ -185,7 +245,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
          var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
          var card = new Dictionary<string, object?>
          {
-@@ -3636,7 +3650,7 @@
+@@ -3636,7 +3684,7 @@
      {
          var c = (CardModel)model;
          var dstats = new Dictionary<string, object?>();
@@ -194,7 +254,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
          var dkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
          var dcard = new Dictionary<string, object?>
          {
-@@ -3690,11 +3704,22 @@
+@@ -3690,11 +3738,22 @@
      {
          int? counter = null;
          try { if (r.ShowCounter) counter = r.DisplayAmount; } catch { }
@@ -218,7 +278,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
      // The deck, the piles and the relics go out with every answer and hardly ever change (12-23: 80% of an answer, 90% of
      // that as in the answer before): the text of each is kept beside what it was made from, and made anew when that differs.
      private sealed class Written
-@@ -4676,6 +4701,8 @@
+@@ -4676,6 +4735,8 @@
                      ["children"] = children,
                      ["visited"] = isVisited,
                      ["current"] = isCurrent,

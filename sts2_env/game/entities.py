@@ -32,6 +32,10 @@ KINDS = ["end_turn", "play_card", "use_potion", "select_map_node", "select_card_
 K = {name: i for i, name in enumerate(KINDS)}
 # Actions that came after the networks were made, under the kind closest to them (a new kind would be a new row of weights)
 SAME_KIND = {"take_potion": "buy_potion", "skip_potion": "skip_card_reward", "card_reward_option": "choose_option"}
+# Events whose options name something drawn for this run (12-28: the relics to trade, the card the bridge takes ...): the choice points
+# at its token. In all others the option's key says it all.
+NAMED = tuple(e + "." for e in ("RELIC_TRADER", "SLIPPERY_BRIDGE", "THE_FUTURE_OF_POTIONS", "RANWID_THE_ELDER", "MUSEUM_OF_TORTURE",
+                                "STONE_OF_ALL_TIME", "WELCOME_TO_WONGOS", "THERMAE_NONUPEIPE"))
 # numeric slice per token type: (offset, width)
 WIDTH = {"global": 18, "hand": 21, "deck": 21, "offer": 21, "enemy": 10, "intent": 4, "power": 3,
          "relic": 2, "potion": 4, "map": 3, "option": 4, "move": 8}
@@ -626,7 +630,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         _n(p.get("gold"), 500), _n(ctx.get("floor"), 20), _n(ctx.get("act"), 3), _n(state.get("round"), 20),
         _n(state.get("draw_pile_count"), 40), _n(state.get("discard_pile_count"), 40),
         _n(p.get("deck_size"), 50), _n(len(potions), 5), _n(ascension, 10), _n(state.get("stars"), 10),
-        _n(len(selected), 5), float(d == "combat_play")], v3=v3)
+        _n(len(selected), 5), float(d == "combat_play")], v3=v3,
+        stats=[("shop:removal", state["card_removal_cost"] / 100)] if state.get("card_removal_cost") else ())  # its price rises with each one
     boss = (ctx.get("boss") or {}).get("id")
     if boss:
         tk.add("option", f"boss:{boss}", [0, 0, 0, 1])
@@ -667,6 +672,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                             tk.num3[0].append(o + j)
                             tk.num3[1].append(x)
     else:
+        deck_at = len(tk.type)
         tk.block(made)
     held = {str(k[0] or "").split(".", 1)[-1] for k in (*deck, *others)} if commit else ()
     for name in commit:  # a committed card not in the deck yet: what to look for (its id; the rest is unknown here)
@@ -707,6 +713,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             tk.add("move", f"move:{e.get('name')}:{e.get('move_id')}", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], slot)
     for pw in state.get("player_powers") or []:
         tk.put(_power(pw.get("name"), pw.get("amount"), pw.get("shown"), 0.0, pw.get("costs") or 0))
+    relics_at = len(tk.type)
     tk.block(_keep("relics", p.get("relics") or [], _relic_tokens))
     potion = {}
     for k, pot in enumerate(potions):
@@ -731,9 +738,10 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         pot = state.get("potion") or {}
         offer[("potion",)] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}", [0, 0, 0, 0], stats=_numbers(pot.get("vars"), "var:"))
     elif d == "bundle_select":
-        for k, b in enumerate(state.get("bundles") or []):
-            ids = "+".join(sorted(str(c.get("id")) for c in b.get("cards") or []))
-            offer[("bundle", b.get("index", k))] = tk.add("option", f"bundle:{ids}", [0, _n(k, 5), 0, 0])
+        for k, b in enumerate(state.get("bundles") or []):  # its cards share its slot; the choice points at the last one, the uncommon card
+            offer[("bundle", b.get("index", k))] = tk.add("option", "bundle", [0, _n(k, 5), 0, 0], k + 1)
+            for c in b.get("cards") or []:
+                offer[("bundle's card", b.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c)), k + 1)
     elif d == "shop":
         for c in state.get("cards") or []:
             offer[("buy_card", c.get("index"))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), price=c.get("cost") or 0))
@@ -752,7 +760,18 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 amount = int(mx * REST_HEAL)
                 heal = [amount / mx, (mx - hp) / mx, max(0, amount - (mx - hp)) / mx]
             offer[("option", o.get("index"))] = tk.add("option", f"{d}:{key}", [
-                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")], v3=heal)
+                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")], v3=heal,
+                stats=[("gives:" + o["gives"], 1.0)] if o.get("gives") else ())
+            if o.get("names") and str(key).startswith(NAMED):
+                place = {same: deck_at + j for j, same in enumerate(deck)}
+                own = {**{i: place[_same(c)] for i, c in enumerate(p.get("deck") or [])},  # a card is named by its place in the deck
+                       **{r.get("id"): relics_at + j for j, r in enumerate(p.get("relics") or [])},
+                       **{pot.get("id"): potion[pot.get("index", k)] for k, pot in enumerate(potions)}}
+                names = o["names"][:1]
+                if key.startswith("RELIC_TRADER."):  # the relic it takes (its tips follow), then the one it gives
+                    names += [n for n in o["names"][1:] if str(n).startswith("RELIC.") and n not in own][:1]
+                offer[("names", o.get("index"))] = [own[n] if n in own else tk.add("relic", n, [0.0, 1.0])  # not held: offered, as in a shop
+                                                    for n in names if n in own or str(n).startswith("RELIC.")]
 
     elif d == "crystal_sphere":
         # One token per (hidden cell, tool): the cells it uncovers and what shows next to them,
@@ -810,7 +829,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         elif name == "select_card_reward":
             s = offer.get(("card", args.get("card_index")), -1)
         elif name == "select_bundle":
-            s = offer.get(("bundle", args.get("bundle_index")), -1)
+            s, t = (offer.get((x, args.get("bundle_index")), -1) for x in ("bundle", "bundle's card"))
         elif name == "toggle":
             s = offer.get(("card", cmd["toggle"]), -1)
         elif name == "select_cards" and "," not in str(args.get("indices", "")) and len(selected) == 0:
@@ -819,6 +838,8 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             s = offer.get(("crystal", args.get("x"), args.get("y"), args.get("tool")), -1)
         elif name == "choose_option":
             s = offer.get(("option", args.get("option_index")), -1)
+            *takes, t = offer.get(("names", args.get("option_index"))) or [-1]  # what the option names; of a trade what it takes, too
+            s = takes[0] if takes else s
         elif name == "card_reward_option":
             s = offer.get(("option", args.get("option")), -1)
         elif name == "take_potion":  # for the potion held that makes room

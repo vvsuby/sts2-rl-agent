@@ -210,10 +210,18 @@ network has no memory: what it is not told now it does not know.
 | the HP that Crimson Mantle and Inferno take at the start of each turn: it grows with each copy played | `costs` of the power | Crimson Mantle is in 25% of the final decks |
 | the HP that can still be lost this turn | the counter of Beating Remnant (at most 20 a turn) | |
 | the rooms that Fur Coat marks (every enemy there has 1 HP) | `marked` in `get_map`; per route the fewest and the most (`route_summary`) | |
+| what an event's option names: the relic to give and the one to get, the card the bridge takes, the potion a visitor wants ... | `names` of the option: the ids in its hover tips, a card of the deck as its place there; the choice points at that token (`NAMED` in `entities.py`) | Relic Trader, Slippery Bridge, The Future of Potions, Ranwid, Museum of Torture, Stone of All Time, Wongo's, Thermae Nonupeipe |
+| the type of the cards a potion is traded for (The Future of Potions) | `gives` of the option | |
+| the three cards of each bundle of Scroll Boxes | `id`, `upgraded`, `after_upgrade` of the cards; before, one hash for each triple | offered at the start of 13.5% of the runs |
+| the price of the shop's card removal | `card_removal_cost` was sent, `entities.py` did not read it | every shop |
 
 The forecast of the HP lost when the turn ends (`_forecast` in `entities.py`, `Forecast` in `Tokens.cs`) knows these two since then, and
 Wuppy, who takes every attack before the block does: right for 88.1% of 3,451 turns before, 96.2% now. Left out: Tungsten Rod (1 HP
 less for every hit), Stampede (random), HP gained by Regen, enemies that die by Thorns during their attack.
+
+Checked field by field on 147 states (12-28): each value the engine sends was changed, one at a time, and the network's input compared.
+What still changes nothing on purpose: names and texts (the ids are read), the price of a sold-out shelf, `min_select` / `max_select` of a
+card selection, the changed numbers of single cards inside the piles.
 
 `env.py` asks for the map again when Golden Compass or Fur Coat is taken: they change the map of the act they are found in, and the
 network saw the routes of the old one for all of act 2.
