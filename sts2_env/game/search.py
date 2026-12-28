@@ -199,4 +199,6 @@ class Search:
             raise RuntimeError(shell._engine_error)
         if term or trunc:
             return float(total)
+        if fight:  # no promise in a fight's score (env._show_promise): else the turn that ends it would gain by the promise
+            shell._shown = ()
         return float(total) + self.think(shell, shell.entities())[1]

@@ -781,7 +781,8 @@ class STS2GameEnv(gymnasium.Env):
     def _commit_pay(self, played: str | None, was_in_combat: bool) -> float:
         """SHAPING_COMMIT_BONUS for each fight and committed card: half of it if the deck holds the card, half if the fight
         saw it *played*. It is paid with the first step behind the fight: it teaches what to take, to keep and to build
-        around, not to play the card where another move is better (until 12-28 the play itself was paid; _show_promise)."""
+        around, not to play the card where another move is better (until 12-28 the play itself was paid; _show_promise).
+        The fight that ends the run pays nothing, won or lost: its last step belongs to the fight's own credit."""
         due = 0.0 if was_in_combat else self._commit_due
         self._commit_due -= due
         if self._in_combat and not was_in_combat:  # a new fight: each committed card can pay again

@@ -681,7 +681,8 @@ def _priv_values(model, trajs, obs: Flat, amp, n: int = 1024) -> dict:
 def _promise_free_ends(model, trajs, obs: Flat, amp, n: int = 1024) -> int:
     """A promise stays out of the fights (env._show_promise), so the value in which a fight's credit ends (_gae with *cut*),
     that of the first decision behind it, is taken without the promise's mark: t["plain"]. Else the promised card among the
-    rewards (+0.63 on average, 440M network, 150 offers) would count for the last moves of the fight before it."""
+    rewards (+0.63 on average, 440M network, 150 offers) would count for the last moves of the fight before it.
+    ponytail: where a rollout is cut right behind a fight the end value keeps the mark, about one fight in 32,768 steps."""
     steps, first = [], []
     for tr in trajs.values():
         first += [len(steps) + k for k in range(1, len(tr)) if tr[k - 1]["combat"] and not tr[k]["combat"] and not tr[k - 1]["done"]]
