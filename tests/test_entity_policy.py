@@ -678,6 +678,8 @@ def test_forecast_counts_the_block_of_relics_and_feel_no_pain():
     assert block() == [1 + 4, 2 + 4, 7 + 4, 7, 7 + 2 * 5 + 2 * 4]  # Bash; Anger twice: the third Attack; the tenth Skill, exhausted; the first Power; two cards exhausted
     s["player"]["relics"][4]["used"] = True
     assert block()[3] == 0
+    s["player_powers"].append({"name": "Corruption", "amount": 1})  # it exhausts every Skill, once
+    assert block()[2] == 7 + 4 and block()[4] == 7 + 2 * 5 + 3 * 4 and block()[0] == 1 + 4
 
 
 def test_hp_taken_at_the_start_of_the_next_turn_is_told_and_foretold():
@@ -688,6 +690,28 @@ def test_hp_taken_at_the_start_of_the_next_turn_is_told_and_foretold():
     end = _forecasts(s)["end"]
     assert round(float(end[8]) * 30, 3) == 12 and end[9] == 1  # 10 and 2: dead
     assert set(stat_rows("power:costs")) <= {int(r) for r in encode_entities(s, legal_actions(s))["tok_stat"].ravel()}
+
+
+def test_a_card_that_wins_the_fight_costs_only_what_it_takes_itself():
+    """No turn ends after the last enemy's death: neither the Burn in hand nor Crimson Mantle takes anything any more (12-29)."""
+    hit = [{"target_index": 0, "damage": 9}]
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player_powers": [{"name": "Crimson Mantle", "amount": 14, "costs": 2}], "player": {"hp": 3, "max_hp": 80, "block": 0},
+         "hand": [{"index": 0, "id": "CARD.HEMOKINESIS", "type": "Attack", "cost": 1, "can_play": True, "target_type": "AllEnemies", "stats": {"hploss": 2}, "damage_by_target": hit},
+                  {"index": 1, "id": "CARD.BURN", "type": "Status", "cost": -1, "can_play": False, "stats": {"damage": 2}}],
+         "enemies": [{"index": 0, "hp": 9, "max_hp": 40, "intents": []}]}
+
+    def lost():
+        f = _forecasts(s)[0]
+        return round(float(f[8]) * 30, 3), float(f[9])
+    assert lost() == (2, 0)
+    minion = {"index": 1, "hp": 20, "max_hp": 20, "intents": [{"type": "Attack", "damage": 5}], "powers": [{"name": "Minion", "amount": 1}]}
+    s["enemies"].append(minion)  # it falls with its master
+    assert lost() == (2, 0)
+    minion["powers"] = []
+    assert lost() == (2 + 2 + 5 + 2, 1)
+    s["enemies"].pop()
+    s["enemies"][0]["powers"] = [{"name": "Adaptable", "amount": 1}]  # it comes back
+    assert lost() == (2 + 2 + 2, 1)
 
 
 def test_an_event_option_points_at_what_its_text_names():

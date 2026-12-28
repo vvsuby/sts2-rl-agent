@@ -10,6 +10,7 @@ What a player sees or remembers and the engine did not say (12-28), on top of pa
   forecast of the HP lost when the turn ends knows them, and Wuppy, who takes every attack before the block (exact for 96.2% of the turns, 88.1% before);
 - an option of an event says what its text names ("names": the ids of the relics, potions and cards in its hover tips, a card of the deck as its place
   there) and, at The Future of Potions, the type of the cards it gives ("gives"); the cards of a bundle carry their id, "upgraded" and "after_upgrade";
+- a card that wins the fight is foretold to cost only what it takes itself (no turn ends after it); Corruption exhausts every Skill (Feel No Pain);
 - set_player gives relics the game's own way; an event option may take 20 s to finish, not 3 (fresh engines beside 87 others).
 Checks: scripts/check_tokens.py, scripts/regress_engine.py 5, scripts/engine_regression.py, scripts/audit_actions.py, scripts/audit_events.py.
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-memory.patch   then build -c Release.
@@ -289,7 +290,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/RunSimulator.cs sts2-cli-
              if (rowNodes.Count > 0)
 diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/src/Sts2Headless/Tokens.cs
 --- sts2-cli-115d/src/Sts2Headless/Tokens.cs	2026-12-28 13:20:11.813155500 +0900
-+++ sts2-cli-115e/src/Sts2Headless/Tokens.cs	2026-12-28 22:43:35.478383000 +0900
++++ sts2-cli-115e/src/Sts2Headless/Tokens.cs	2026-12-29 00:22:42.589850800 +0900
 @@ -20,6 +20,7 @@
      private const long Sentinel = 999_999_999;
      private static readonly string[] CardTypes = { "Attack", "Skill", "Power", "Status", "Curse" }, Targets = { "AnyEnemy", "AllEnemies", "Self", "None" };
@@ -308,13 +309,16 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/s
      }
  
      private static Token MoveToken(string? enemy, string? id, double step, bool random, bool cond, double chance, IReadOnlyList<Data> intents)
-@@ -380,27 +382,38 @@
+@@ -380,27 +382,44 @@
      private sealed class Forecast
      {
          private readonly IReadOnlyList<Data> _hand, _enemies;
 -        private readonly double _energy, _hp, _had, _plating, _drained, _burning, _now, _need;
 +        private readonly double _energy, _hp, _had, _plating, _drained, _burning, _rage, _painless, _dexterity, _frail, _now, _need, _costs, _pet, _cap = double.PositiveInfinity;
++        private readonly bool _corrupt;
          private readonly double[] _health, _planned;
++        private readonly bool[] _chief;  // the fight is over with the last of them ...
++        private readonly bool _lasts;    // ... unless one of the enemies comes back or leaves others behind
          private readonly List<(string Id, double Worth, bool Active)> _relics = new();
 +        private readonly List<(string Id, double Worth, double Count, bool Used)> _onPlay = new();
  
@@ -328,6 +332,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/s
              (_plating, _drained) = (Has("Plating"), Has("Demise") - Has("Regen"));
              _burning = Has("Constrict") + Has("Disintegration") + Has("Magic Bomb");
 +            (_rage, _painless, _dexterity, _frail) = (Has("Rage"), Has("Feel No Pain"), Has("Dexterity"), Has("Frail") > 0 ? 0.75 : 1);
++            _corrupt = has.ContainsKey("Corruption");  // it exhausts every Skill
              if (p.GetValueOrDefault("relics") is Texts relics)
                  foreach (var r in relics.Items)
 -                    if (S(r.Of, "id") is { } id && EndTurnBlock.Contains(id)) _relics.Add((id, N(D(r.Of, "vars"), "Block"), S(r.Of, "status") == "Active"));
@@ -340,6 +345,8 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/s
 +                }
              _health = enemies.Select(e => EnemyHp(e).Hp).ToArray();
              _planned = enemies.Select(e => Total(L(e, "intents"))).ToArray();
++            _chief = enemies.Select(e => !L(e, "powers").Any(w => S(w, "name") == "Minion")).ToArray();
++            _lasts = enemies.Concat(L(s, "fallen")).Any(e => L(e, "powers").Any(w => S(w, "name") is "Adaptable" or "Infested" or "Steam Eruption" or "Stock" or "Surprise"));
              var (left, drain) = Ends(null, _had, 0, false, _planned.Sum());
 -            (_now, _need) = (Math.Max(0, Math.Max(0, left) + drain), Math.Max(0, left));
 +            (_now, _need) = (Lost(left, drain, 0), Math.Max(0, left));
@@ -350,7 +357,7 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/s
          private (double Left, double Drain) Ends(Data? played, double block, double morePlating, bool attacked, double hits)
          {
              int inHand = _hand.Count - (played != null ? 1 : 0);
-@@ -414,7 +427,7 @@
+@@ -414,7 +433,7 @@
                  if (hurt.Kind == "damage") more += Or(N(D(h, "stats"), "damage"), hurt.Base);
                  else drain += hurt.Kind == "hploss" ? Or(N(D(h, "stats"), "hploss"), hurt.Base) : inHand;
              }
@@ -359,12 +366,12 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/s
          }
  
          private float Lethal(double loss) => loss >= _hp && _hp > 0 ? 1 : 0;
-@@ -447,17 +460,30 @@
+@@ -447,17 +466,35 @@
              bool weak = N(stats, "weakpower") != 0 || S(c, "id") is "CARD.UPPERCUT" or "CARD.SHOCKWAVE";
              double plays = 1 + N(stats, "replays");  // the damage above has them in it
              double strength = plays * (N(stats, "enemystrength") - N(stats, "strengthloss"));
 +            var kind = S(c, "type");
-+            double exhausted = Words(c, "keywords").Contains("Exhaust") ? 1 : 0;
++            double exhausted = Words(c, "keywords").Contains("Exhaust") || _corrupt && kind == "Skill" ? 1 : 0;
 +            if (S(c, "id") == "CARD.SECOND_WIND") exhausted += _hand.Count(h => !ReferenceEquals(h, c) && S(h, "type") != "Attack");
              double block = S(c, "id") switch
              {
@@ -385,11 +392,16 @@ diff -ruN -x bin -x obj sts2-cli-115d/src/Sts2Headless/Tokens.cs sts2-cli-115e/s
 +                    _ => kind == "Power" && !used ? 1 : 0,  // Permafrost
 +                };
              double hits = 0;
++            bool won = !_lasts;
              for (int i = 0; i < _enemies.Count; i++)
++            {
++                won &= killed[i] || !_chief[i];
                  if (!killed[i]) hits += (weak || strength != 0) && (target < 0 || i == target) ? Attack(_enemies[i], weak, strength) : _planned[i];
++            }
              var (left, drain) = Ends(c, _had + block, plays * N(stats, "platingpower"), S(c, "type") == "Attack", hits);
 -            double then = Math.Max(0, Math.Max(0, left) + drain) + plays * N(stats, "hploss");
-+            double then = Lost(left, drain, plays * N(stats, "hploss"));
++            double paid = plays * N(stats, "hploss");
++            double then = won ? Math.Min(_cap, paid) : Lost(left, drain, paid);  // no turn ends after the last enemy's death
              f[0] = (float)(loss / 30);
              f[1] = kills;
              f[2] = (float)(loss / Math.Max(there, 1));

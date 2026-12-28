@@ -335,6 +335,7 @@ ON_PLAY_BLOCK = {"RELIC.DAUGHTER_OF_THE_WIND": lambda kind, plays, cost, n, used
                  "RELIC.INTIMIDATING_HELMET": lambda kind, plays, cost, n, used: plays * (cost >= 2),
                  "RELIC.PERMAFROST": lambda kind, plays, cost, n, used: kind == "Power" and not used}
 WEAKENS = {"CARD.UPPERCUT", "CARD.SHOCKWAVE"}  # they apply Weak under another name than "weakpower"
+LASTING = {"Adaptable", "Infested", "Steam Eruption", "Stock", "Surprise"}  # with these on an enemy its death does not end the fight (the game's ShouldStopCombatFromEnding)
 
 
 def _strikes(c: dict, args: dict) -> dict:
@@ -353,7 +354,8 @@ def _plays(c: dict) -> int:
 
 def _block_of(c: dict, strikes: dict, hand: dict, has: dict, relics: list) -> float:
     """Block gained by playing *c*: its own, and what powers and relics add."""
-    stats, plays, kind, exhausted = c.get("stats") or {}, _plays(c), c.get("type"), int("Exhaust" in (c.get("keywords") or []))
+    stats, plays, kind = c.get("stats") or {}, _plays(c), c.get("type")
+    exhausted = int("Exhaust" in (c.get("keywords") or []) or kind == "Skill" and "Corruption" in has)
     block = (stats.get("block") or stats.get("calculatedblock") or 0) * plays
     if c.get("id") == "CARD.FISTICUFFS":
         block = max(0, sum(strikes.values()) + plays * has.get("Dexterity", 0)) * (0.75 if has.get("Frail", 0) > 0 else 1)
@@ -387,7 +389,8 @@ def _forecast(state: dict, cards: dict, enemies: dict):
     played); Constrict, Disintegration, Magic Bomb; Demise, Regen; what Crimson Mantle and
     Inferno take at the start of the next turn, Wuppy, who takes every attack before the block does, and Beating Remnant, the most
     that can be lost in a turn (12-28: right for 88% of 3,451 turns before). 12-23: without them the forecast was off by 3 HP or more in
-    16% of 2,289 turns, always too high, nearly all of it Plating. Not counted: thorns, poison."""
+    16% of 2,289 turns, always too high, nearly all of it Plating. A card that wins the fight costs only what it takes itself: no turn
+    ends any more. Not counted: thorns, poison."""
     p = state.get("player") or {}
     energy, hp, had = state.get("energy") or 0, p.get("hp") or 0, p.get("block") or 0
     has = {w.get("name"): w.get("amount") or 0 for w in state.get("player_powers") or []}
@@ -401,6 +404,9 @@ def _forecast(state: dict, cards: dict, enemies: dict):
     hurts = [h for h in cards.values() if h.get("id") in END_TURN_IN_HAND]
     health = {i: enemy_hp(e)[0] for i, e in enemies.items()}
     planned = {i: _total(e.get("intents") or []) for i, e in enemies.items()}
+    powers = {i: {w.get("name") for w in e.get("powers") or []} for i, e in enemies.items()}
+    chiefs = {i for i, names in powers.items() if "Minion" not in names}  # the fight is over with the last of them, but for LASTING
+    lasts = any(LASTING & names for names in powers.values()) or any(w.get("name") in LASTING for e in state.get("fallen") or [] for w in e.get("powers") or [])
 
     def ends(played, block: float, more_plating: float, attacked: bool, hits: float) -> tuple[float, float]:
         """(damage left after the block, HP lost on top of it) when the turn ends with the hand but for *played*."""
@@ -453,7 +459,8 @@ def _forecast(state: dict, cards: dict, enemies: dict):
         block = _block_of(c, by, cards, has, on_play)
         hits = sum(_attack(e, weak, strength) if i in aimed else planned[i] for i, e in enemies.items() if i not in killed)
         left, drain = ends(played, had + block, plays * (stats.get("platingpower") or 0), c.get("type") == "Attack", hits)
-        then = in_all(left, drain, plays * (stats.get("hploss") or 0))
+        paid = plays * (stats.get("hploss") or 0)
+        then = min(cap, paid) if chiefs <= killed and not lasts else in_all(left, drain, paid)
         cost = c.get("card_cost", c.get("cost")) or 0
         cost = cost if isinstance(cost, (int, float)) and cost >= 0 else 0
         return [loss / 30, len(killed), loss / max(hp_sum, 1), min(block, need) / 30, max(0.0, block - need) / 30,

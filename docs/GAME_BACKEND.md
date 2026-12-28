@@ -217,7 +217,9 @@ network has no memory: what it is not told now it does not know.
 
 The forecast of the HP lost when the turn ends (`_forecast` in `entities.py`, `Forecast` in `Tokens.cs`) knows these two since then, and
 Wuppy, who takes every attack before the block does: right for 88.1% of 3,451 turns before, 96.2% now. Left out: Tungsten Rod (1 HP
-less for every hit), Stampede (random), HP gained by Regen, enemies that die by Thorns during their attack.
+less for every hit), Stampede (random), HP gained by Regen, enemies that die by Thorns during their attack. A card that wins the fight
+(no living enemy but minions, and none that comes back or leaves others behind: `LASTING`) costs only what it takes itself, for no turn
+ends after it: said of 428 cards in 24 runs, true of all 428. Corruption counts as Exhaust on every Skill (Feel No Pain).
 
 Checked field by field on 147 states (12-28): each value the engine sends was changed, one at a time, and the network's input compared.
 What still changes nothing on purpose: names and texts (the ids are read), the price of a sold-out shelf, `min_select` / `max_select` of a
