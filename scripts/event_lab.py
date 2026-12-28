@@ -158,12 +158,14 @@ def main():
     read = lambda: list(map(json.loads, gzip.open(a.out, "rt", encoding="utf-8"))) if os.path.exists(a.out) else []
 
     def play(jobs):
-        done, t = {f"{r['seed']}|{r['at']}|{r['forced']}" for r in read()}, time.time()
+        done = {f"{r['seed']}|{r['at']}|{r['forced']}" for r in read()}
         jobs = [j for j in jobs if j not in done]
-        res = [] if not jobs else list(run(iter(jobs), 10, kinds, er.own_model(a.ckpt))) if a.cpu else er.on_gpu(a.ckpt, jobs, 10, kinds, a.engines, run)
-        with gzip.open(a.out, "at", encoding="utf-8") as f:
-            f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in res)
-        print(f"{len(res)} runs in {time.time() - t:.0f} s", flush=True)
+        for part in (jobs[i:i + 5000] for i in range(0, len(jobs), 5000)):  # written part by part: a stop costs one part, the same command goes on
+            t = time.time()
+            res = list(run(iter(part), 10, kinds, er.own_model(a.ckpt))) if a.cpu else er.on_gpu(a.ckpt, part, 10, kinds, a.engines, run)
+            with gzip.open(a.out, "at", encoding="utf-8") as f:
+                f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in res)
+            print(f"{len(res)} runs in {time.time() - t:.0f} s", flush=True)
     if not a.table:
         seeds = [str(1_000_000 + i) for i in range(*map(int, a.seeds.split(":")))] if ":" in a.seeds else a.seeds.split(",")
         play([f"{s}||" for s in seeds])
@@ -177,7 +179,7 @@ def main():
         rng, n = np.random.default_rng(0), [len(c) for c in cells.values()]
         cap = next((c for c in range(max(n, default=1), 0, -1) if sum(min(x, c) for x in n) <= a.runs), 1)
         print(f"{sum(n)} choices could be changed, {len(n)} pairs of options, at most {cap} of each", flush=True)
-        play([cells[c][i] for c in sorted(cells) for i in sorted(rng.permutation(len(cells[c]))[:cap])])
+        play([str(j) for j in rng.permutation([cells[c][i] for c in sorted(cells) for i in rng.permutation(len(cells[c]))[:cap]])])
     table(read(), 1 if a.cpu else 20)
     worths(read())
 
