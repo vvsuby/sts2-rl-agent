@@ -90,3 +90,6 @@ cards that fit the promised one than decks of the same card taken without a prom
 Consequences for the tests: the *Waiting* row holds by construction and is kept as a check of the pipeline; use falls for *own* and *on*, so the steering strengths are chosen anew on A-dev;
 *loud:F:G* and *on:F:G* (the mark F times as strong outside fights, G times in them) were added for these runs, G has no effect any more. T1 as it stands today is not met.
 
+2026-12-28 14:40, before any run of A-dev: it takes 150 seeds a card instead of 300 (98,400 runs) with the conditions *own, on, off, loud:2, steer:4:0, steer:4:1, steer:8:1, steer:16:1*: it only has to
+show which two steering strengths lie around the use of *own*; the numbers of the claim come from A-test. The rule for that choice, now: of all pairs of steering settings with less and with more use
+than *own*, the pair whose line gives the lowest cost at the use of *own* (the best that steering can do), chosen on A-dev and fixed before the first test seed is played.
