@@ -86,6 +86,16 @@ try:
     s = fight()
     rule("also after a fight, before the cards", s.get("decision") == "potion_reward" and do("skip_potion").get("decision") == "card_reward", s.get("decision"))
 
+    start(potions=["FIRE_POTION", "BLOCK_POTION"], hp=30, max_hp=80)
+    ask({"cmd": "obtain_relic", "relic": "TINY_MAILBOX"})  # resting pays two potions
+    ask({"cmd": "enter_room", "type": "rest_site"})
+    s = do("choose_option", option_index=0)
+    seen = [s.get("decision")]
+    while s.get("decision") == "potion_reward":
+        s = do("skip_potion")
+        seen.append(s.get("decision"))
+    rule("Tiny Mailbox's potions are asked about at the fire", seen == ["potion_reward", "potion_reward", "map_select"], seen)
+
     # The Fake Merchant sells
     start(gold=500)
     s = ask({"cmd": "enter_room", "type": "event", "event": "FAKE_MERCHANT"})

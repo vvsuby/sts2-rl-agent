@@ -3,9 +3,9 @@ new hooks (late damage factors, Dominions). It needs the v0.115.0 game files (li
 Checks: the same as for patches/sts2-cli-rules.patch, on the new version; the same 4,035 saved fights played by the same network on
 both versions end alike (63.5 / 63.2% won).
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-v115.patch   then build -c Release.
-diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/FastHooks.cs sts2-cli-115r/src/Sts2Headless/FastHooks.cs
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/FastHooks.cs sts2-cli-115c/src/Sts2Headless/FastHooks.cs
 --- sts2-cli-1228/src/Sts2Headless/FastHooks.cs	2026-12-28 09:32:48.656503500 +0900
-+++ sts2-cli-115r/src/Sts2Headless/FastHooks.cs	2026-12-28 11:05:12.531965900 +0900
++++ sts2-cli-115c/src/Sts2Headless/FastHooks.cs	2026-12-28 11:15:40.019000300 +0900
 @@ -28,7 +28,7 @@
  internal static class FastHooks
  {
@@ -67,9 +67,9 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/FastHooks.cs sts2-cli-115
          if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Cap))
          {
              var cap = decimal.MaxValue;
-diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/GodotShim.cs sts2-cli-115r/src/Sts2Headless/GodotShim.cs
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/GodotShim.cs sts2-cli-115c/src/Sts2Headless/GodotShim.cs
 --- sts2-cli-1228/src/Sts2Headless/GodotShim.cs	2026-12-28 09:32:48.743622000 +0900
-+++ sts2-cli-115r/src/Sts2Headless/GodotShim.cs	2026-12-28 11:05:12.519931500 +0900
++++ sts2-cli-115c/src/Sts2Headless/GodotShim.cs	2026-12-28 11:15:40.030701200 +0900
 @@ -56,6 +56,8 @@
          H.Patch(AccessTools.Method(typeof(Node), nameof(Node.GetProcessDeltaTime)), prefix: Own(nameof(LongFrame)));
          H.Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.SetVisible)), prefix: Own(nameof(Skip)));
@@ -79,9 +79,9 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/GodotShim.cs sts2-cli-115
  
          // Game statics whose static constructors need Godot: the command line (a Godot dictionary) and crash reporting
          var cmdline = typeof(MegaCrit.Sts2.Core.Helpers.CommandLineHelper);
-diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-115r/src/Sts2Headless/RunSimulator.cs
---- sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:05:08.970914000 +0900
-+++ sts2-cli-115r/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:05:12.601598000 +0900
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-115c/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:14:19.350250300 +0900
++++ sts2-cli-115c/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:15:40.026136800 +0900
 @@ -347,7 +347,7 @@
              Log("Entered Act 0");
  
@@ -145,7 +145,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
              for (int i = 0; i < 1000; i++)
              {
                  _syncCtx.Pump();
-@@ -2061,7 +2061,7 @@
+@@ -2062,7 +2062,7 @@
      private Dictionary<string, object?> DoLeaveRoom(Player player)
      {
          Log("Leaving room");
@@ -154,7 +154,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          catch { }
          _syncCtx.Pump();
          WaitForActionExecutor();
-@@ -2124,7 +2124,7 @@
+@@ -2125,7 +2125,7 @@
              }
          }
  
@@ -163,7 +163,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          WaitForActionExecutor();
          return DetectDecisionPoint();
      }
-@@ -2171,7 +2171,7 @@
+@@ -2172,7 +2172,7 @@
                  ["cards"] = bundle.Select(card =>
                  {
                      var stats = new Dictionary<string, object?>();
@@ -172,7 +172,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                      var bkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
                      return new Dictionary<string, object?>
                      {
-@@ -2221,7 +2221,7 @@
+@@ -2222,7 +2222,7 @@
              var cards = rewardCards.Select((cr, i) =>
              {
                  var stats = new Dictionary<string, object?>();
@@ -181,7 +181,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  var rrkws = cr.Card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
                  return new Dictionary<string, object?>
                  {
-@@ -2260,7 +2260,7 @@
+@@ -2261,7 +2261,7 @@
              var opts = _cardSelector.PendingOptions.Select((card, i) =>
              {
                  var stats = new Dictionary<string, object?>();
@@ -190,7 +190,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  var selkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
                  return new Dictionary<string, object?>
                  {
-@@ -2493,6 +2493,16 @@
+@@ -2494,6 +2494,16 @@
          return info;
      }
  
@@ -207,7 +207,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
      /// <summary>How often an attack strikes *target* (at a random enemy: strikes in all). The card's OnPlay decides that and no
      /// preview shows it (12-23: TWIN_STRIKE, WHIRLWIND, SPITE, TEAR_ASUNDER ... were announced with one strike or with too many).</summary>
      private static int HitCount(CardModel c, Creature target, Dictionary<string, object?> vars, PlayerCombatState pcs)
-@@ -2502,17 +2512,17 @@
+@@ -2503,17 +2513,17 @@
          {
              case "TWIN_STRIKE": case "THRASH": case "UPROAR": case "DAGGER_SPRAY": case "MAUL": case "REFRACT":
              case "RIP_AND_TEAR": case "ASTRAL_PULSE":
@@ -228,7 +228,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
              case "PACTS_END":
                  return pcs.ExhaustPile.Cards.Count >= Var("cards", 3) ? 1 : 0;
              case "MAD_SCIENCE":
-@@ -2579,7 +2589,7 @@
+@@ -2580,7 +2590,7 @@
                      c.CurrentTarget, c.DynamicVars);
                  foreach (var dv in c.DynamicVars.Values)
                  {
@@ -237,7 +237,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  }
                  // Restore the live card to base state. UpdateDynamicVarPreview mutates the
                  // card's preview (and for self-cost cards like Momentum Strike, leaving it in
-@@ -2609,7 +2619,7 @@
+@@ -2610,7 +2620,7 @@
                              tgt, c.DynamicVars);
                          var tstats = new Dictionary<string, object?>(8);
                          foreach (var dv in c.DynamicVars.Values)
@@ -246,7 +246,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
  
                          // Per-hit damage = calculateddamage (override cards) or damage.
                          int? perHit = tstats.TryGetValue("calculateddamage", out var cdv) && cdv is int cdi && cdi > 0
-@@ -2703,7 +2713,7 @@
+@@ -2704,7 +2714,7 @@
                      ["intents"] = intents.Count > 0 ? intents : null,
                      ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
                      ["powers"] = ePowers?.Count > 0 ? ePowers : null,
@@ -255,7 +255,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                      ["next_moves"] = plans.TryGetValue(e, out var plan) && plan.Count > 0 ? plan : null,
                  };
              }).ToList() ?? new();
-@@ -2715,7 +2725,7 @@
+@@ -2716,7 +2726,7 @@
              {
                  ["name"] = _loc.Monster(e.Monster?.Id.Entry ?? "UNKNOWN"),
                  ["max_hp"] = e.MaxHp,
@@ -264,7 +264,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  ["powers"] = e.Powers?.Select(pw => new Dictionary<string, object?> { ["name"] = _loc.Power(pw.Id.Entry), ["amount"] = pw.Amount }).ToList(),
              }).ToList() ?? new();
  
-@@ -2924,7 +2934,7 @@
+@@ -2925,7 +2935,7 @@
          var cards = _pendingCardReward.Cards.Select((c, i) =>
          {
              var stats = new Dictionary<string, object?>();
@@ -273,7 +273,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
              var crkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
              return new Dictionary<string, object?>
              {
-@@ -2960,7 +2970,7 @@
+@@ -2961,7 +2971,7 @@
      {
          try
          {
@@ -282,7 +282,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
              _syncCtx.Pump();
          }
          catch { }
-@@ -2985,7 +2995,7 @@
+@@ -2986,7 +2996,7 @@
              Log($"Event {localEvent?.GetType().Name ?? "null"} finished, proceeding");
              try
              {
@@ -291,7 +291,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  _syncCtx.Pump();
              }
              catch { }
-@@ -3178,7 +3188,7 @@
+@@ -3179,7 +3189,7 @@
      // The goods on offer: the shop's, or the Fake Merchant's (an event with no options: until 12-28 the client was sent past it).
      private MerchantInventory? Shop() => _runState?.CurrentRoom switch
      {
@@ -300,7 +300,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          EventRoom when RunManager.Instance.EventSynchronizer?.GetLocalEvent() is MegaCrit.Sts2.Core.Models.Events.FakeMerchant { StartedFight: false } fake => fake.Inventory,
          _ => null,
      };
-@@ -3210,7 +3220,7 @@
+@@ -3211,7 +3221,7 @@
                              fresh.FinalizeUpgradeInternal();
                          }
                          foreach (var dv in fresh.DynamicVars.Values)
@@ -309,7 +309,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                      }
                  }
                  catch { }
-@@ -3319,7 +3329,7 @@
+@@ -3320,7 +3330,7 @@
                  // results, then grant them ourselves after the pick resolves (granting inside the
                  // event — mid action-execution — risks re-entrancy).
                  List<MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult>? awarded = null;
@@ -318,7 +318,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  relicSync.RelicsAwarded += capture;
                  try
                  {
-@@ -3552,7 +3562,7 @@
+@@ -3553,7 +3563,7 @@
              clone.FinalizeUpgradeInternal();
  
              var stats = new Dictionary<string, object?>();
@@ -327,7 +327,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
  
              // Compare keywords before/after upgrade
              var oldKws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToHashSet() ?? new();
-@@ -3603,7 +3613,7 @@
+@@ -3604,7 +3614,7 @@
      {
          var c = (CardModel)model;
          var stats = new Dictionary<string, object?>();
@@ -336,7 +336,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
          var card = new Dictionary<string, object?>
          {
-@@ -3624,7 +3634,7 @@
+@@ -3625,7 +3635,7 @@
      {
          var c = (CardModel)model;
          var dstats = new Dictionary<string, object?>();
@@ -345,7 +345,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          var dkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
          var dcard = new Dictionary<string, object?>
          {
-@@ -3973,7 +3983,6 @@
+@@ -3974,7 +3984,6 @@
                  finalizer: kind == "finalizer" ? hm : null);
          }
          Patch(typeof(MerchantPotionEntry), "CalcCost", nameof(RealGamePatches.PotionCostPostfix), "postfix");
