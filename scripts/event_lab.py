@@ -1,6 +1,6 @@
-"""What are the event options worth that the network does not pick?
+"""What are the event options (or nodes of the map, or options of a rest site) worth that the network does not pick?
 
-    python scripts/event_lab.py CKPT OUT.jsonl.gz [--seeds 0:2400] [--runs 12000] [--only REFLECTIONS,...] [--engines 44 | --cpu]
+    python scripts/event_lab.py CKPT OUT.jsonl.gz [--seeds 0:2400] [--runs 12000] [--only REFLECTIONS,...] [--kinds event_choice | map_select,rest_site] [--engines 44 | --cpu]
 
 1. Each seed once as the network plays it (greedy), every event page with two or more options written down. 2. Every other option of
 these pages (--runs of them, the frequent pairs cut equally): the same seed again, that one choice changed, all the rest played by
@@ -8,6 +8,7 @@ the network. The difference in wins on the same seeds is what the option would b
 table gives every option of an event one worth (ridge regression over all changed choices of the event; the Ancients offer 3 of many
 relics) and says what a player going by these worths would gain, fitted on one half of the seeds and read on the other.
 --seeds LO:HI are the dev seeds 1,000,000 + i (or give seeds, comma separated). OUT is written as the parts end; what is in it is not played again.
+--kinds map_select,rest_site: the same for the way on the map and the rest sites, by act and share of health (low < 40% < mid < 70% < high).
 Found with it (12-28): Reflections' "Shatter" (the whole deck twice), taken in every run that met the event since the first checkpoints.
 """
 import argparse
@@ -23,7 +24,22 @@ import numpy as np
 sys.path[:0] = [os.path.join(os.getcwd(), "scripts"), os.getcwd()]
 
 
-def run(jobs, asc, rules, think):
+def names(s: dict, cmds: list[dict], act: int) -> list[str]:
+    """What each of the choices is called: "<event>....<option>", "MAP2-low.Elite", "REST3-high.SMITH"."""
+    d, p, args = s.get("decision"), s.get("player") or {}, [c.get("args") or {} for c in cmds]
+    if d == "event_choice":
+        text = {o.get("index", i): o.get("text_key") or o.get("title") for i, o in enumerate(s.get("options") or [])}
+        return [str(text.get(g.get("option_index"), c.get("action"))) for c, g in zip(cmds, args)]
+    hp = (p.get("hp") or 0) / max(p.get("max_hp") or 1, 1)
+    where = f"{act}-{'low' if hp < .4 else 'mid' if hp < .7 else 'high'}."
+    if d == "map_select":
+        kind = {(c.get("col"), c.get("row")): c.get("type") for c in s.get("choices") or []}
+        return [f"MAP{where}{kind.get((g.get('col'), g.get('row')))}" for g in args]
+    kind = {o.get("index"): o.get("option_id") for o in s.get("options") or []}
+    return [f"REST{where}{kind.get(g.get('option_index'), c.get('action'))}" for c, g in zip(cmds, args)]
+
+
+def run(jobs, asc, kinds, think):
     from sts2_env.game.env import STS2GameEnv
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
                       stall_turns=int(os.environ.get("STS2_STALL", 0)))
@@ -41,13 +57,12 @@ def run(jobs, asc, rules, think):
             else:
                 scores, value = think(env, e)
                 k = int(np.argmax(scores))
-                if s.get("decision") == "event_choice" and len(scores) > 1:
+                if s.get("decision") in kinds and not env._in_combat and len(scores) > 1:
                     if at and len(pages) == int(at):
                         k = int(forced)
-                    text = {o.get("index", i): o.get("text_key") or o.get("title") for i, o in enumerate(s.get("options") or [])}
-                    cmds, p = [legal[int(a)] for a in e["cand_action"]], np.exp(scores - np.max(scores))
-                    pages.append({"floor": env.total_floor, "options": [str(text.get((c.get("args") or {}).get("option_index"), c.get("action"))) for c in cmds],
-                                  "took": k, "p": [round(float(x), 5) for x in p / p.sum()], "value": round(float(value), 3)})
+                    p = np.exp(scores - np.max(scores))
+                    pages.append({"floor": env.total_floor, "options": names(s, [legal[int(a)] for a in e["cand_action"]], env._act), "took": k,
+                                  "p": [round(float(x), 5) for x in p / p.sum()], "value": round(float(value), 3)})
                 action = int(e["cand_action"][k])
             _, _, term, trunc, info = env.step(action)
             if term or trunc:
@@ -133,9 +148,10 @@ def worths(rows, shrink=8.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ckpt"), ap.add_argument("out")
-    ap.add_argument("--seeds", default="0:2400"), ap.add_argument("--runs", type=int, default=12000), ap.add_argument("--only", default="")
+    ap.add_argument("--seeds", default="0:2400"), ap.add_argument("--runs", type=int, default=12000), ap.add_argument("--only", default=""), ap.add_argument("--kinds", default="event_choice")
     ap.add_argument("--engines", type=int, default=44), ap.add_argument("--cpu", action="store_true"), ap.add_argument("--table", action="store_true")
     a = ap.parse_args()
+    kinds = set(a.kinds.split(","))
     import eval_rules as er
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     er.at_home(os.getcwd())
@@ -144,7 +160,7 @@ def main():
     def play(jobs):
         done, t = {f"{r['seed']}|{r['at']}|{r['forced']}" for r in read()}, time.time()
         jobs = [j for j in jobs if j not in done]
-        res = [] if not jobs else list(run(iter(jobs), 10, set(), er.own_model(a.ckpt))) if a.cpu else er.on_gpu(a.ckpt, jobs, 10, set(), a.engines, run)
+        res = [] if not jobs else list(run(iter(jobs), 10, kinds, er.own_model(a.ckpt))) if a.cpu else er.on_gpu(a.ckpt, jobs, 10, kinds, a.engines, run)
         with gzip.open(a.out, "at", encoding="utf-8") as f:
             f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in res)
         print(f"{len(res)} runs in {time.time() - t:.0f} s", flush=True)
