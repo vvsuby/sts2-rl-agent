@@ -36,7 +36,7 @@ where it was possible, floor of every offer and of the take, copies, upgrades, t
 
 The 12 cards, fixed now: RUPTURE, BODY_SLAM, FEEL_NO_PAIN, DEMON_FORM, PERFECTED_STRIKE, JUGGLING, VICIOUS, BARRICADE, CORRUPTION,
 SECOND_WIND, BURNING_PACT, OFFERING. The test seeds are used by nothing else and once; no number from them chooses anything.
-Stop and repair the pilot unless: no engine errors to speak of (0.2%); *own* and *on* agree in result and floor in 98% of the runs in which
+Stop and repair the pilot unless (`scripts/promise_table.py RUNS LOOK.json --check`): no engine errors to speak of (0.2%); *own* and *on* agree in result and floor in 98% of the runs in which
 the card never came; *none* repeats the look of the same network in 98% of 600 runs.
 
 ## Tests (intervals: bootstrap over seeds, all cards and conditions of a seed together)

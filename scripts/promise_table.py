@@ -1,6 +1,6 @@
 """Tables from the runs of scripts/eval_promise.py: what a promised card costs and what it brings, pooled and card by card.
 
-    python scripts/promise_table.py RUNS.jsonl.gz [LOOK.json] [--cards] [--curve steer:2:0,steer:4:0] [--draws 4000]
+    python scripts/promise_table.py RUNS.jsonl.gz [LOOK.json] [--cards] [--curve steer:2:0,steer:4:0] [--draws 4000] [--check]
 
 LOOK.json (a results file of the same network and seeds without a promise) stands in for the condition "none".
 use    share of the run's fights in which the named card was played (0 if it was never held): what "the deck is built around it" means
@@ -10,6 +10,7 @@ cost   wins minus the wins of the same seeds without a promise, in points
 Intervals: 95% from a bootstrap over seeds (a seed is played with several cards and conditions, which stay together).
 chord  cost of "own" minus the point on the straight line none - on at its held share: above 0 = choosing the moment is worth something
 curve  cost of "own" minus the cost of steering at the same use (straight line between the two settings around it)
+--check only the stop rules of docs/PROMISE_TEST.md: engine errors, "own" = "on" where the card never came, "none" = the look of the same network
 """
 import argparse
 import gzip
@@ -66,11 +67,27 @@ def show(x, unit=""):
     return f"{x[0]:+.2f}{unit} [{lo:+.2f}, {hi:+.2f}]"
 
 
+def check(path, look):
+    raw = list(map(json.loads, gzip.open(path, "rt", encoding="utf-8")))
+    runs, looked = {(r["seed"], r["card"], r["cond"]): r for r in raw}, {int(r["seed"]): r for r in json.load(open(look, encoding="utf-8"))["results"]} if look else {}
+    same = lambda a, b: (int(a["won"]), a["floor"]) == (int(b["won"]), b["floor"])
+    never = [(r, runs[s, c, "on"]) for (s, c, k), r in runs.items() if k == "own" and (s, c, "on") in runs and not runs[s, c, "on"]["offers"] and runs[s, c, "on"]["held_at"] is None]
+    again = [(r, looked[s]) for (s, _, k), r in runs.items() if k == "none" and s in looked]
+    ok = True
+    for what, x, good in (("runs without an engine error", [not r["err"] for r in raw], 0.998), ("own = on where the card never came", [same(*p) for p in never], 0.98), ("none = the look", [same(*p) for p in again], 0.98)):
+        share = sum(x) / len(x) if x else float("nan")
+        ok &= not x or share >= good
+        print(f"{what}: {sum(x)} of {len(x)} = {share:.2%} (at least {good:.1%})")
+    print("CHECK", "OK" if ok else "FAILED: stop and repair")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs"), ap.add_argument("look", nargs="?")
-    ap.add_argument("--cards", action="store_true"), ap.add_argument("--curve"), ap.add_argument("--draws", type=int, default=4000)
+    ap.add_argument("--cards", action="store_true"), ap.add_argument("--curve"), ap.add_argument("--draws", type=int, default=4000), ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
+    if a.check:
+        return check(a.runs, a.look)
     runs, none = load(a.runs, a.look)
     conds = [c for c in dict.fromkeys(c for _, _, c in runs) if c != "none"]
     table = {c: rows(runs, none, c) for c in conds}
