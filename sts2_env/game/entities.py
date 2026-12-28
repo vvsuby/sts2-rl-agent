@@ -44,7 +44,7 @@ CAND_DIM = 10  # _forecast
 # Observation v3, its own numbers per token (read by a zero-initialised layer, so older checkpoints act
 # unchanged): what a card selection is for and the route to the boss (global), what an upgrade adds
 # (cards), rest-site heal (rest options), and room counts on the routes from each map choice (map nodes).
-NUM3 = 24  # 0-11 v3; global slot 12 = style weight (train_entity --style); 13 MOVE_DOUBT; global 14 = a practice fight; 16-20 piles (v4); 21 COMMIT, 22 TOP
+NUM3 = 24  # 0-11 v3; global slot 12 = style weight (train_entity --style); 13 MOVE_DOUBT; global 14 = a practice fight; 16-20 piles (v4); 21 COMMIT, 22 TOP; global 15, 23 GIVES_UP
 NUMS = {"tok_num": NUM_DIM, "tok_num3": NUM3}  # the two wide arrays, 97% zeros (12-22): where size matters (trajectories,
 NUMS_ROOM = 8  # shared rows, the way to the GPU) they go as (flat index, value) of the rest: 5 a token, 8 is the room for it
 MOVE_DOUBT = 13  # move tokens: 1 - chance of a forecast move (0 = sure); a slot no token used before
@@ -63,6 +63,10 @@ ID2_VOCAB = 1 << 14
 STAT_VOCAB = 4096
 STAT_SLOTS = 8
 PURPOSES = ["upgrade", "remove", "transform", "enchant", "duplicate", "other"]
+# Selections in a fight that give cards up (12-28), a slot of the global token beside "other". Most selections there ask for a card
+# to get (Headbutt), and the 440M network gave its best card to Toasty Mittens every turn: 97 runs, 0 won, 40% with the junk
+# given first. No token used the two slots before: their weights are 0 in every checkpoint.
+GIVES_UP = {"exhaust": 23, "discard": 15}
 ROUTE_TYPES = ["RestSite", "Elite", "Shop", "Monster", "Unknown", "Treasure"]
 MEMORY = 1 << 11  # tokens (and cards, moves ...) a process remembers (8 MB): a fight shows the same ones step after step (12-23)
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
@@ -587,15 +591,18 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     p = state.get("player") or {}
     ctx = state.get("context") or {}
     potions = p.get("potions") or []
+    purpose = state.get("select_purpose") or "other" if d == "card_select" else ""
+    v3 = _onehot(purpose and (purpose if purpose in PURPOSES else "other"), PURPOSES) + _global_route(state.get("route_here")) \
+        + [float(state.get("style") or 0.0)] + ([0.0, 1.0] if state.get("practice") else [])
+    if purpose in GIVES_UP:
+        v3 += [0.0] * (GIVES_UP[purpose] - len(v3)) + [1.0]
     tk.add("global", f"decision:{d}|char:{p.get('name')}", [
         _n(p.get("hp"), 100), _n(p.get("max_hp"), 100), _n(p.get("hp"), max(p.get("max_hp") or 1, 1)),
         _n(p.get("block"), 50), _n(state.get("energy"), 5), _n(state.get("max_energy"), 5),
         _n(p.get("gold"), 500), _n(ctx.get("floor"), 20), _n(ctx.get("act"), 3), _n(state.get("round"), 20),
         _n(state.get("draw_pile_count"), 40), _n(state.get("discard_pile_count"), 40),
         _n(p.get("deck_size"), 50), _n(len(potions), 5), _n(ascension, 10), _n(state.get("stars"), 10),
-        _n(len(selected), 5), float(d == "combat_play")],
-        v3=(_onehot(state.get("select_purpose") or "other", PURPOSES) if d == "card_select" else [0.0] * len(PURPOSES))
-        + _global_route(state.get("route_here")) + [float(state.get("style") or 0.0)] + ([0.0, 1.0] if state.get("practice") else []))
+        _n(len(selected), 5), float(d == "combat_play")], v3=v3)
     boss = (ctx.get("boss") or {}).get("id")
     if boss:
         tk.add("option", f"boss:{boss}", [0, 0, 0, 1])

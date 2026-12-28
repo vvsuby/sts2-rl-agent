@@ -133,8 +133,15 @@ PURPOSE_WORDS = (("upgrade", "upgrade"), ("remove", "remove"), ("transform", "tr
                  ("enchant", "enchant"), ("duplicate", "duplicate"), ("copy", "duplicate"))
 
 
+# ... and from the line the game shows over the cards (the engine's "prompt", 12-28). Lines that are not here ask for a card to get.
+PROMPTS = {"TO_UPGRADE": "upgrade", "COMBAT_REWARD_CARD_UPGRADE": "upgrade", "TO_REMOVE": "remove", "COMBAT_REWARD_CARD_REMOVAL": "remove",
+           "TO_TRANSFORM": "transform", "CLAWS": "transform", "TO_ENCHANT": "enchant", "DOLLYS_MIRROR": "duplicate", "DUAL_WIELD": "duplicate",
+           "TO_EXHAUST": "exhaust", "ASHWATER": "exhaust", "PURITY": "exhaust",
+           "TO_DISCARD": "discard", "GAMBLERS_BREW": "discard", "GAMBLING_CHIP": "discard"}
+
+
 def select_purpose(before: dict, cmd: dict) -> str | None:
-    """What a card selection opened by *cmd* is for, from the choice that opened it (observation v3):
+    """What a card selection opened by *cmd* is for, from the choice that opened it (observation v3; engines without "prompt"):
     rest-site Smith, the shop's card removal, or an event option whose text names it."""
     d, a, g = before.get("decision"), cmd.get("action"), cmd.get("args") or {}
     if a == "remove_card":
@@ -905,7 +912,8 @@ class STS2GameEnv(gymnasium.Env):
         if self.practice:  # the network knows a practice fight: what it earns and is worth is another thing there
             s["practice"] = 1.0
         if d == "card_select":
-            s["select_purpose"], s["select_opener"] = self._purpose, self._opener
+            s["select_purpose"] = PROMPTS.get((s["prompt"] or "").split(".")[0]) if "prompt" in s else self._purpose
+            s["select_opener"] = self._opener
         if d == "map_select" and self._route_act != self._act and self._client is not None and self._client.alive:
             try:
                 m = self._client.request({"cmd": "get_map"})

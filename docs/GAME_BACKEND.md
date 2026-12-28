@@ -190,6 +190,7 @@ too high (the same network: 45.5% then, 41.0% with these rules). `patches/sts2-c
 | Potion reward, belt full (12-28) | leave it, or throw a potion away (or drink it) and take it: decision `potion_reward` | the potion was lost |
 | Fake Merchant (12-28) | six relics at about 50 gold: decision `shop` | the event was passed over |
 | Card reward (12-28) | Driftwood's REROLL, Pael's Wing's SACRIFICE: `other_options` | both relics did nothing |
+| Card selection (12-28, v0.115.0 only) | the line over the cards says what they are for (to exhaust, to discard, to remove ...): `prompt` | the cards alone, and a guess from the event's text (`env.PROMPTS`, `entities.GIVES_UP`) |
 
 `scripts/check_screens.py` presses each of them on the engine (a minute). Still missing, all of them things a player may do and the
 agent cannot: potions outside fights, a Foul Potion for a merchant, leaving a relic or a special card of a chest or an elite.

@@ -1,11 +1,11 @@
 The host on game v0.115.0 (12-28), on top of patches/sts2-cli-rules.patch: what the game renamed or moved since v0.111.1 and its
-new hooks (late damage factors, Dominions). It needs the v0.115.0 game files (lib/ and localization, by setup.sh from that version).
+new hooks (late damage factors, Dominions); and "prompt" in a card selection: the key of the line the game shows over the cards. It needs the v0.115.0 game files (lib/ and localization, by setup.sh from that version).
 Checks: the same as for patches/sts2-cli-rules.patch, on the new version; the same 4,035 saved fights played by the same network on
 both versions end alike (63.5 / 63.2% won).
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-v115.patch   then build -c Release.
-diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/FastHooks.cs sts2-cli-115c/src/Sts2Headless/FastHooks.cs
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/FastHooks.cs sts2-cli-115d/src/Sts2Headless/FastHooks.cs
 --- sts2-cli-1228/src/Sts2Headless/FastHooks.cs	2026-12-28 09:32:48.656503500 +0900
-+++ sts2-cli-115c/src/Sts2Headless/FastHooks.cs	2026-12-28 11:15:40.019000300 +0900
++++ sts2-cli-115d/src/Sts2Headless/FastHooks.cs	2026-12-28 13:20:11.804640600 +0900
 @@ -28,7 +28,7 @@
  internal static class FastHooks
  {
@@ -67,9 +67,9 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/FastHooks.cs sts2-cli-115
          if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Cap))
          {
              var cap = decimal.MaxValue;
-diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/GodotShim.cs sts2-cli-115c/src/Sts2Headless/GodotShim.cs
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/GodotShim.cs sts2-cli-115d/src/Sts2Headless/GodotShim.cs
 --- sts2-cli-1228/src/Sts2Headless/GodotShim.cs	2026-12-28 09:32:48.743622000 +0900
-+++ sts2-cli-115c/src/Sts2Headless/GodotShim.cs	2026-12-28 11:15:40.030701200 +0900
++++ sts2-cli-115d/src/Sts2Headless/GodotShim.cs	2026-12-28 13:20:11.823219300 +0900
 @@ -56,6 +56,8 @@
          H.Patch(AccessTools.Method(typeof(Node), nameof(Node.GetProcessDeltaTime)), prefix: Own(nameof(LongFrame)));
          H.Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.SetVisible)), prefix: Own(nameof(Skip)));
@@ -79,9 +79,9 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/GodotShim.cs sts2-cli-115
  
          // Game statics whose static constructors need Godot: the command line (a Godot dictionary) and crash reporting
          var cmdline = typeof(MegaCrit.Sts2.Core.Helpers.CommandLineHelper);
-diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-115c/src/Sts2Headless/RunSimulator.cs
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-115d/src/Sts2Headless/RunSimulator.cs
 --- sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:14:19.350250300 +0900
-+++ sts2-cli-115c/src/Sts2Headless/RunSimulator.cs	2026-12-28 11:15:40.026136800 +0900
++++ sts2-cli-115d/src/Sts2Headless/RunSimulator.cs	2026-12-28 13:20:11.816659800 +0900
 @@ -347,7 +347,7 @@
              Log("Entered Act 0");
  
@@ -190,7 +190,15 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  var selkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
                  return new Dictionary<string, object?>
                  {
-@@ -2494,6 +2494,16 @@
+@@ -2287,6 +2287,7 @@
+                 ["cards"] = opts,
+                 ["min_select"] = _cardSelector.PendingMinSelect,
+                 ["max_select"] = _cardSelector.PendingMaxSelect,
++                ["prompt"] = _cardSelector.PendingPrompt,
+                 ["player"] = PlayerSummary(player),
+             };
+             // A choice inside a fight (the cards of a potion, Headbutt, the opening hand): the fight comes with it (round,
+@@ -2494,6 +2495,16 @@
          return info;
      }
  
@@ -207,7 +215,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
      /// <summary>How often an attack strikes *target* (at a random enemy: strikes in all). The card's OnPlay decides that and no
      /// preview shows it (12-23: TWIN_STRIKE, WHIRLWIND, SPITE, TEAR_ASUNDER ... were announced with one strike or with too many).</summary>
      private static int HitCount(CardModel c, Creature target, Dictionary<string, object?> vars, PlayerCombatState pcs)
-@@ -2503,17 +2513,17 @@
+@@ -2503,17 +2514,17 @@
          {
              case "TWIN_STRIKE": case "THRASH": case "UPROAR": case "DAGGER_SPRAY": case "MAUL": case "REFRACT":
              case "RIP_AND_TEAR": case "ASTRAL_PULSE":
@@ -228,7 +236,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
              case "PACTS_END":
                  return pcs.ExhaustPile.Cards.Count >= Var("cards", 3) ? 1 : 0;
              case "MAD_SCIENCE":
-@@ -2580,7 +2590,7 @@
+@@ -2580,7 +2591,7 @@
                      c.CurrentTarget, c.DynamicVars);
                  foreach (var dv in c.DynamicVars.Values)
                  {
@@ -237,7 +245,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  }
                  // Restore the live card to base state. UpdateDynamicVarPreview mutates the
                  // card's preview (and for self-cost cards like Momentum Strike, leaving it in
-@@ -2610,7 +2620,7 @@
+@@ -2610,7 +2621,7 @@
                              tgt, c.DynamicVars);
                          var tstats = new Dictionary<string, object?>(8);
                          foreach (var dv in c.DynamicVars.Values)
@@ -246,7 +254,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
  
                          // Per-hit damage = calculateddamage (override cards) or damage.
                          int? perHit = tstats.TryGetValue("calculateddamage", out var cdv) && cdv is int cdi && cdi > 0
-@@ -2704,7 +2714,7 @@
+@@ -2704,7 +2715,7 @@
                      ["intents"] = intents.Count > 0 ? intents : null,
                      ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
                      ["powers"] = ePowers?.Count > 0 ? ePowers : null,
@@ -255,7 +263,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                      ["next_moves"] = plans.TryGetValue(e, out var plan) && plan.Count > 0 ? plan : null,
                  };
              }).ToList() ?? new();
-@@ -2716,7 +2726,7 @@
+@@ -2716,7 +2727,7 @@
              {
                  ["name"] = _loc.Monster(e.Monster?.Id.Entry ?? "UNKNOWN"),
                  ["max_hp"] = e.MaxHp,
@@ -264,7 +272,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  ["powers"] = e.Powers?.Select(pw => new Dictionary<string, object?> { ["name"] = _loc.Power(pw.Id.Entry), ["amount"] = pw.Amount }).ToList(),
              }).ToList() ?? new();
  
-@@ -2925,7 +2935,7 @@
+@@ -2925,7 +2936,7 @@
          var cards = _pendingCardReward.Cards.Select((c, i) =>
          {
              var stats = new Dictionary<string, object?>();
@@ -273,7 +281,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
              var crkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
              return new Dictionary<string, object?>
              {
-@@ -2961,7 +2971,7 @@
+@@ -2961,7 +2972,7 @@
      {
          try
          {
@@ -282,7 +290,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
              _syncCtx.Pump();
          }
          catch { }
-@@ -2986,7 +2996,7 @@
+@@ -2986,7 +2997,7 @@
              Log($"Event {localEvent?.GetType().Name ?? "null"} finished, proceeding");
              try
              {
@@ -291,7 +299,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  _syncCtx.Pump();
              }
              catch { }
-@@ -3179,7 +3189,7 @@
+@@ -3179,7 +3190,7 @@
      // The goods on offer: the shop's, or the Fake Merchant's (an event with no options: until 12-28 the client was sent past it).
      private MerchantInventory? Shop() => _runState?.CurrentRoom switch
      {
@@ -300,7 +308,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          EventRoom when RunManager.Instance.EventSynchronizer?.GetLocalEvent() is MegaCrit.Sts2.Core.Models.Events.FakeMerchant { StartedFight: false } fake => fake.Inventory,
          _ => null,
      };
-@@ -3211,7 +3221,7 @@
+@@ -3211,7 +3222,7 @@
                              fresh.FinalizeUpgradeInternal();
                          }
                          foreach (var dv in fresh.DynamicVars.Values)
@@ -309,7 +317,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                      }
                  }
                  catch { }
-@@ -3320,7 +3330,7 @@
+@@ -3320,7 +3331,7 @@
                  // results, then grant them ourselves after the pick resolves (granting inside the
                  // event — mid action-execution — risks re-entrancy).
                  List<MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult>? awarded = null;
@@ -318,7 +326,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
                  relicSync.RelicsAwarded += capture;
                  try
                  {
-@@ -3553,7 +3563,7 @@
+@@ -3553,7 +3564,7 @@
              clone.FinalizeUpgradeInternal();
  
              var stats = new Dictionary<string, object?>();
@@ -327,7 +335,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
  
              // Compare keywords before/after upgrade
              var oldKws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToHashSet() ?? new();
-@@ -3604,7 +3614,7 @@
+@@ -3604,7 +3615,7 @@
      {
          var c = (CardModel)model;
          var stats = new Dictionary<string, object?>();
@@ -336,7 +344,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
          var card = new Dictionary<string, object?>
          {
-@@ -3625,7 +3635,7 @@
+@@ -3625,7 +3636,7 @@
      {
          var c = (CardModel)model;
          var dstats = new Dictionary<string, object?>();
@@ -345,7 +353,7 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          var dkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
          var dcard = new Dictionary<string, object?>
          {
-@@ -3974,7 +3984,6 @@
+@@ -3974,10 +3985,11 @@
                  finalizer: kind == "finalizer" ? hm : null);
          }
          Patch(typeof(MerchantPotionEntry), "CalcCost", nameof(RealGamePatches.PotionCostPostfix), "postfix");
@@ -353,3 +361,38 @@ diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-
          harmony.Patch(typeof(CardSelectCmd).GetMethod("FromChooseACardScreen") ?? throw new MissingMethodException("CardSelectCmd", "FromChooseACardScreen"),
              prefix: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.MustChoosePrefix))),
              finalizer: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.MustChooseFinalizer))));
++        foreach (var ask in typeof(CardSelectCmd).GetMethods().Where(m => m.Name.StartsWith("From")))
++            harmony.Patch(ask, prefix: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.PromptPrefix))));
+         Patch(typeof(PotionReward), "OnSelect", nameof(RealGamePatches.FullBeltPrefix), "prefix");
+         Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.CallingBell), "GenerateRewards", nameof(RealGamePatches.CallingBellPrefix), "prefix");
+         Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.Cauldron), "GenerateRewards", nameof(RealGamePatches.CauldronPrefix), "prefix");
+@@ -4134,7 +4146,7 @@
+         public List<CardModel>? PendingOptions { get; private set; }
+         public int PendingMinSelect { get; private set; }
+         public int PendingMaxSelect { get; private set; }
+-        public string PendingPrompt { get; private set; } = "";
++        public string? PendingPrompt { get; private set; }
+         private TaskCompletionSource<IEnumerable<CardModel>>? _pendingTcs;
+ 
+         public bool HasPending => _pendingTcs != null && !_pendingTcs.Task.IsCompleted;
+@@ -4155,6 +4167,7 @@
+             PendingOptions = optList;
+             PendingMinSelect = minSelect;
+             PendingMaxSelect = maxSelect;
++            PendingPrompt = RealGamePatches.Prompt;
+             _pendingTcs = new TaskCompletionSource<IEnumerable<CardModel>>();
+ 
+             Console.Error.WriteLine($"[SIM] Card selection pending: {optList.Count} options, select {minSelect}-{maxSelect}");
+@@ -4740,6 +4753,12 @@
+     public static void MustChoosePrefix(bool canSkip) => MustChoose = !canSkip;
+     public static void MustChooseFinalizer() => MustChoose = false;
+ 
++    // What a selection is for: the key of the line the game shows over the cards (TO_EXHAUST, HEADBUTT.selectionScreenPrompt ...). The
++    // selector gets the cards only: until 12-28 the agent saw no difference between a card to exhaust and one to put into the hand.
++    public static string? Prompt;
++    public static void PromptPrefix(MethodBase __originalMethod, object[] __args) =>
++        Prompt = __args.OfType<CardSelectorPrefs>().FirstOrDefault().Prompt?.LocEntryKey ?? (__originalMethod.Name == "FromHandForUpgrade" ? "TO_UPGRADE" : null);
++
+     // One card a shop: in the game the shop's screen marks the service as used (NMerchantCardRemoval.OnCardRemovalUsed), and there is
+     // no screen here; until 12-24 a shop removed any number of cards at one price. (From v0.113 on the entry does it itself.)
+     public static void RemovalUsedPostfix(MerchantCardRemovalEntry __instance, ref Task<bool> __result)

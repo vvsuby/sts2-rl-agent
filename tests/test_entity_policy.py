@@ -303,6 +303,20 @@ def test_route_summary_counts_rooms_to_the_boss():
     assert r[(0, 1)]["len"] == 2 and r[("here", 0, 1)]["len"] == 1  # the boss (row 9) is off the map: 0
 
 
+def test_a_selection_that_gives_cards_up_is_told_apart():
+    """12-28: Toasty Mittens' "Choose a card to Exhaust" looked like Headbutt's "put a card on top of your Draw Pile"."""
+    from sts2_env.game.entities import GIVES_UP, NUM3
+    from sts2_env.game.env import PROMPTS
+    s = {"decision": "card_select", "min_select": 1, "max_select": 1, "player": {"hp": 50, "max_hp": 80},
+         "cards": [{"index": i, "id": f"CARD.{x}", "cost": 1, "type": "Attack"} for i, x in enumerate(["BASH", "STRIKE_IRONCLAD"])]}
+    first = lambda p: encode_entities({**s, "select_purpose": p}, legal_actions(s))["tok_num3"].reshape(-1, NUM3)
+    other = first(None)
+    for purpose, slot in GIVES_UP.items():
+        assert purpose in PROMPTS.values()
+        diff = np.argwhere(first(purpose) != other)
+        assert diff.tolist() == [[0, slot]] and other[0, slot] == 0  # one slot of the global token, nothing else: old weights act as before
+
+
 def test_select_purpose_from_the_opening_choice():
     from sts2_env.game.env import select_purpose
     rest = {"decision": "rest_site", "options": [{"index": 1, "option_id": "SMITH"}]}
