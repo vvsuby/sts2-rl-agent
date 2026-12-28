@@ -101,3 +101,16 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
 2. **The finished player with a promise** (the look-ahead of `scripts/eval_search.py` in fights and outside them, on top of the network): 1,200 runs on the seeds 3,000,000+, the 12 cards of B-test in
    turn by seed, beside the same player on the same seeds without a promise. It answers whether a promise survives the look-ahead (use, held at the end) and roughly at what price (+-3.5 points for
    all cards together; a single card has 100 runs, too few to say anything about it). No test above depends on it.
+
+2026-12-29 06:25, before any run of A-dev, of the pupil or of a test seed: an independent review of the programs behind these tests, and what it changed.
+1. **A-dev also plays the condition *none*** (4,800 runs) and *steer:2:0*, so 115,500 runs. A results file of the network alone does not say which cards were played: the table took that for 0% instead
+   of the 5% it is, and the use a promise adds could not be told for the final network, against which T4's "less than half of what they gain there" is read. *steer:2:0* is there in case the use of *own* falls below that of *steer:4:0*
+   (15.1 and 13.1% at 440M): T1 needs a setting on either side. If *own* falls below *steer:2:0* as well, a weaker setting is added on A-dev.
+2. **T4 is read against the final network.** Cards differ in what a promise can do for them: at 440M it raised the use of BODY_SLAM by 32 points, of PERFECTED_STRIKE by 14 and of the other six cards of the pilot by 0.6 to 10, and those two are among
+   the 16 held out. Read alone, the ratio of a pupil that understands the mark on new cards only 0.6 times as well would pass 0.8 in 30 to 51% of all draws. So T4 = (gain of the new cards / gain of the trained cards of their groups) in the pupil, divided by
+   the same ratio in the final network, which was promised all 82 (A-dev). The limits stay 0.8 and 0.5. Interval: the cards of a group drawn again.
+3. **What the shared error of T2 to T5 means for each**, now as code (`promise_table.py --tests`), one-sided, from the bootstrap: T2 the share of draws in which *own* is not above the line; T3 the larger of the shares in which *on* is not played more than *off* and in which it costs
+   more than 1 point more; T4 the share in which the ratio is 0.5 or less (learned card by card), and the ratio itself must be 0.8 or more; T5 the share in which fewer than 74 cards are kept in half of the runs where it was possible, and the number itself must be 74 or more.
+   Until now the plan named the correction but not these probabilities. The shrinking of the 82 costs and the list of the surely costly cards (Benjamini-Hochberg at 10%) are code as well.
+4. T1's sign in the table was the opposite of this plan's: it printed wins, the plan speaks of cost. Now *below 0 = the trained promise is cheaper* in both. The pair of steering settings is picked by the program, by the rule of 2026-12-28 14:40 (`--curve auto`).
+5. The final network alone also plays 4,800 runs on seeds nothing was chosen on (3,000,000 to 3,004,799; it was 1,200): its 4,800 dev runs chose between forks, means and rates and are too good by half a point or so. The first 1,200 are the ones the look-ahead plays.

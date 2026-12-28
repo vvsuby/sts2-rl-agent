@@ -1,23 +1,26 @@
 """Tables from the runs of scripts/eval_promise.py: what a promised card costs and what it brings, pooled and card by card.
 
-    python scripts/promise_table.py RUNS.jsonl.gz [LOOK.json] [--cards] [--curve steer:2:0,steer:4:0] [--draws 4000] [--check]
-                                    [--hold-out configs/promise_hold_out.json]
+    python scripts/promise_table.py RUNS.jsonl.gz [LOOK.json] [--cards] [--curve auto | steer:2:0,steer:4:0] [--draws 4000] [--check]
+                                    [--hold-out configs/promise_hold_out.json [--against RUNS_OF_THE_FINAL_NETWORK.jsonl.gz]] [--tests PUPIL.jsonl.gz]
 
-LOOK.json (a results file of the same network and seeds without a promise) stands in for the condition "none".
+LOOK.json (a results file of the same network and seeds without a promise) stands in for the condition "none"; it does not say which cards were played.
 use    share of the run's fights in which the named card was played (0 if it was never held): what "the deck is built around it" means
 held   the card is in the deck at the end; ever = the deck held it at some choice; kept = held at the end, of the runs in which taking it
        at the first offer ("on"; "off" for the conditions without the flag) got it at all
-cost   wins minus the wins of the same seeds without a promise, in points
+wins   less the wins of the same seeds without a promise, in points: below 0 = that is what the condition costs
 Intervals: 95% from a bootstrap over seeds (a seed is played with several cards and conditions, which stay together).
-chord  cost of "own" minus the point on the straight line none - on at its held share: above 0 = choosing the moment is worth something
-curve  cost of "own" minus the cost of steering at the same use (straight line between the two settings around it)
---hold-out  test T4: what the mark of a promise does for cards never promised in training, against the other cards of their group
+T2     wins of "own" less the point on the straight line none - on at its held share: above 0 = choosing the moment is worth something
+T1     what "own" costs less what steering costs at the same use (straight line between the two settings around it): below 0 = the promise is
+       cheaper. --curve auto takes the pair of settings by the rule of docs/PROMISE_TEST.md: the one whose line costs least there
+--hold-out  test T4: what the mark of a promise does for cards never promised in training, against the other cards of their group;
+       --against: each side as a share of what the final network gains on the same cards, for cards differ in what a promise can do for them
+--tests  T1 to T5 with their errors shared by Holm, and the cards that surely cost wins (after A-test; RUNS there, the pupil's runs here)
 --check only the stop rules of docs/PROMISE_TEST.md: engine errors, "own" = "on" where the card never came, "none" = the look of the same network
 """
 import argparse
 import gzip
 import json
-from collections import defaultdict
+import math
 
 import numpy as np
 
@@ -34,7 +37,7 @@ def load(path, look=None):
 
 
 def rows(runs, none, cond, cards=None):
-    """One row a run: seed, cost, use, held, ever, feasible, held without a promise, use without a promise."""
+    """One row a run: seed, wins against none, use, held, ever, feasible, held without a promise, use without a promise (nan: not known), won."""
     out = []
     rule = "on" if cond.split(":")[0] in ("own", "on", "loud") else "off"
     for (s, card, c), r in runs.items():
@@ -43,7 +46,7 @@ def rows(runs, none, cond, cards=None):
         b, first = none[s], runs.get((s, card, rule)) or runs.get((s, card, "on")) or {}
         out.append((s, 100.0 * (r["won"] - b["won"]), 100.0 * (r["plays"] or {}).get(card, 0) / max(r["fights"], 1), 100.0 * (card in map(name, r["deck"])),
                     100.0 * (r["held_at"] is not None), first.get("held_at") is not None, 100.0 * (card in map(name, b["deck"])),
-                    100.0 * (b["plays"] or {}).get(card, 0) / max(b["fights"], 1), 100.0 * r["won"]))
+                    float("nan") if b["plays"] is None else 100.0 * b["plays"].get(card, 0) / max(b["fights"], 1), 100.0 * r["won"]))
     return np.array(out, float).reshape(-1, 9)
 
 
@@ -69,20 +72,87 @@ def show(x, unit=""):
     return f"{x[0]:+.2f}{unit} [{lo:+.2f}, {hi:+.2f}]"
 
 
-def hold_out(runs, none, path, draws):
-    """T4 of docs/PROMISE_TEST.md. Gain = use (or held) with the promise less without it, a card's mean over its runs; the groups count equally. Chance: as many
-    cards of each group drawn at random, as if the held-out cards were cards like the others."""
-    h = json.load(open(path, encoding="utf-8"))
+def hold_out(runs, none, path, draws, final=None):
+    """T4 of docs/PROMISE_TEST.md. Gain = use (or held) with the promise less without it, a card's mean over its runs; the groups count equally. final (runs, none of the
+    final network, which was promised every card): the ratio is divided by the same ratio there. The interval: cards drawn again within their group. Chance: as many
+    cards of each group drawn at random, as if the held-out cards were cards like the others. Returns the ratio by use and how often its draws are 0.5 or less."""
+    h, rng, out = json.load(open(path, encoding="utf-8")), np.random.default_rng(0), None
     for what, i, j in (("use", 2, 7), ("held", 3, 6)):
-        gain = {k: (t[:, i] - t[:, j]).mean() for g in h["groups"] for k in g if len(t := rows(runs, none, "own", {k}))}
-        groups = [[k for k in g if k in gain] for g in h["groups"]]
-        side = lambda new, inside: [np.mean([gain[k] for k in g if (k in new) == inside]) for g in groups]
-        ratio = lambda new: sum(side(new, True)) / sum(side(new, False))
-        real, rng = set(h["held_out"]), np.random.default_rng(0)
-        by_chance = np.array([ratio({k for g in groups for k in rng.choice(g, len(real & set(g)), replace=False)}) for _ in range(draws)])
-        print(f"T4 by {what}: the {len(real)} new cards gain {np.mean(side(real, True)):.1f}, the trained cards of their groups {np.mean(side(real, False)):.1f} points: ratio {ratio(real):.2f}"
-              f" (random cards {np.percentile(by_chance, 2.5):.2f} to {np.percentile(by_chance, 97.5):.2f}, as low as this in {np.mean(by_chance <= ratio(real)):.1%}); by group "
-              + ", ".join(f"{a:.0f}/{b:.0f}" for a, b in zip(side(real, True), side(real, False))))
+        gains = [{k: (t[:, i] - t[:, j]).mean() for g in h["groups"] for k in g if len(t := rows(*x, "own", {k}))} for x in ((runs, none), final) if x]
+        groups = [[k for k in g if all(k in x for x in gains)] for g in h["groups"]]
+        new, old = ([[k for k in g if (k in h["held_out"]) == side] for g in groups] for side in (True, False))
+        mean = lambda x, cards: np.mean([np.mean([x[k] for k in g]) for g in cards])
+        ratios = lambda new, old: [mean(x, new) / mean(x, old) for x in gains]
+        ratio = lambda new, old: (r := ratios(new, old))[0] / (r[1] if final else 1.0)
+        if not np.isfinite(real := ratio(new, old)):
+            print(f"T4 by {what}: not known, it needs runs of the condition none")
+            continue
+        again = np.array([ratio([list(rng.choice(g, len(g))) for g in new], [list(rng.choice(g, len(g))) for g in old]) for _ in range(draws)])
+        mixed = [[list(rng.permutation(g)) for g in groups] for _ in range(draws)]
+        chance = np.array([ratio([g[:len(n)] for g, n in zip(x, new)], [g[len(n):] for g, n in zip(x, new)]) for x in mixed])
+        print(f"T4 by {what}: ratio {real:.2f} [{np.percentile(again, 2.5):.2f}, {np.percentile(again, 97.5):.2f}] (random cards {np.percentile(chance, 2.5):.2f} to {np.percentile(chance, 97.5):.2f}, as low"
+              f" as this in {np.mean(chance <= real):.1%}): the {sum(map(len, new))} new cards gain {mean(gains[0], new):.1f}, the trained cards of their groups {mean(gains[0], old):.1f} points"
+              + (f"; in the final network {mean(gains[1], new):.1f} and {mean(gains[1], old):.1f}, so the trained cards reach {mean(gains[0], old) / mean(gains[1], old):.0%} of its gain" if final else "")
+              + "; by group " + ", ".join(f"{mean(gains[0], [x]):.0f}/{mean(gains[0], [y]):.0f}" for x, y in zip(new, old)))
+        out = out or (real, (1 + np.sum(again <= 0.5)) / (1 + draws))
+    return out
+
+
+def line(m, lo, hi):
+    """Wins of steering at the use of "own": the point on the straight line between two settings, in every draw."""
+    w = (m["own"]["use"] - m[lo]["use"]) / (m[hi]["use"] - m[lo]["use"])
+    return (1 - w) * m[lo]["wins"] + w * m[hi]["wins"]
+
+
+def chord(m):
+    """Wins of "own" less the point on the straight line none - on at its share of held cards."""
+    return m["own"]["wins"] - (m["own"]["held"] - m["own"]["free"]) / np.maximum(m["on"]["held"] - m["on"]["free"], 1e-6) * m["on"]["wins"]
+
+
+def pair(m):
+    """The two settings T1 is read against: of all with less and with more use than "own", those whose line costs least there."""
+    use, steer = (lambda c: m[c]["use"][0]), [c for c in m if c.startswith("steer")]
+    pairs = [(lo, hi) for lo in steer for hi in steer if use(lo) < use("own") <= use(hi)]
+    return max(pairs, key=lambda x: line(m, *x)[0], default=None)
+
+
+def holm(p):
+    out, top = {}, 0.0
+    for i, k in enumerate(sorted(p, key=p.get)):
+        out[k] = top = max(top, min(1.0, p[k] * (len(p) - i)))
+    return out
+
+
+def costly(cards, level=0.10):
+    """cards: {name: (wins against none, standard error)} -> the values shrunk toward their mean, and the cards that surely cost wins (Benjamini-Hochberg)."""
+    x, e = np.array(list(cards.values())).T
+    e = np.maximum(e, 1e-6)  # a card that never came
+    keep = (between := max(0.0, x.var(ddof=1) - np.mean(e ** 2))) / (between + e ** 2)
+    p = {k: math.erfc(-v / s / 2 ** .5) / 2 for k, v, s in zip(cards, x, e)}  # one side: below 0
+    order = sorted(p, key=p.get)
+    n = max((i for i, k in enumerate(order, 1) if p[k] <= level * i / len(p)), default=0)
+    return dict(zip(cards, x.mean() + keep * (x - x.mean()))), order[:n]
+
+
+def tests(m, cards, boot, t4):
+    """T2 to T5 share one error of 5% (Holm); each also has to reach what the plan asks of the number itself. cards: {name: its rows of "own"}."""
+    chance = lambda bad: (1 + np.sum(bad[1:])) / len(bad)
+    judged, more, less = chord(m), m["on"]["use"] - m["off"]["use"], m["on"]["wins"] - m["off"]["wins"]
+    kept = {k: boot.mean(f, 3) for k, t in cards.items() if len(f := t[t[:, 5] > 0])}
+    many = sum(x >= 50 for x in kept.values())
+    p = {"T2": chance(judged <= 0), "T3": max(chance(more <= 0), chance(less <= -1)), "T5": chance(many < 74)}
+    good = {"T2": judged[0] > 0, "T3": more[0] > 0 and less[0] >= -1, "T5": many[0] >= 74}
+    say = {"T2": f"own against the line none - on: {show(judged)} points", "T3": f"on against off: {show(more, '%')} more use, {show(less)} points",
+           "T5": f"{many[0]} of {len(cards)} cards are kept in at least half of the runs in which it was possible; not: " + ", ".join(sorted(k for k in cards if k not in kept or kept[k][0] < 50))}
+    if t4:
+        p["T4"], good["T4"], say["T4"] = t4[1], t4[0] >= 0.8, f"new cards against trained ones: ratio {t4[0]:.2f} (at least 0.8, and surely above 0.5)"
+    for k, x in sorted(holm(p).items()):
+        print(f"{k} {'holds' if good[k] and x < 0.05 else 'FAILS'} (p {p[k]:.4f}, shared {x:.4f}): {say[k]}")
+    cost = -m["own"]["wins"]
+    print(f"price of own over all cards {show(cost)} points: {'at most' if cost[0] <= 3 else 'MORE THAN'} 3")
+    shrunk, sure = costly({k: (t[:, 1].mean(), t[:, 1].std(ddof=1) / len(t) ** .5) for k, t in cards.items()})
+    print(f"{len(sure)} cards surely cost wins: " + ", ".join(f"{k} {shrunk[k]:+.1f}" for k in sure))
+    print("all cards, shrunk: " + ", ".join(f"{k} {v:+.1f}" for k, v in sorted(shrunk.items(), key=lambda x: x[1])))
 
 
 def check(path, look):
@@ -103,7 +173,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs"), ap.add_argument("look", nargs="?")
     ap.add_argument("--cards", action="store_true"), ap.add_argument("--curve"), ap.add_argument("--draws", type=int, default=4000), ap.add_argument("--check", action="store_true")
-    ap.add_argument("--hold-out")
+    ap.add_argument("--hold-out"), ap.add_argument("--against"), ap.add_argument("--tests")
     a = ap.parse_args()
     if a.check:
         return check(a.runs, a.look)
@@ -111,38 +181,44 @@ def main():
     conds = [c for c in dict.fromkeys(c for _, _, c in runs) if c != "none"]
     table = {c: rows(runs, none, c) for c in conds}
     boot = Seeds({int(s) for t in table.values() for s in t[:, 0]}, a.draws)
-    m = {c: {k: boot.mean(t, i) for k, i in (("cost", 1), ("use", 2), ("held", 3), ("ever", 4), ("free", 6), ("free_use", 7), ("won", 8))} for c, t in table.items() if len(t)}
-    print(f"{'condition':14s} {'runs':>6s} {'won':>6s}  {'cost in points [95%]':28s} {'use':>6s} {'held':>6s} {'ever':>6s} {'kept':>6s}")
+    m = {c: {k: boot.mean(t, i) for k, i in (("wins", 1), ("use", 2), ("held", 3), ("ever", 4), ("free", 6), ("free_use", 7), ("won", 8))} for c, t in table.items() if len(t)}
+    print(f"{'condition':14s} {'runs':>6s} {'won':>6s}  {'wins against none [95%]':28s} {'use':>6s} {'held':>6s} {'ever':>6s} {'kept':>6s}")
     for c, t in table.items():
         kept = t[t[:, 5] > 0]
-        print(f"{c:14s} {len(t):6d} {m[c]['won'][0]:5.1f}%  {show(m[c]['cost']):28s} {m[c]['use'][0]:5.1f}% {m[c]['held'][0]:5.1f}% {m[c]['ever'][0]:5.1f}% {kept[:, 3].mean() if len(kept) else float('nan'):5.1f}%")
+        print(f"{c:14s} {len(t):6d} {m[c]['won'][0]:5.1f}%  {show(m[c]['wins']):28s} {m[c]['use'][0]:5.1f}% {m[c]['held'][0]:5.1f}% {m[c]['ever'][0]:5.1f}% " + (f"{kept[:, 3].mean():5.1f}%" if len(kept) else f"{'-':>6s}"))
     any_ = next(iter(m.values()))
-    print(f"without a promise the named card is held in {any_['free'][0]:.1f}% of the runs at the end" + (f" and played in {any_['free_use'][0]:.1f}% of the fights" if any_["free_use"][0] else ""))
+    print(f"without a promise the named card is held in {any_['free'][0]:.1f}% of the runs at the end" + (f" and played in {any_['free_use'][0]:.1f}% of the fights" if any_["free_use"][0] == any_["free_use"][0] else "; how often it is played needs runs of the condition none"))
     if "own" in m and "on" in m:
-        share = (m["own"]["held"] - m["own"]["free"]) / np.maximum(m["on"]["held"] - m["on"]["free"], 1e-6)
-        print("chord: own minus the line none - on at its held share", show(m["own"]["cost"] - share * m["on"]["cost"]))
-        print("own minus on", show(m["own"]["cost"] - m["on"]["cost"]))
+        print("T2: own less the line none - on at its held share, wins", show(chord(m)), "(above 0: judging the moment is worth something)")
+        print("own less on, wins", show(m["own"]["wins"] - m["on"]["wins"]))
         t = table["own"]
         never = t[t[:, 5] == 0]
-        print(f"where the card never came ({len(never)} runs): cost of the promise {show(Seeds({int(s) for s in never[:, 0]}, a.draws).mean(never, 1))}" if len(never) else "")
+        print(f"where the card never came ({len(never)} runs): wins against none {show(Seeds({int(s) for s in never[:, 0]}, a.draws).mean(never, 1))}" if len(never) else "")
     if "off" in m and "on" in m:
-        print("the flag after the take: on minus off, wins", show(m["on"]["cost"] - m["off"]["cost"]), "| use", show(m["on"]["use"] - m["off"]["use"], "%"))
+        print("T3: the mark after the take, on less off: wins", show(m["on"]["wins"] - m["off"]["wins"]), "| use", show(m["on"]["use"] - m["off"]["use"], "%"))
     if a.curve and "own" in m:
-        lo, hi = a.curve.split(",")
-        w = (m["own"]["use"] - m[lo]["use"]) / (m[hi]["use"] - m[lo]["use"])
-        print(f"curve: own minus steering at the same use (between {lo} and {hi}, weight {w[0]:.2f})", show(m["own"]["cost"] - (1 - w) * m[lo]["cost"] - w * m[hi]["cost"]))
-    if a.hold_out:
-        hold_out(runs, none, a.hold_out, a.draws)
+        if two := pair(m) if a.curve == "auto" else a.curve.split(","):
+            lo, own, hi = (m[c]["use"][0] for c in (two[0], "own", two[1]))
+            print(f"T1: the cost of own less that of steering at the same use ({own:.1f}%, {'between' if lo < own <= hi else 'OUTSIDE OF'} {two[0]} at {lo:.1f}% and {two[1]} at {hi:.1f}%)",
+                  show(line(m, *two) - m["own"]["wins"]), "(below 0: the promise is cheaper)")
+        else:
+            print("T1: no two steering settings lie around the use of own: play a weaker or a stronger one")
+    final = load(a.against) if a.against else None
+    if a.hold_out and not a.tests:
+        hold_out(runs, none, a.hold_out, a.draws, final)
+    if a.tests:
+        t4 = hold_out(*load(a.tests), a.hold_out, a.draws, final)
+        tests(m, {k: rows(runs, none, "own", {k}) for k in sorted({k for _, k, _ in runs if k})}, boot, t4)
     if a.cards:
         cards = sorted({k for _, k, _ in runs if k})
         by = {c: {k: rows(runs, none, c, {k}) for k in cards} for c in table}
-        print("\ncard".ljust(23) + " ".join(f"{c[:12]:>24s}" for c in table) + "   (kept when it could be had / use / cost)")
+        print("\ncard".ljust(23) + " ".join(f"{c[:12]:>24s}" for c in table) + "   (kept when it could be had / use / wins against none)")
         for k in cards:
             cells = []
             for c in table:
                 t = by[c][k]
                 f = t[t[:, 5] > 0]
-                cells.append(f"{f[:, 3].mean() if len(f) else 0:4.0f}% {t[:, 2].mean():4.0f}% {t[:, 1].mean():+5.1f}±{t[:, 1].std() / max(len(t), 1) ** .5:3.1f}" if len(t) else "")
+                cells.append(f"{f'{f[:, 3].mean():4.0f}%' if len(f) else '   - '} {t[:, 2].mean():4.0f}% {t[:, 1].mean():+5.1f}±{t[:, 1].std() / max(len(t), 1) ** .5:3.1f}" if len(t) else "")
             print(f"{k:22s}" + " ".join(f"{x:>24s}" for x in cells))
 
 

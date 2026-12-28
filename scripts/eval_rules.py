@@ -227,6 +227,13 @@ def on_gpu(ckpt, seeds, asc, rules, n, run=play):
     return res
 
 
+def save(result, path):
+    """Whole or not at all: the scripts that start an evaluation take a file that exists for a result, and a power cut leaves half of one."""
+    with open(path + ".new", "w") as f:
+        json.dump(result, f, indent=1)
+    os.replace(path + ".new", path)
+
+
 def gpu_free() -> bool:
     """A GPU, and no other Python process (a training run) on it."""
     try:
@@ -258,9 +265,8 @@ if __name__ == "__main__":
     for r in res:
         used.update(r["used"])
     m = lambda k: float(np.mean([r[k] for r in res]))
-    json.dump({"ckpt": ckpt, "combat_ckpt": combat_ckpt, "rules": sorted(rules), "ascension": asc,
-               "start_cards": os.environ.get("STS2_START_CARDS") or None, "commit": os.environ.get("STS2_COMMIT") or None,
-               "results": res}, open(dst, "w"), indent=1)
+    save({"ckpt": ckpt, "combat_ckpt": combat_ckpt, "rules": sorted(rules), "ascension": asc,
+          "start_cards": os.environ.get("STS2_START_CARDS") or None, "commit": os.environ.get("STS2_COMMIT") or None, "results": res}, dst)
     print(f"rules {sorted(rules) or ['none']}: {len(res)} runs, win {m('won'):.1%}, mean floor {m('floor'):.2f}, engine errors {sum(bool(r['engine_error']) for r in res)}, "
           f"overrides per run {({k: round(v / len(res), 2) for k, v in used.items()})}, final deck {m('deck'):.1f} upgraded {m('upgraded'):.1f} relics {m('relics'):.1f}"
           + (f", commitment played in {sum(r['commit_paid'] for r in res) / max(1, sum(r['commit_fights'] * r['commit'] for r in res)):.1%} "

@@ -15,7 +15,7 @@ Conditions (the card is named in all of them but "none"; in every one the networ
 Card i of the list plays the seeds with seed mod k = i mod k, k = seeds / per-card, so that all conditions of a card share seeds
 and every seed is used by about as many cards. Dev seeds are 1,000,000 + i; --base 2000000 = the pool for the last word, once.
 One line a run: won, floor, fights, how many of them saw each card played, every offer of the named card, the deck at the end.
-Engines: --engines 44 on a free GPU; --cpu plays in this process. OUT is written as the runs end; runs in it are not played again.
+Engines: --engines 44 on a free GPU; --cpu plays in this process. OUT is written in parts of 20,000 runs; runs in it are not played again.
 """
 import argparse
 import gzip
@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import time
+import zlib
 from collections import Counter
 
 import numpy as np
@@ -118,6 +119,21 @@ def run(jobs, asc, rules, think):
     env.close()
 
 
+def there(path) -> list[dict]:
+    """The runs in *path*. If the PC died while a part was written, nothing behind that point can be read: the file is written anew with what is whole."""
+    rows = []
+    if os.path.exists(path):
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                rows.extend(map(json.loads, f))
+        except (EOFError, ValueError, zlib.error, gzip.BadGzipFile) as x:
+            print(f"{path} is cut ({x!r}): on with the {len(rows)} runs that can be read", flush=True)
+            with gzip.open(path + ".new", "wt", encoding="utf-8") as f:
+                f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
+            os.replace(path + ".new", path)
+    return rows
+
+
 def jobs_of(a) -> list[str]:
     from sts2_env.game.rollout_worker import commit_pool
     cards = list(commit_pool()) if a.cards == "all" else a.cards.split(",")
@@ -142,9 +158,7 @@ def main():
     import eval_rules as er
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     er.at_home(os.getcwd())
-    done = set()
-    if os.path.exists(a.out):
-        done = {f"{r['seed']}|{r['card']}|{r['cond']}" for r in map(json.loads, gzip.open(a.out, "rt", encoding="utf-8"))}
+    done = {f"{r['seed']}|{r['card']}|{r['cond']}" for r in there(a.out)}
     jobs, t = [j for j in jobs_of(a) if j not in done], time.time()
     print(f"{len(jobs)} runs to play, {len(done)} there already", flush=True)
     n = bad = 0

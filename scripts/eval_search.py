@@ -19,7 +19,7 @@ from collections import Counter
 
 import numpy as np
 
-from eval_rules import at_home, gpu_free, on_gpu, play
+from eval_rules import at_home, gpu_free, on_gpu, play, save
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
@@ -64,7 +64,7 @@ if __name__ == "__main__":
         tot.update(r["search"])
         why.update(r["failed_copies"])
     m = lambda k: float(np.mean([r[k] for r in res]))
-    json.dump({"ckpt": a.ckpt, "search": vars(a), "results": res}, open(a.out, "w"), indent=1)
+    save({"ckpt": a.ckpt, "search": vars(a), "results": res}, a.out)
     print(f"search {a.rooms} k={a.k} worlds={a.worlds} turns={a.turns} tau={a.tau} tau_fight={a.tau_fight} eps={a.eps}: {len(res)} runs in {time.time() - t0:.0f} s, win {m('won'):.1%}, mean floor {m('floor'):.2f}, "
           f"engine errors {sum(bool(r['engine_error']) for r in res)}, decisions searched {tot['searched']} (changed {tot['changed']}, "
           f"gain of a change {tot['gain'] / max(1, tot['changed']):.3f}, rebuild mismatches {tot['mismatch']}), too sure to search {tot['sure']}; "
