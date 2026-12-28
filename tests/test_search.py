@@ -73,7 +73,9 @@ def test_another_move_is_played_only_if_clearly_better():
     assert s.choose(env, e, logits) == 1 and s.last[2].shape == (3, 2)
     assert s.last[0] == [1, 0, 2]  # the fourth has less than p_min
     assert s.choose(env, e, np.array([9.0, 0.0, 0.0, 0.0])) is None and s.stats["sure"] == 1
-    env._in_combat = False
+    s.temps, scores = (2.0, 1.0), {8: iter(policy[:2]), 7: iter(policy[:2]), 9: iter(policy[:2]), 10: iter(policy[:2])}
+    assert s.choose(env, e, logits) == 1 and s.last[0] == [1, 0, 2, 3]  # logits / 2: the fourth has 6% now, not 1%
+    s.temps, env._in_combat = (1.0, 1.0), False
     assert s.choose(env, e, logits) is None  # tau 0: outside fights the policy decides
     s.tau = 0.02
     for more, want in ((0.01, 1), (0.02, 0)):  # log(0.6 / 0.3) = 0.69 against 0.5 and 1

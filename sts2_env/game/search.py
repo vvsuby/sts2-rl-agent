@@ -56,13 +56,15 @@ class Search:
     tau > 0: decisions outside fights too, where hardly any dice fall on the way to the map and the error is the value
     head's own: the move with the best log-probability + score / tau. eps > 0: there every option is tried, its probability
     mixed with this much of an even choice (the policy may have unlearned one, as card removal in the line until 12-23).
-    turns: a fight's copy plays on to the first move of the turn this many turns later.
+    turns: a fight's copy plays on to the first move of the turn this many turns later. temps: train_entity --fight-temp, --ooc-temp
+    of the network's training: its probabilities are those of logits / temperature.
     think(env, e) -> (logits, value)."""
 
     def __init__(self, think, k: int = 3, worlds: int = 8, p_min: float = 0.02, z: float = 1.0, tau: float = 0.0,
-                 tau_fight: float = 0.0, eps: float = 0.0, turns: int = 1, seed: int = 0, cli_dir=None, max_rollout: int = 60):
+                 tau_fight: float = 0.0, eps: float = 0.0, turns: int = 1, seed: int = 0, cli_dir=None, max_rollout: int = 60,
+                 temps: tuple = (1.0, 1.0)):
         self.think, self.k, self.worlds, self.p_min, self.z, self.tau = think, k, worlds, p_min, z, tau
-        self.tau_fight, self.eps, self.turns, self.max_rollout = tau_fight, eps, turns, max_rollout * turns
+        self.tau_fight, self.eps, self.turns, self.max_rollout, self.temps = tau_fight, eps, turns, max_rollout * turns, temps
         self.client, self.save = GameClient(cli_dir, timeout=30.0), None  # save: the one the engine holds
         self.bad = None  # the save of a room in which a copy failed: not searched any more
         self.here = None, 0  # the save of the present room, choices searched there outside fights
@@ -80,7 +82,7 @@ class Search:
         fight, st = env._in_combat, env._state or {}
         if not fight and (not self.tau or st.get("decision") in _ROLLED or (st.get("context") or {}).get("room_type") == "Boss"):
             return None
-        p = np.exp(logits - logits.max())
+        p = np.exp((logits - logits.max()) / self.temps[0 if fight else 1])
         p /= p.sum()
         k, p_min = self.k, self.p_min
         if self.eps and not fight:

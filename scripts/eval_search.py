@@ -35,6 +35,7 @@ if __name__ == "__main__":
     p.add_argument("--tau-fight", type=float, default=0.0, help="> 0: the same choice in fights, instead of --z")
     p.add_argument("--eps", type=float, default=0.0, help="> 0: outside fights every option is tried, its probability mixed with this much of an even choice")
     p.add_argument("--turns", type=int, default=1, help="a copied fight plays on to the first move this many turns later")
+    p.add_argument("--temps", default="1,1", help="the network's --fight-temp,--ooc-temp in training: its probabilities are those of logits / temperature")
     p.add_argument("--workers", type=int, default=44)
     p.add_argument("--ascension", type=int, default=10)
     p.add_argument("--rewards", default="configs/rewards_commit.json", help="as the checkpoint was trained with")
@@ -53,7 +54,8 @@ if __name__ == "__main__":
         seeds = [str(1_000_000 + a.first + i) for i in range(a.n)]
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     search = {"rooms": a.rooms.split(","), "rewards": json.load(open(a.rewards, encoding="utf-8")),
-              "settings": {"k": a.k, "worlds": a.worlds, "p_min": a.p_min, "z": a.z, "tau": a.tau, "tau_fight": a.tau_fight, "eps": a.eps, "turns": a.turns}}
+              "settings": {"k": a.k, "worlds": a.worlds, "p_min": a.p_min, "z": a.z, "tau": a.tau, "tau_fight": a.tau_fight, "eps": a.eps, "turns": a.turns,
+                           "temps": [float(x) for x in a.temps.split(",")]}}
     t0 = time.time()
     res = sorted(on_gpu(a.ckpt, seeds, a.ascension, set(), a.workers, functools.partial(play, search=search)), key=lambda r: r["seed"])
     tot, why = Counter(), Counter()
