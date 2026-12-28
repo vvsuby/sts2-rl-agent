@@ -114,3 +114,9 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
    Until now the plan named the correction but not these probabilities. The shrinking of the 82 costs and the list of the surely costly cards (Benjamini-Hochberg at 10%) are code as well.
 4. T1's sign in the table was the opposite of this plan's: it printed wins, the plan speaks of cost. Now *below 0 = the trained promise is cheaper* in both. The pair of steering settings is picked by the program, by the rule of 2026-12-28 14:40 (`--curve auto`).
 5. The final network alone also plays 4,800 runs on seeds nothing was chosen on (3,000,000 to 3,004,799; it was 1,200): its 4,800 dev runs chose between forks, means and rates and are too good by half a point or so. The first 1,200 are the ones the look-ahead plays.
+
+2026-12-29 08:05, before any run of A-dev, of the pupil or of a test seed: nothing between A-dev and the test seeds is left to judgement any more, so the programs go on by themselves.
+1. **A-test and B-test start on their own** when A-dev is whole, its check is passed (engine errors, *own* = *on* where the card never came, *none* = the look) and two steering settings lie around the use of *own*, picked by the rule of 2026-12-28 14:40.
+   If one of the three is missing, they do not start. Every run on a test seed is played once; a stop goes on where it ended.
+2. **B-test's three conditions**, not named here before: *own*, *on*, and of A-test's two steering settings the one whose use on A-dev is nearer to that of *own*. *none* is played again for it (4,800 runs, the same as A-test's), so that its table stands alone.
+3. **T4's "10M more, once"** (2026-12-28 13:50) is done by the same program: if after 10M decisions the trained cards gain less than half of what they gain in the final network, the pupil's lesson goes on to 20M, and T4 is read there.
