@@ -6,8 +6,8 @@
 these pages (--runs of them, the frequent pairs cut equally; the second half of them only where the passed-by option may be as good):
 the same seed again, that one choice changed, all the rest played by the network. The difference in wins on the same seeds is what the option would bring where the network now passes it by. The second
 table gives every option of an event one worth (regression over all changed choices of the event, drawn towards 0 as far as the data ask for;
-the Ancients offer 3 of many relics) and says what going by these worths would gain (entities.good_options: the network chooses among a page's
-best options only), the table made on one half of the seeds, read on the other. --write FILE: the table for the network (train_entity --good).
+the Ancients offer 3 of many relics) and says what going by these worths would gain (lesson), the table made on one half of the seeds, read on
+the other. --write FILE: the table for the network (search_teach.py collect --events FILE, then fit).
 --seeds LO:HI are the dev seeds 1,000,000 + i (or give seeds, comma separated). OUT is written as the parts end; what is in it is not played again.
 --kinds map_select,rest_site: the same for the way on the map and the rest sites, by act and share of health (low < 40% < mid < 70% < high).
 Found with it (12-28): Reflections' "Shatter" (the whole deck twice), taken in every run that met the event since the first checkpoints.
@@ -24,7 +24,6 @@ from collections import defaultdict
 import numpy as np
 
 sys.path[:0] = [os.path.join(os.getcwd(), "scripts"), os.getcwd()]
-from sts2_env.game.entities import good_options  # noqa: E402
 
 
 def names(s: dict, cmds: list[dict], act: int) -> list[str]:
@@ -103,18 +102,38 @@ def table(rows, few=20):
             print(f"  {event_of(took):28s} took {took.split('.')[-1][:26]:26s} instead {other.split('.')[-1][:26]:26s} n {n:4d} | met in {freq:5.1f}% | won {won:5.1f}% {diff:+6.1f} +-{ci:4.1f} | floors {floors:+5.1f} | all {100 * all_:+5.2f} | the network gives it {p:.2f}%")
 
 
-def fit(x, tau: float, noise: float):
+RULE = (0.0075, 0.05)  # tau (a share of winning), eps of the lesson: an option some 3 points better than the network's favourite takes its place
+NAMELESS = {"RELIC_TRADER"}  # events whose options are named by their place ("TOP"), not by what they give: nothing to learn from a name
+
+
+def lesson(lp, gain, tau: float, eps: float) -> np.ndarray:
+    """What the network is taught at an event page (search_teach.py --events; its argmax is the greedy choice afterwards): its own choice *lp*
+    (log-probabilities), mixed with a little of every option, times exp(gain / tau)."""
+    p = np.exp(np.asarray(lp, float) - np.max(lp))
+    return np.log((1 - eps) * p / p.sum() + eps / len(p)) + np.asarray(gain) / tau
+
+
+def gains(options, lp, table: dict) -> np.ndarray:
+    """Shares of winning by *table*: each option's worth, the network's own favourite at this page *table["own"]* more."""
+    g = np.array([table.get(o, 0.0) for o in options])
+    g[int(np.argmax(lp))] += table.get("own", 0.0)
+    return g
+
+
+def fit(x, tau: float, noise: float, own: float = 0.0):
     """x: [(took, other, difference)] of one event -> (worth of each option: posterior mean under N(0, tau^2), its standard error around the
-    event's middle, log evidence of tau). Only differences between options are measured."""
+    event's middle, log evidence of tau, two sums for *own*). Only differences between options are measured. *own*: what the network's choice
+    is worth beyond the worth of the option, because it knows the page: other choices are expected to be worse by it."""
     names = sorted({n for t, o, _ in x for n in (t, o)})
-    at, A, y = {n: i for i, n in enumerate(names)}, np.zeros((len(x), len(names))), np.array([d for *_, d in x], float)
+    at, A, y = {n: i for i, n in enumerate(names)}, np.zeros((len(x), len(names))), np.array([d for *_, d in x], float) + own
     for i, (t, o, _) in enumerate(x):
         A[i, at[t]], A[i, at[o]] = -1.0, 1.0
     G, lam, one = A.T @ A, noise / tau ** 2, np.eye(len(names))
     inv, mid = np.linalg.inv(G + lam * one), one - 1 / len(names)
     v = inv @ A.T @ y
     return (dict(zip(names, v)), dict(zip(names, np.sqrt(noise * np.diag(mid @ inv @ mid)))),
-            -0.5 * (np.linalg.slogdet(one + G / lam)[1] + (y @ y - y @ A @ v) / noise))
+            -0.5 * (np.linalg.slogdet(one + G / lam)[1] + (y @ y - y @ A @ v) / noise),
+            np.array([(y - A @ v).sum(), len(y) - (one1 := A.T @ np.ones(len(y))) @ inv @ one1]))
 
 
 def study(rows):
@@ -139,15 +158,19 @@ def study(rows):
         tried = defaultdict(list)
         for (seed, at, k), d in played.items():
             page = base[seed]["pages"][at]
-            if use(int(seed)) and page["options"][page["took"]] != page["options"][k]:
+            if use(int(seed)) and page["options"][page["took"]] != page["options"][k] and event_of(page["options"][k]) not in NAMELESS:
                 tried[event_of(page["options"][k])].append((page["options"][page["took"]], page["options"][k], d))
-        tau = max((.01, .02, .03, .04, .06, .08, .12, .16, .25), key=lambda t: sum(fit(x, t, noise)[2] for x in tried.values()))
-        return tried, tau, {o: v for x in tried.values() for o, v in fit(x, tau, noise)[0].items()}
+        def best_own(t):  # generalized least squares over all events
+            a, b = sum(fit(x, t, noise)[3] for x in tried.values()) if tried else (0.0, 1.0)
+            return max(-a / b, 0.0)
+        tau = max((.01, .02, .03, .04, .06, .08, .12, .16, .25), key=lambda t: sum(fit(x, t, noise, best_own(t))[2] for x in tried.values()))
+        own = best_own(tau)
+        return tried, tau, {"own": own, **{o: v for x in tried.values() for o, v in fit(x, tau, noise, own)[0].items()}}
     return base, played, noise, learn
 
 
 def worths(rows, dst=None):
-    """The second table, and what going by it would gain. dst: writes it for the network (entities.EVENT_WORTHS)."""
+    """The second table, and what going by it would gain. dst: writes it for the network (search_teach.py --events)."""
     base, played, noise, learn = study(rows)
     seen, pages = defaultdict(lambda: [0, 0]), sum(len(b["pages"]) for b in base.values())
     for b in base.values():
@@ -156,26 +179,26 @@ def worths(rows, dst=None):
                 seen[o][0] += 1
                 seen[o][1] += k == page["took"]
     tried, tau, table = learn(lambda seed: True)
-    print(f"worth of each option in points of winning (0 = the middle of its event; prior +-{100 * tau:.0f}), how often the network takes it when offered")
+    print(f"worth of each option in points of winning (0 = the middle of its event; prior +-{100 * tau:.0f}), how often the network takes it when offered; "
+          f"its choice is worth {100 * table['own']:.1f} more than the option's name says")
     for ev, x in sorted(tried.items(), key=lambda t: -len(t[1])):
         if len(x) >= 40:
-            v, se, _ = fit(x, tau, noise)
+            v, se, *_ = fit(x, tau, noise, table["own"])
             print(f"  {ev} ({len(x)}): " + ", ".join(f"{o.split('.')[-1]} {100 * v[o]:+.0f}+-{196 * se[o]:.0f} (taken {100 * seen[o][1] / max(seen[o][0], 1):.0f}% of {seen[o][0]})" for o in sorted(v, key=lambda o: -v[o])))
     gain = var = moved = blind = 0.0
     for half in (0, 1):  # the table of one half of the seeds, read on the other
         v, cell, n = learn(lambda seed: seed % 2 == half)[2], defaultdict(list), sum(int(s) % 2 != half for s in base)
         for seed, b in base.items():
             for at, page in enumerate(b["pages"]) if int(seed) % 2 != half else ():
-                mark = good_options(page["options"], v)
-                if any(mark) and not mark[page["took"]]:
-                    k = max((k for k in range(len(mark)) if mark[k]), key=lambda k: page["lp"][k])
+                k = int(np.argmax(lesson(page["lp"], gains(page["options"], page["lp"], v), *RULE)))
+                if page["options"][k] != page["options"][page["took"]]:
                     cell[page["options"][page["took"]], page["options"][k]].append(played.get((seed, at, k)))
         for d in cell.values():
             got = [q for q in d if q is not None]
             moved, blind = moved + len(d) / n / 2, blind + (0 if got else len(d) / n / 2)
             if got:
                 gain, var = gain + len(d) / n / 2 * np.mean(got), var + (len(d) / n / 2) ** 2 * noise / len(got)
-    print(f"going by the table (made on one half of the seeds, read on the other): {100 * gain:+.1f} +-{196 * var ** .5:.1f} points of the win rate; {moved:.2f} changed choices a run of {pages / max(len(base), 1):.1f} pages ({blind:.2f} of them never played)")
+    print(f"going by the table (made on one half of the seeds, read on the other; a hint, the proof is a run of the taught network on other seeds): {100 * gain:+.1f} +-{196 * var ** .5:.1f} points of the win rate; {moved:.2f} changed choices a run of {pages / max(len(base), 1):.1f} pages ({blind:.2f} of them never played)")
     if dst:
         with open(dst, "w", encoding="utf-8", newline="\n") as f:
             json.dump({o: round(table[o], 4) for o in sorted(table)}, f, indent=0)
