@@ -1,0 +1,57 @@
+# Promised cards: what will be measured, and what each outcome means
+
+Written 2026-12-28, before any of the runs below. A change after a run is listed at the end with its reason, never made silently.
+
+**The claim to test.** In Slay the Spire 2 (Ironclad, Ascension 10, three acts, the game's own library, v0.115.0, corrected rules) one
+policy network takes any one of the 82 offerable cards as a commitment named before the run and builds most of the run on it; when to
+take the card is its own judgement. What does that cost in wins, card by card, and is it cheaper than making the same network take the
+card from outside? A goal as an input and a bonus for following it are not new (AlphaStar's z, UVFA, Coachable Agents), nor is steering a
+finished policy toward cards (AlphaDefect's archetypes, SpireNet section 6). New would be the trained, switchable commitment to any card,
+its price per card, and the comparison.
+
+No free cards anywhere: every run starts with the plain starting deck.
+
+## Conditions (same network, same seeds; `scripts/eval_promise.py --conds`)
+
+| Name | The network sees the promise | Rule on top |
+|---|---|---|
+| none | no | none |
+| own | yes | none: **the method** |
+| on | yes | takes the card at its first legal offer (the rule the user refused; it also marks the runs in which keeping the promise was possible at all) |
+| off | no | the same rule |
+| steer:b:p | no | +b on the logits of taking the card until one copy is held, +p on playing it once a fight |
+
+**Use** = fights in which the promised card was played / fights of the run: the measure of keeping a promise. Also: held at the end, kept
+where it was possible, floor of every offer and of the take, copies, upgrades, the rest of the deck.
+**Cost** = win rate under *none* minus win rate under the condition, on the same seeds, in points.
+
+## Runs
+
+| Stage | Seeds | Runs | GPU time (training paused) | For |
+|---|---|---|---|---|
+| Pilot | dev, 8 cards x 300 | 8 cards x 300 x 17 conditions = 40,800 | 0.8 h | the pipeline; four steering strengths around the use of *own* |
+| A-dev | dev, 82 cards x 300 | x 8 conditions = 196,800 | 3.8 h | every card, wide; exploratory |
+| A-test | 2,000,000 + 0-4,799, **once**, on the final network | none 4,800 + 82 x 600 x 5 = 250,800 | 4.8 h | the numbers of the claim |
+| B-test | the same | 12 cards x 2,400 x 3 = 86,400 | 1.7 h | deck by deck, +-1 point a card |
+
+The 12 cards, fixed now: RUPTURE, BODY_SLAM, FEEL_NO_PAIN, DEMON_FORM, PERFECTED_STRIKE, JUGGLING, VICIOUS, BARRICADE, CORRUPTION,
+SECOND_WIND, BURNING_PACT, OFFERING. The test seeds are used by nothing else and once; no number from them chooses anything.
+Stop and repair the pilot unless: no engine errors to speak of (0.2%); *own* and *on* agree in result and floor in 98% of the runs in which
+the card never came; *none* repeats the look of the same network in 98% of 600 runs.
+
+## Tests (intervals: bootstrap over seeds, all cards and conditions of a seed together)
+
+| Test | Read as | The words that go if it fails |
+|---|---|---|
+| T1, the main one: cost of *own* less the cost of steering at the same use (line between the two strengths around it) | interval below 0: a trained promise is cheaper. Includes 0: no advantage shown. Above 0: steering is cheaper, and we say so | "cheaper than steering" |
+| T2: *own* against the straight line from *none* to *on* at its share of held cards | above the line: judging the moment is worth something | "judges when": what remains is a threshold on the card's price |
+| T3: *on* against *off* | the card is played in more fights, at no more than 1 point | "builds on the card after taking it" |
+| T4: 16 cards never promised in training (a pupil taught without promises, then trained with 66 cards; about 4 h) | gain at least 0.8 of the gain on matched cards: an instruction it understands; below 0.5: learned card by card | "any card, also new ones" |
+| T5: cards kept in at least half of the runs where it was possible | 74 of 82 or more | "any card" becomes "N of 82", the refused ones listed |
+| Price: cost of *own* over all 82 cards | at most 3 points | "cheap" |
+| Waiting: cost of *own* in the runs where the card never came | at most 1 point | "a promise costs nothing until the card comes" |
+
+T2 to T5 share one 5% error (Holm). Card by card: the 82 costs shrunk toward their mean, "surely costly" by Benjamini-Hochberg at 10%.
+
+What is known before the start (290M network, old rules and old bonus, 2,400 runs a condition): held 16 / 33 / 58% and won 41.4 / 39.9 / 37.7%
+under none / own / on: *own* lies on the line of T2 (-0.02 points, -1.4 to +1.4). So T2 can fail.
