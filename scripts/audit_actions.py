@@ -46,6 +46,10 @@ def offered(s, legal):
         out.append(("card_reward:cards", len(s.get("cards") or []),
                     sum(c.get("action") == "select_card_reward" for c in acts)))
         out.append(("card_reward:skip_offered", 1, int(any(c.get("action") == "skip_card_reward" for c in acts))))
+        if s.get("other_options"):
+            out.append(("card_reward:other_options", len(s["other_options"]), sum(c.get("action") == "card_reward_option" for c in acts)))
+    elif d == "potion_reward":
+        out.append(("potion_reward:choices", 1 + len((s.get("player") or {}).get("potions") or []), len(acts)))
     elif d in ("event_choice", "rest_site"):
         opts = [o for o in s.get("options") or [] if not o.get("is_locked") and o.get("is_enabled", True)]
         out.append((f"{d}:options", len(opts), len(acts)))

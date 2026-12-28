@@ -164,6 +164,28 @@ def test_crystal_sphere_offers_every_hidden_cell_with_both_tools():
     assert far[o:o + 4].tolist() == pytest.approx([1.0, 1 / 9, 0.0, 0.0])
 
 
+def test_full_belt_and_the_other_buttons_of_a_card_reward():
+    """A potion reward with a full belt: leave it, or take it for a potion held. Driftwood and Pael's Wing: one more button."""
+    s = json.loads(json.dumps(next(v for v in STATES.values() if v.get("decision") == "card_reward")))
+    plain, n = encode_entities(s, legal_actions(s)), len(legal_actions(s))
+    legal = legal_actions(s | {"other_options": ["REROLL", "SACRIFICE"]})
+    e = encode_entities(s | {"other_options": ["REROLL", "SACRIFICE"]}, legal)
+    assert len(legal) == n + 2 and len(e["tok_type"]) == len(plain["tok_type"]) + 2
+    more = [i for i, k in enumerate(e["cand_action"]) if legal[k]["action"] == "card_reward_option"]
+    assert (e["cand_kind"][more] == K["choose_option"]).all() and len(set(e["cand_src"][more])) == 2 and (e["cand_src"][more] >= 0).all()
+
+    potion = lambda i, x: {"index": i, "id": f"POTION.{x}", "name": x, "target_type": "Self", "vars": {"Block": 12}}
+    s["player"]["potions"] = [potion(0, "FIRE_POTION"), potion(1, "BLOCK_POTION")]
+    s = {"decision": "potion_reward", "context": s.get("context"), "player": s["player"], "potion": potion(0, "BLOOD_POTION")}
+    legal = legal_actions(s)
+    assert sorted((v["action"], (v.get("args") or {}).get("potion_index")) for v in legal.values()) == [("skip_potion", None), ("take_potion", 0), ("take_potion", 1)]
+    e = encode_entities(s, legal)
+    take = [i for i, k in enumerate(e["cand_action"]) if legal[k]["action"] == "take_potion"]
+    assert len(set(e["cand_src"][take])) == 1 and len(set(e["cand_tgt"][take])) == 2  # one potion on offer, two that can go
+    assert (e["tok_type"][e["cand_src"][take]] == T["potion"]).all() and (e["tok_type"][e["cand_tgt"][take]] == T["potion"]).all()
+    assert (e["cand_kind"][take] == K["buy_potion"]).all()
+
+
 def test_candidate_values_from_engine_numbers():
     from sts2_env.game.entities import encode_entities
     strike = {"index": 0, "id": "CARD.STRIKE_IRONCLAD", "cost": 1, "can_play": True, "target_type": "AnyEnemy",
@@ -232,6 +254,8 @@ def test_upgrades_and_relics_pay_their_change_only(tmp_path):
     assert start == pytest.approx(0.06 + 0.05)
     env._state = {"player": {"deck": [card(True), card(True)], "relics": [{"id": "A"}, {"id": "B"}]}}
     assert env._build_worth() - start == pytest.approx(0.06 + 0.05)  # one Smith, one relic
+    env._state["player"]["relics"].append({"id": "RELIC.FAKE_MANGO"})
+    assert env._build_worth() - start == pytest.approx(0.06 + 0.05)  # the Fake Merchant's toys earn nothing
     env._prev_build = env._build_worth()
     env._state = {"decision": "game_over"}
     assert env._build_worth() == env._prev_build  # no player summary: nothing is taken back

@@ -55,6 +55,7 @@ PHASE_OF_DECISION = {
     "combat_play": RunManager.PHASE_COMBAT,
     "card_reward": RunManager.PHASE_CARD_REWARD,
     "bundle_select": RunManager.PHASE_CARD_REWARD,
+    "potion_reward": RunManager.PHASE_CARD_REWARD,
     "shop": RunManager.PHASE_SHOP,
     "rest_site": RunManager.PHASE_REST_SITE,
     "event_choice": RunManager.PHASE_EVENT,
@@ -240,6 +241,12 @@ def legal_actions(
             out[L.card_reward_extra_start + k - 3] = _cmd("select_card_reward", card_index=k)
         if state.get("can_skip", True):
             out[L.card_reward_start + 3] = _cmd("skip_card_reward")
+        for k, o in enumerate(state.get("other_options") or []):  # Driftwood's reroll, Pael's Wing's sacrifice
+            out[OVERFLOW + k] = _cmd("card_reward_option", option=o)
+    elif d == "potion_reward":  # the belt is full: leave the potion, or take it for one of those held
+        out[L.card_reward_start + 3] = _cmd("skip_potion")
+        for pot in (state.get("player") or {}).get("potions") or []:
+            out[OVERFLOW + pot["index"]] = _cmd("take_potion", potion_index=pot["index"])
     elif d == "bundle_select":
         for k in range(min(len(state.get("bundles") or []), 3)):
             out[L.card_reward_start + k] = _cmd("select_bundle", bundle_index=k)
@@ -1061,12 +1068,13 @@ class STS2GameEnv(gymnasium.Env):
         return self.R.SHAPING_HP_DELTA_WEIGHT * m / self._max_hp0 * (x + self.R.SHAPING_HP_CONCAVITY * x * (1.0 - x))
 
     def _build_worth(self) -> float:
-        """SHAPING_UPGRADE_BONUS per upgraded card of the deck + SHAPING_RELIC_BONUS per relic (run_env.py)."""
+        """SHAPING_UPGRADE_BONUS per upgraded card of the deck + SHAPING_RELIC_BONUS per relic (run_env.py). The Fake Merchant's
+        relics do not count: six toys at 50 gold each would pay more than a real relic at 200."""
         p = (self._state or {}).get("player") or {}
         if "deck" not in p:  # a state without the player's summary (game over): no change
             return getattr(self, "_prev_build", 0.0)
         return (self.R.SHAPING_UPGRADE_BONUS * sum(bool(c.get("upgraded")) for c in p.get("deck") or [])
-                + self.R.SHAPING_RELIC_BONUS * len(p.get("relics") or []))
+                + self.R.SHAPING_RELIC_BONUS * sum("FAKE_" not in str(r.get("id")) for r in p.get("relics") or []))
 
     def _heuristic_bonus(self) -> float:
         """STS2RunEnv._compute_heuristic_bonus, computed from the JSON."""

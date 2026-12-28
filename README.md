@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="game: v0.111.1" src="https://img.shields.io/badge/game-v0.111.1-8b1e1e?style=for-the-badge">
+  <img alt="game: v0.115.0" src="https://img.shields.io/badge/game-v0.115.0-8b1e1e?style=for-the-badge">
   <img alt="python: 3.12" src="https://img.shields.io/badge/python-3.12-3776ab?style=for-the-badge&logo=python&logoColor=white">
   <img alt="engine: sts2-cli" src="https://img.shields.io/badge/engine-sts2--cli-4a4a4a?style=for-the-badge">
   <img alt="fan project: unofficial" src="https://img.shields.io/badge/fan%20project-unofficial-4a4a4a?style=for-the-badge">
@@ -52,7 +52,7 @@ These are early numbers. Published agents reach 62–92% at Ascension 10 (AlphaD
 
 ## Quick start (Windows, Git Bash)
 
-Needs Slay the Spire 2 v0.111.1 (Steam, main branch), Python 3.12, a .NET 9+ SDK, and an NVIDIA GPU for training.
+Needs Slay the Spire 2 v0.115.0 (Steam, main branch; for v0.111.1 see `scripts/setup_sts2_cli.sh`), Python 3.12, a .NET 9+ SDK, and an NVIDIA GPU for training.
 
 ```bash
 git clone https://github.com/vvsuby/sts2-rl-agent && cd sts2-rl-agent
@@ -79,7 +79,7 @@ Training commands, the engine patch and the replay tooling are in [docs/ENTITY_P
 ```
 sts2_env/game/        engine client, environment, entity tokens, transformer policy  (current pipeline)
 scripts/              train_entity.py (bc / ppo / distill / eval), replay tooling, setup_sts2_cli.sh
-patches/              patch applied to sts2-cli fec723a
+patches/              patches for sts2-cli fec723a, one on top of the other: fec723a, fast (holds priv), search, tokens, replay, rules, v115
 tests/                test_game_backend.py, test_entity_policy.py (+ simulator tests)
 docs/                 ENTITY_PIPELINE, GAME_BACKEND, game reference tables
 docs/legacy/          the earlier Python-simulator pipeline and its notes

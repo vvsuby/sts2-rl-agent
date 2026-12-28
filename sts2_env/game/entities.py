@@ -30,6 +30,8 @@ KINDS = ["end_turn", "play_card", "use_potion", "select_map_node", "select_card_
          "select_bundle", "toggle", "select_cards", "skip_select", "choose_option", "leave_room",
          "buy_card", "buy_relic", "buy_potion", "remove_card", "other"]
 K = {name: i for i, name in enumerate(KINDS)}
+# Actions that came after the networks were made, under the kind closest to them (a new kind would be a new row of weights)
+SAME_KIND = {"take_potion": "buy_potion", "skip_potion": "skip_card_reward", "card_reward_option": "choose_option"}
 # numeric slice per token type: (offset, width)
 WIDTH = {"global": 18, "hand": 21, "deck": 21, "offer": 21, "enemy": 10, "intent": 4, "power": 3,
          "relic": 2, "potion": 4, "map": 3, "option": 4, "move": 8}
@@ -688,6 +690,11 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
             offer[("card", c.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), selected=c.get("index", k) in selected))
+        for o in state.get("other_options") or []:
+            offer[("option", o)] = tk.add("option", f"card_reward:{o}", [0, 0, 0, 0])
+    elif d == "potion_reward":
+        pot = state.get("potion") or {}
+        offer[("potion",)] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}", [0, 0, 0, 0], stats=_numbers(pot.get("vars"), "var:"))
     elif d == "bundle_select":
         for k, b in enumerate(state.get("bundles") or []):
             ids = "+".join(sorted(str(c.get("id")) for c in b.get("cards") or []))
@@ -775,11 +782,15 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
             s = offer.get(("crystal", args.get("x"), args.get("y"), args.get("tool")), -1)
         elif name == "choose_option":
             s = offer.get(("option", args.get("option_index")), -1)
+        elif name == "card_reward_option":
+            s = offer.get(("option", args.get("option")), -1)
+        elif name == "take_potion":  # for the potion held that makes room
+            s, t = offer.get(("potion",), -1), potion.get(args.get("potion_index"), -1)
         elif name in ("buy_card", "buy_relic", "buy_potion"):
             s = offer.get((name, next(iter(args.values()), None)), -1)
         if "target_index" in args:
             t = enemy.get(args["target_index"], -1)
-        kind.append(K.get(name, K["other"]))
+        kind.append(K.get(SAME_KIND.get(name, name), K["other"]))
         cnum += forecast(name, args) if forecast else [0.0] * CAND_DIM
         src.append(s)
         tgt.append(t)

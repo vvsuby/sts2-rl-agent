@@ -171,6 +171,29 @@ their first time changes the second (Bash, Break, Fight Me, Rampage, Setup Strik
 game frame that threw. 2026-12-10: 107 / 107 options and 88 / 88 encounters run (before the
 GodotSharp switch: 98 / 107).
 
+### Rules that live in the game's screens (12-24, 12-28)
+
+The game's library decides what a choice does, but some limits and some choices exist only in the code of its screens, which a
+headless engine never runs. Until 12-24 our engine therefore played by easier rules, and every win rate up to 365M decisions is
+too high (the same network: 45.5% then, 41.0% with these rules). `patches/sts2-cli-rules.patch` puts them into the host:
+
+| Screen | The game | Before |
+|---|---|---|
+| Shop | removes one card a visit | any number at the same price |
+| Knowledge Demon's curse (also Toolbox, Abundance) | one card must be taken | could be skipped |
+| Map | an act starts at its Ancient | could be passed |
+| Battleworn Dummy | pays through its event only | paid like a fight as well |
+| Winged Boots | three free steps on the map | did nothing |
+| Potion reward, belt full (12-28) | leave it, or throw a potion away (or drink it) and take it: decision `potion_reward` | the potion was lost |
+| Fake Merchant (12-28) | six relics at about 50 gold: decision `shop` | the event was passed over |
+| Card reward (12-28) | Driftwood's REROLL, Pael's Wing's SACRIFICE: `other_options` | both relics did nothing |
+
+`scripts/check_screens.py` presses each of them on the engine (a minute). Still missing, all of them things a player may do and the
+agent cannot: potions outside fights, a Foul Potion for a merchant, leaving a relic or a special card of a chest or an elite.
+
+`patches/sts2-cli-v115.patch` carries the host over to game v0.115.0 (the names the network knows are kept where v0.115 only
+renamed a move or a number). The runs of the two versions are different runs for the same seed: compare sets of seeds only.
+
 ## Action mapping
 
 | Decision | Slots | Sends |
@@ -179,6 +202,8 @@ GodotSharp switch: 98 / 107).
 | `card_select` (any phase) | 0 confirm / skip, 1+i card i | `select_cards`, `skip_select` |
 | `map_select` | 115-119 | `select_map_node` for choices 0-4 |
 | `card_reward` | 120-122 pick 0-2, 123 skip, 124-126 pick 3-5 | `select_card_reward`, `skip_card_reward` |
+| `card_reward`, `other_options` | 399+ | `card_reward_option` REROLL / SACRIFICE (token policy only) |
+| `potion_reward` | 123 leave, 399+i for potion i | `skip_potion`, `take_potion` (token policy only) |
 | `bundle_select` | 120-122 | `select_bundle` |
 | `shop` | 130 leave, 131-139 | `leave_room`, `buy_card` / `buy_relic` / `buy_potion` / `remove_card` |
 | `rest_site` | 140-144 | `choose_option` on enabled options |

@@ -67,7 +67,7 @@ def run_case(case: tuple[str, int | None]) -> dict:
                     and all(s.get(k) == before.get(k) for k in ("options", "player")):
                 return out | {"result": "no_op", "path": path, "title": (before.get("options") or [{}])[0].get("title")}
             d = s.get("decision")
-            if d not in ("event_choice", "card_select", "card_reward", "bundle_select", "crystal_sphere", "rewards", "unknown"):
+            if d not in ("event_choice", "card_select", "card_reward", "bundle_select", "crystal_sphere", "potion_reward", "rewards", "unknown"):
                 return out | {"result": "ok", "end": d, "path": path}
             if d == "card_select":
                 n = max(int(s.get("min_select") or 0), 1)

@@ -1,0 +1,355 @@
+The host on game v0.115.0 (12-28), on top of patches/sts2-cli-rules.patch: what the game renamed or moved since v0.111.1 and its
+new hooks (late damage factors, Dominions). It needs the v0.115.0 game files (lib/ and localization, by setup.sh from that version).
+Checks: the same as for patches/sts2-cli-rules.patch, on the new version; the same 4,035 saved fights played by the same network on
+both versions end alike (63.5 / 63.2% won).
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-v115.patch   then build -c Release.
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/FastHooks.cs sts2-cli-115r/src/Sts2Headless/FastHooks.cs
+--- sts2-cli-1228/src/Sts2Headless/FastHooks.cs	2026-12-28 09:32:48.656503500 +0900
++++ sts2-cli-115r/src/Sts2Headless/FastHooks.cs	2026-12-28 09:58:27.398554600 +0900
+@@ -28,7 +28,7 @@
+ internal static class FastHooks
+ {
+     private const int Cost = 1, CostLate = 2, Keywords = 4, Additive = 8, Multiplicative = 16, Cap = 32,
+-        BlockAdditive = 64, BlockMultiplicative = 128, Play = 256, These = 511, Any = 512;
++        BlockAdditive = 64, BlockMultiplicative = 128, Play = 256, MultiplicativeLate = 512, These = 1023, Any = 1024;
+ 
+     private static readonly (string Method, int Bit)[] Methods =
+     {
+@@ -36,7 +36,7 @@
+         ("TryModifyKeywordsInCombat", Keywords), ("ModifyDamageAdditive", Additive),
+         ("ModifyDamageMultiplicative", Multiplicative), ("ModifyDamageCap", Cap),
+         ("ModifyBlockAdditive", BlockAdditive), ("ModifyBlockMultiplicative", BlockMultiplicative),
+-        ("ShouldPlay", Play),
++        ("ShouldPlay", Play), ("ModifyDamageMultiplicativeLate", MultiplicativeLate),
+     };
+ 
+     // AbstractModel's virtual members that are no questions.
+@@ -107,7 +107,8 @@
+         foreach (var c in cs.Enemies) AddCreature(c);
+         foreach (var m in cs.Modifiers) Add(m);
+         foreach (var b in cs.BadgeModels) Add(b);
+-        if (cs.MultiplayerScalingModel != null) Add(cs.MultiplayerScalingModel);
++        foreach (var m in cs.RunModels) Add(m);
++        if (cs.Dominion != null) Add(cs.Dominion);
+         return list;
+     }
+ 
+@@ -150,7 +151,8 @@
+             }
+             foreach (var m in rs.Modifiers) Add(m);
+             foreach (var b in rs.BadgeModels) Add(b);
+-            Add(rs.MultiplayerScalingModel!);
++            foreach (var m in rs.RunModels) Add(m);
++            if (rs.Dominion != null) Add(rs.Dominion);
+         }
+         foreach (var m in list) if (_inRun(m)) yield return m;
+         if (combat != null) foreach (var m in combat.IterateHookListeners()) yield return m;
+@@ -360,6 +362,7 @@
+                     if (add != 0m) used.Add(m);
+                 }
+         if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Multiplicative))
++        {
+             for (int i = 0; i < n; i++)
+                 if (At(i, Multiplicative) is { } m)
+                 {
+@@ -367,6 +370,14 @@
+                     num *= times;
+                     if (times != 1m) used.Add(m);
+                 }
++            for (int i = 0; i < n; i++)
++                if (At(i, MultiplicativeLate) is { } m)
++                {
++                    var times = m.ModifyDamageMultiplicativeLate(target, num, props, dealer, cardSource, cardPlay);
++                    num *= times;
++                    if (times != 1m) used.Add(m);
++                }
++        }
+         if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Cap))
+         {
+             var cap = decimal.MaxValue;
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/GodotShim.cs sts2-cli-115r/src/Sts2Headless/GodotShim.cs
+--- sts2-cli-1228/src/Sts2Headless/GodotShim.cs	2026-12-28 09:32:48.743622000 +0900
++++ sts2-cli-115r/src/Sts2Headless/GodotShim.cs	2026-12-28 09:58:27.385853400 +0900
+@@ -56,6 +56,8 @@
+         H.Patch(AccessTools.Method(typeof(Node), nameof(Node.GetProcessDeltaTime)), prefix: Own(nameof(LongFrame)));
+         H.Patch(AccessTools.Method(typeof(CanvasItem), nameof(CanvasItem.SetVisible)), prefix: Own(nameof(Skip)));
+         H.Patch(AccessTools.Method(typeof(Callable), nameof(Callable.CallDeferred)), prefix: Own(nameof(CallNow)));
++        // v0.115: ModManager.Initialize records the native log path (a Godot call); skip it headless
++        H.Patch(AccessTools.Method(typeof(MegaCrit.Sts2.Core.Modding.ModHelper), "RecordLogPath"), prefix: Own(nameof(Skip)));
+ 
+         // Game statics whose static constructors need Godot: the command line (a Godot dictionary) and crash reporting
+         var cmdline = typeof(MegaCrit.Sts2.Core.Helpers.CommandLineHelper);
+diff -ruN -x bin -x obj sts2-cli-1228/src/Sts2Headless/RunSimulator.cs sts2-cli-115r/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 09:57:59.536423000 +0900
++++ sts2-cli-115r/src/Sts2Headless/RunSimulator.cs	2026-12-28 09:58:27.469809000 +0900
+@@ -347,7 +347,7 @@
+             Log("Entered Act 0");
+ 
+             // Register card selector for cards that need player choice
+-            _selectorScope = CardSelectCmd.UseSelector(_cardSelector);
++            _selectorScope = MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SetTestSelector(_cardSelector);
+             LocPatches._bundleSimRef = this;
+ 
+             // Now we should be at the map — detect decision point
+@@ -609,7 +609,7 @@
+                     var moves = Reachable(sm, c, next, ref cond);
+                     if (moves == null || moves.Count == 0) break;
+                     foreach (var (mv, chance) in moves.OrderByDescending(m => m.Value))
+-                        plan.Add(new() { ["step"] = k, ["id"] = mv.StateId, ["random"] = moves.Count > 1, ["cond"] = cond,
++                        plan.Add(new() { ["step"] = k, ["id"] = MoveName(mv.StateId), ["random"] = moves.Count > 1, ["cond"] = cond,
+                                          ["prob"] = Math.Round(chance, 4), ["intents"] = IntentList(mv, c, players) });
+                     if (moves.Count > 1) break;
+                     cur = moves.Keys.First();
+@@ -851,7 +851,7 @@
+             LocalContext.NetId = netService.NetId;
+ 
+             HookCombatEvents();
+-            _selectorScope = CardSelectCmd.UseSelector(_cardSelector);
++            _selectorScope = MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SetTestSelector(_cardSelector);
+             LocPatches._bundleSimRef = this;
+ 
+             var savedRoom = _runState.CurrentRoom;
+@@ -1603,7 +1603,7 @@
+ 
+         try
+         {
+-            Await(entry.OnTryPurchaseWrapper(shop));
++            Await(entry.OnTryPurchaseUnsynchronized(shop));
+             _syncCtx.Pump();
+             Log($"Bought card: {entry.CreationResult?.Card?.GetType().Name ?? "?"} for {entry.Cost}g");
+         }
+@@ -1633,7 +1633,7 @@
+             // Adroit, #80). Run the purchase on a background task and yield as soon as a
+             // pending selection appears so the caller can resolve it; the background task
+             // continues once the selector's TCS is fed by select_cards.
+-            var task = Task.Run(() => entry.OnTryPurchaseWrapper(shop));
++            var task = Task.Run(() => entry.OnTryPurchaseUnsynchronized(shop));
+             for (int i = 0; i < 1000; i++)
+             {
+                 _syncCtx.Pump();
+@@ -1674,7 +1674,7 @@
+ 
+         try
+         {
+-            Await(entry.OnTryPurchaseWrapper(shop));
++            Await(entry.OnTryPurchaseUnsynchronized(shop));
+             _syncCtx.Pump();
+             Log($"Bought potion: {entry.Model?.GetType().Name} for {entry.Cost}g");
+         }
+@@ -1699,7 +1699,7 @@
+         try
+         {
+             // Run on background thread so card selection can pause (same pattern as event options)
+-            var task = Task.Run(() => removal.OnTryPurchaseWrapper(shop));
++            var task = Task.Run(() => removal.OnTryPurchaseUnsynchronized(shop));
+             for (int i = 0; i < 1000; i++)
+             {
+                 _syncCtx.Pump();
+@@ -2049,7 +2049,7 @@
+     private Dictionary<string, object?> DoLeaveRoom(Player player)
+     {
+         Log("Leaving room");
+-        try { Await(RunManager.Instance.ProceedFromTerminalRewardsScreen()); }
++        try { Await(RunManager.Instance.ProceedFromTerminalRewardsScreenAsync()); }
+         catch { }
+         _syncCtx.Pump();
+         WaitForActionExecutor();
+@@ -2112,7 +2112,7 @@
+             }
+         }
+ 
+-        Await(RunManager.Instance.ProceedFromTerminalRewardsScreen());
++        Await(RunManager.Instance.ProceedFromTerminalRewardsScreenAsync());
+         WaitForActionExecutor();
+         return DetectDecisionPoint();
+     }
+@@ -2159,7 +2159,7 @@
+                 ["cards"] = bundle.Select(card =>
+                 {
+                     var stats = new Dictionary<string, object?>();
+-                    try { foreach (var dv in card.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++                    try { foreach (var dv in card.DynamicVars.Values) stats[VarName(dv, card)] = (int)dv.BaseValue; } catch { }
+                     var bkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+                     return new Dictionary<string, object?>
+                     {
+@@ -2209,7 +2209,7 @@
+             var cards = rewardCards.Select((cr, i) =>
+             {
+                 var stats = new Dictionary<string, object?>();
+-                try { foreach (var dv in cr.Card.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++                try { foreach (var dv in cr.Card.DynamicVars.Values) stats[VarName(dv, cr.Card)] = (int)dv.BaseValue; } catch { }
+                 var rrkws = cr.Card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+                 return new Dictionary<string, object?>
+                 {
+@@ -2248,7 +2248,7 @@
+             var opts = _cardSelector.PendingOptions.Select((card, i) =>
+             {
+                 var stats = new Dictionary<string, object?>();
+-                try { foreach (var dv in card.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++                try { foreach (var dv in card.DynamicVars.Values) stats[VarName(dv, card)] = (int)dv.BaseValue; } catch { }
+                 var selkws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+                 return new Dictionary<string, object?>
+                 {
+@@ -2481,6 +2481,16 @@
+         return info;
+     }
+ 
++    // v0.115 calls the number of strikes "HitCount" where v0.111 said "Repeat" (the same number): the network knows the old name. Cards that
++    // had no such number then keep their old picture: "hits" is a name it has never seen.
++    private static readonly HashSet<string> NewHitCount = new() { "TWIN_STRIKE", "THRASH", "DISMANTLE", "MAUL", "RIP_AND_TEAR", "DAGGER_SPRAY", "UPROAR", "ASTRAL_PULSE" };
++    private static string VarName(MegaCrit.Sts2.Core.Localization.DynamicVars.DynamicVar v, CardModel c) =>
++        v.Name != "HitCount" ? v.Name.ToLowerInvariant() : NewHitCount.Contains(c.Id.Entry) ? "hits" : "repeat";
++
++    // Moves that v0.115 only renamed (Rocket, Tunneler; Infested Prism strikes twice in a row now), by the names the network knows.
++    private static readonly Dictionary<string, string> OldMoves = new() { ["CALCULATING_MOVE"] = "TARGETING_RETICLE_MOVE", ["PRECISE_SMASH_MOVE"] = "PRECISION_BEAM_MOVE", ["ROCKET_CLAW_MOVE"] = "LASER_MOVE", ["FROM_BELOW_MOVE"] = "BELOW_MOVE", ["JAB_MOVE_2"] = "JAB_MOVE" };
++    private static string? MoveName(string? id) => id != null && OldMoves.TryGetValue(id, out var old) ? old : id;
++
+     /// <summary>How often an attack strikes *target* (at a random enemy: strikes in all). The card's OnPlay decides that and no
+     /// preview shows it (12-23: TWIN_STRIKE, WHIRLWIND, SPITE, TEAR_ASUNDER ... were announced with one strike or with too many).</summary>
+     private static int HitCount(CardModel c, Creature target, Dictionary<string, object?> vars, PlayerCombatState pcs)
+@@ -2490,17 +2500,17 @@
+         {
+             case "TWIN_STRIKE": case "THRASH": case "UPROAR": case "DAGGER_SPRAY": case "MAUL": case "REFRACT":
+             case "RIP_AND_TEAR": case "ASTRAL_PULSE":
+-                return 2;
++                return Var("hits", 2);  // (Thumbscrew: one more)
+             case "ICE_LANCE": case "HEIRLOOM_HAMMER":  // their Repeat is not a number of strikes
+                 return 1;
+             case "DISMANTLE":
+-                return target.Powers != null && target.Powers.Any(p => p?.Id.Entry == "VULNERABLE_POWER") ? 2 : 1;
++                return target.Powers != null && target.Powers.Any(p => p?.Id.Entry == "VULNERABLE_POWER") ? Var("hits", 2) : 1;
+             case "SPITE":
+                 var me = c.Owner.Creature;
+                 return CombatManager.Instance.History.Entries.OfType<MegaCrit.Sts2.Core.Combat.History.Entries.DamageReceivedEntry>()
+                     .Any(e => e.HappenedThisTurn(me.CombatState) && e.Receiver == me && e.Result.UnblockedDamage > 0) ? Var("repeat", 2) : 1;
+             case "FIEND_FIRE":
+-                return pcs.Hand.Cards.Count - 1;
++                return Var("calculatedhits", pcs.Hand.Cards.Count - 1);
+             case "PACTS_END":
+                 return pcs.ExhaustPile.Cards.Count >= Var("cards", 3) ? 1 : 0;
+             case "MAD_SCIENCE":
+@@ -2567,7 +2577,7 @@
+                     c.CurrentTarget, c.DynamicVars);
+                 foreach (var dv in c.DynamicVars.Values)
+                 {
+-                    stats[dv.Name.ToLowerInvariant()] = (int)dv.PreviewValue;
++                    stats[VarName(dv, c)] = (int)dv.PreviewValue;
+                 }
+                 // Restore the live card to base state. UpdateDynamicVarPreview mutates the
+                 // card's preview (and for self-cost cards like Momentum Strike, leaving it in
+@@ -2597,7 +2607,7 @@
+                             tgt, c.DynamicVars);
+                         var tstats = new Dictionary<string, object?>(8);
+                         foreach (var dv in c.DynamicVars.Values)
+-                            tstats[dv.Name.ToLowerInvariant()] = (int)dv.PreviewValue;
++                            tstats[VarName(dv, c)] = (int)dv.PreviewValue;
+ 
+                         // Per-hit damage = calculateddamage (override cards) or damage.
+                         int? perHit = tstats.TryGetValue("calculateddamage", out var cdv) && cdv is int cdi && cdi > 0
+@@ -2690,7 +2700,7 @@
+                     ["intents"] = intents.Count > 0 ? intents : null,
+                     ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
+                     ["powers"] = ePowers?.Count > 0 ? ePowers : null,
+-                    ["move_id"] = e.Monster?.NextMove?.StateId,
++                    ["move_id"] = MoveName(e.Monster?.NextMove?.StateId),
+                     ["next_moves"] = plans.TryGetValue(e, out var plan) && plan.Count > 0 ? plan : null,
+                 };
+             }).ToList() ?? new();
+@@ -2702,7 +2712,7 @@
+             {
+                 ["name"] = _loc.Monster(e.Monster?.Id.Entry ?? "UNKNOWN"),
+                 ["max_hp"] = e.MaxHp,
+-                ["move_id"] = e.Monster?.NextMove?.StateId,
++                ["move_id"] = MoveName(e.Monster?.NextMove?.StateId),
+                 ["powers"] = e.Powers?.Select(pw => new Dictionary<string, object?> { ["name"] = _loc.Power(pw.Id.Entry), ["amount"] = pw.Amount }).ToList(),
+             }).ToList() ?? new();
+ 
+@@ -2911,7 +2921,7 @@
+         var cards = _pendingCardReward.Cards.Select((c, i) =>
+         {
+             var stats = new Dictionary<string, object?>();
+-            try { foreach (var dv in c.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++            try { foreach (var dv in c.DynamicVars.Values) stats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
+             var crkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+             return new Dictionary<string, object?>
+             {
+@@ -2947,7 +2957,7 @@
+     {
+         try
+         {
+-            Await(RunManager.Instance.ProceedFromTerminalRewardsScreen());
++            Await(RunManager.Instance.ProceedFromTerminalRewardsScreenAsync());
+             _syncCtx.Pump();
+         }
+         catch { }
+@@ -2972,7 +2982,7 @@
+             Log($"Event {localEvent?.GetType().Name ?? "null"} finished, proceeding");
+             try
+             {
+-                Await(RunManager.Instance.ProceedFromTerminalRewardsScreen());
++                Await(RunManager.Instance.ProceedFromTerminalRewardsScreenAsync());
+                 _syncCtx.Pump();
+             }
+             catch { }
+@@ -3165,7 +3175,7 @@
+     // The goods on offer: the shop's, or the Fake Merchant's (an event with no options: until 12-28 the client was sent past it).
+     private MerchantInventory? Shop() => _runState?.CurrentRoom switch
+     {
+-        MerchantRoom merchantRoom => merchantRoom.GetLocalInventory(),
++        MerchantRoom merchantRoom => RunManager.Instance.MerchantSynchronizer.GetLocalInventory(),
+         EventRoom when RunManager.Instance.EventSynchronizer?.GetLocalEvent() is MegaCrit.Sts2.Core.Models.Events.FakeMerchant { StartedFight: false } fake => fake.Inventory,
+         _ => null,
+     };
+@@ -3197,7 +3207,7 @@
+                             fresh.FinalizeUpgradeInternal();
+                         }
+                         foreach (var dv in fresh.DynamicVars.Values)
+-                            stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue;
++                            stats[VarName(dv, fresh)] = (int)dv.BaseValue;
+                     }
+                 }
+                 catch { }
+@@ -3306,7 +3316,7 @@
+                 // results, then grant them ourselves after the pick resolves (granting inside the
+                 // event — mid action-execution — risks re-entrancy).
+                 List<MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult>? awarded = null;
+-                Action<List<MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult>> capture = r => awarded = r;
++                Action<List<MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult>, bool> capture = (r, _) => awarded = r;
+                 relicSync.RelicsAwarded += capture;
+                 try
+                 {
+@@ -3539,7 +3549,7 @@
+             clone.FinalizeUpgradeInternal();
+ 
+             var stats = new Dictionary<string, object?>();
+-            try { foreach (var dv in clone.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++            try { foreach (var dv in clone.DynamicVars.Values) stats[VarName(dv, clone)] = (int)dv.BaseValue; } catch { }
+ 
+             // Compare keywords before/after upgrade
+             var oldKws = card.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToHashSet() ?? new();
+@@ -3590,7 +3600,7 @@
+     {
+         var c = (CardModel)model;
+         var stats = new Dictionary<string, object?>();
+-        try { foreach (var dv in c.DynamicVars.Values) stats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++        try { foreach (var dv in c.DynamicVars.Values) stats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
+         var kws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+         var card = new Dictionary<string, object?>
+         {
+@@ -3611,7 +3621,7 @@
+     {
+         var c = (CardModel)model;
+         var dstats = new Dictionary<string, object?>();
+-        try { foreach (var dv in c.DynamicVars.Values) dstats[dv.Name.ToLowerInvariant()] = (int)dv.BaseValue; } catch { }
++        try { foreach (var dv in c.DynamicVars.Values) dstats[VarName(dv, c)] = (int)dv.BaseValue; } catch { }
+         var dkws = c.Keywords?.Where(k => k != CardKeyword.None).Select(k => k.ToString()).ToList();
+         var dcard = new Dictionary<string, object?>
+         {
+@@ -3960,7 +3970,6 @@
+                 finalizer: kind == "finalizer" ? hm : null);
+         }
+         Patch(typeof(MerchantPotionEntry), "CalcCost", nameof(RealGamePatches.PotionCostPostfix), "postfix");
+-        Patch(typeof(MerchantCardRemovalEntry), "OnTryPurchaseWrapper", nameof(RealGamePatches.RemovalUsedPostfix), "postfix");
+         harmony.Patch(typeof(CardSelectCmd).GetMethod("FromChooseACardScreen") ?? throw new MissingMethodException("CardSelectCmd", "FromChooseACardScreen"),
+             prefix: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.MustChoosePrefix))),
+             finalizer: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.MustChooseFinalizer))));

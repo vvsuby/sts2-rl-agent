@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the engine the entity pipeline was trained and tested on:
-# sts2-cli fec723a + patches/sts2-cli-fec723a.patch, against the installed game,
+# sts2-cli fec723a + the patches listed below, against the installed game (v0.115.0; PATCHES="fec723a fast
+# search tokens replay rules" for v0.111.1),
 # run on the .NET 9.0.7 runtime (on .NET 10 the engine starts but its Harmony
 # patches fail silently).
 # Needs: git, a .NET 9+ SDK on PATH (setup.sh builds with it), Python, Slay the Spire 2 via Steam.
@@ -9,12 +10,16 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dest=${1:-$repo/../sts2-cli}
 rt=${STS2_DOTNET_DIR:-$repo/../.dotnet9}
-patch=$repo/patches/sts2-cli-fec723a.patch
+PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115}  # one on top of the other
 
 [ -d "$dest/.git" ] || git clone https://github.com/wuhao21/sts2-cli.git "$dest"
 git -C "$dest" checkout -q fec723a
-if ! git -C "$dest" apply --reverse --check "$patch" 2>/dev/null; then
-  git -C "$dest" apply "$patch"
+on() { patch -s -f -R -p1 --binary --dry-run -d "$dest" < "$repo/patches/sts2-cli-$1.patch" >/dev/null 2>&1; }
+if ! on "${PATCHES##* }"; then  # the last one is not on yet
+  for p in $PATCHES; do
+    if [ "$p" = fec723a ]; then on $p || git -C "$dest" apply "$repo/patches/sts2-cli-$p.patch"
+    else patch -s -p1 --binary -d "$dest" < "$repo/patches/sts2-cli-$p.patch"; fi
+  done
 fi
 
 # setup.sh calls python3, which on Windows is often the Microsoft Store stub.
@@ -22,6 +27,8 @@ python3() { "${PYTHON:-python}" "$@"; }
 export -f python3
 # Its Mono.Cecil IL patcher targets net9.0; let it run on a newer runtime.
 (cd "$dest" && DOTNET_ROLL_FORWARD=Major ./setup.sh ${2:+"$2"})
+# setup.sh builds Debug; the faster Release build takes its place (the client starts the first build it finds).
+(cd "$dest" && dotnet build src/Sts2Headless/Sts2Headless.csproj -c Release -nologo -v q && rm -r src/Sts2Headless/bin/Debug)
 
 if [ ! -e "$rt/dotnet.exe" ] && [ ! -e "$rt/dotnet" ]; then
   case "$(uname -s)" in

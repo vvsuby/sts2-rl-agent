@@ -1,0 +1,692 @@
+Rules of the game's screens that a headless engine lacks (12-24, 12-28), on top of patches/sts2-cli-replay.patch (engine folder
+sts2-cli-1228; described in docs/GAME_BACKEND.md, "Rules that live in the game's screens"). RunSimulator.cs only:
+- a shop removes one card; Knowledge Demon's curse must be taken; the Ancient at the start of acts 2 and 3 cannot be walked past;
+  Battleworn Dummy pays no fight reward; Winged Boots open the other nodes;
+- a potion reward with a full belt is asked about (decision "potion_reward", actions take_potion / skip_potion); the Fake Merchant
+  sells (decision "shop"); a card reward's other buttons, REROLL and SACRIFICE (other_options, action card_reward_option);
+- a chest gives its gold before its relic; an offered card says that it is upgraded; set_player deck_order (scripts/replay_to_bc.py);
+- the queue of the inline synchronization context is safe for the pool's threads ("Queue empty" ended about one run in 5,000).
+Checks: scripts/check_screens.py (every rule pressed), scripts/regress_engine.py 5, scripts/engine_regression.py,
+scripts/audit_actions.py, scripts/audit_events.py, scripts/audit_encounters.py.
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-rules.patch   then build -c Release.
+diff -ruN -x bin -x obj sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs sts2-cli-1228/src/Sts2Headless/RunSimulator.cs
+--- sts2-cli-1224r/src/Sts2Headless/RunSimulator.cs	2026-12-24 15:40:27.373165700 +0900
++++ sts2-cli-1228/src/Sts2Headless/RunSimulator.cs	2026-12-28 09:57:59.536423000 +0900
+@@ -40,7 +40,7 @@
+ /// </summary>
+ internal class InlineSynchronizationContext : SynchronizationContext
+ {
+-    private readonly Queue<(SendOrPostCallback, object?)> _queue = new();
++    private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback, object?)> _queue = new();  // two threads empty it
+     private bool _executing;
+ 
+     public override void Post(SendOrPostCallback d, object? state)
+@@ -58,11 +58,7 @@
+         {
+             d(state);
+             // Drain any callbacks that were queued during execution
+-            while (_queue.Count > 0)
+-            {
+-                var (cb, st) = _queue.Dequeue();
+-                cb(st);
+-            }
++            while (_queue.TryDequeue(out var next)) next.Item1(next.Item2);
+         }
+         finally
+         {
+@@ -78,11 +74,10 @@
+     public void Pump()
+     {
+         // Drain any remaining queued callbacks
+-        while (_queue.Count > 0)
++        while (_queue.TryDequeue(out var next))
+         {
+-            var (cb, st) = _queue.Dequeue();
+             _executing = true;
+-            try { cb(st); }
++            try { next.Item1(next.Item2); }
+             finally { _executing = false; }
+         }
+     }
+@@ -430,6 +425,19 @@
+                     }
+                 }
+             }
++            if (args.TryGetValue("deck_order", out var orderEl))
++            {
++                // The same cards in another order: a player takes the rewards that are open at once in any order (and
++                // the deck's order decides every shuffle), while this host hands them out one after another. An index
++                // left out removes its card: a reward the player left where this host takes it (a stolen card back).
++                var cards = player.Deck.Cards.ToList();
++                var order = orderEl.EnumerateArray().Select(x => x.GetInt32()).ToList();
++                if (order.Distinct().Count() != order.Count || order.Any(i => i < 0 || i >= cards.Count))
++                    return Error("deck_order must hold indices of the deck, each at most once");
++                for (int i = 0; i < cards.Count; i++) if (!order.Contains(i)) _runState.RemoveCard(cards[i]);
++                player.Deck.Clear(silent: true);
++                foreach (var i in order) player.Deck.AddInternal(cards[i], silent: true);
++            }
+             if (args.TryGetValue("potions", out var potionsEl))
+             {
+                 var slots = GetBackingList<PotionModel>(player, "_potionSlots")
+@@ -730,8 +738,7 @@
+     // reseed: every run and player RNG stream gets a new state from *seed* (in place: holders of the Rng objects
+     // see it), and the draw pile is shuffled with the new Shuffle stream, so nothing played after this follows the
+     // real run's future (draws, enemy move rolls, random card effects). Only for a copy of the fight: the run's
+-    // own future after the fight changes too. ponytail: the whole draw pile is reshuffled, so a card an effect
+-    // put on top loses its known place (search then plays a little worse, it never learns the real order).
++    // own future after the fight changes too. The cards the player has seen being put on top stay there (KnownTop, 12-24).
+     // Also what the save had rolled beforehand: the order of the relics to come, the open event's own stream and the
+     // seed later streams are made from. Not re-rolled: the encounters and events behind the map's rooms.
+     public Dictionary<string, object?> Reseed(ulong seed)
+@@ -757,9 +764,11 @@
+             var drawList = pcs?.DrawPile == null ? null : GetBackingList<CardModel>(pcs.DrawPile, "_cards");
+             if (drawList != null && drawList.Count > 1)
+             {
+-                var list = new List<CardModel>(drawList);
++                int known = KnownTop.Count(pcs!.DrawPile);
++                var (top, list) = (drawList.Take(known).ToList(), drawList.Skip(known).ToList());
+                 MegaCrit.Sts2.Core.Extensions.ListExtensions.StableShuffle(list, _runState.Rng.Shuffle);
+                 drawList.Clear();
++                drawList.AddRange(top);
+                 drawList.AddRange(list);
+                 reshuffled = list.Count;
+             }
+@@ -1244,6 +1253,13 @@
+                     return DoUsePotion(player, args);
+                 case "discard_potion":
+                     return DoDiscardPotion(player, args);
++                case "take_potion":
++                    return DoTakePotion(player, args);
++                case "skip_potion":
++                    _cardSelector.Unplaced.TryDequeue(out _);
++                    return DetectDecisionPoint();
++                case "card_reward_option":
++                    return DoCardRewardOption(player, args);
+                 case "leave_room":
+                     return DoLeaveRoom(player);
+                 case "proceed":
+@@ -1545,16 +1561,39 @@
+         return DetectDecisionPoint();
+     }
+ 
++    // The buttons of a card reward besides the cards and "Skip"
++    private static List<string> OtherOptions(IEnumerable<CardRewardAlternative> all) => all.Select(a => a.OptionId).Where(o => o != "Skip").ToList();
++
++    // REROLL (Driftwood) shows new cards, SACRIFICE (Pael's Wing) gives the reward up; until 12-28 both relics did nothing here.
++    private Dictionary<string, object?> DoCardRewardOption(Player player, Dictionary<string, object?>? args)
++    {
++        var id = args?.GetValueOrDefault("option")?.ToString() ?? "";
++        if (_cardSelector.HasPendingReward && _cardSelector.PendingOtherOptions.Contains(id))
++        {
++            _cardSelector.ResolveReward(-1, id);
++            if (!WaitForPendingOption() && _pendingEventOptionTask == null) Thread.Sleep(50);
++            _syncCtx.Pump();
++            WaitForActionExecutor();
++            return DetectDecisionPoint();
++        }
++        var option = _cardSelector.HasPendingReward || _pendingCardReward == null || id == "Skip" ? null
++            : CardRewardAlternative.Generate(_pendingCardReward).FirstOrDefault(a => a.OptionId == id);
++        if (option == null) return Error($"No card reward option '{id}'");
++        Log($"Card reward: {id}");
++        if (option.AfterSelected == MegaCrit.Sts2.Core.Entities.Rewards.PostAlternateCardRewardAction.EndSelectionAndCompleteReward) _pendingCardReward = null;
++        if (AsksForCards(option.OnSelect) || _pendingCardReward == null) return DetectDecisionPoint();
++        return CardRewardState(player, null);
++    }
++
+     private Dictionary<string, object?> DoBuyCard(Player player, Dictionary<string, object?>? args)
+     {
+-        if (_runState?.CurrentRoom is not MerchantRoom merchantRoom)
++        if (Shop() is not { } shop)
+             return Error("Not in a shop");
+         if (args == null || !args.ContainsKey("card_index"))
+             return Error("buy_card requires 'card_index'");
+ 
+         var idx = Convert.ToInt32(args["card_index"]);
+-        var allEntries = merchantRoom.GetLocalInventory().CharacterCardEntries
+-            .Concat(merchantRoom.GetLocalInventory().ColorlessCardEntries).ToList();
++        var allEntries = shop.CharacterCardEntries.Concat(shop.ColorlessCardEntries).ToList();
+         if (idx < 0 || idx >= allEntries.Count)
+             return Error($"Invalid card index {idx}");
+ 
+@@ -1564,7 +1603,7 @@
+ 
+         try
+         {
+-            Await(entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()));
++            Await(entry.OnTryPurchaseWrapper(shop));
+             _syncCtx.Pump();
+             Log($"Bought card: {entry.CreationResult?.Card?.GetType().Name ?? "?"} for {entry.Cost}g");
+         }
+@@ -1575,13 +1614,13 @@
+ 
+     private Dictionary<string, object?> DoBuyRelic(Player player, Dictionary<string, object?>? args)
+     {
+-        if (_runState?.CurrentRoom is not MerchantRoom merchantRoom)
++        if (Shop() is not { } shop)
+             return Error("Not in a shop");
+         if (args == null || !args.ContainsKey("relic_index"))
+             return Error("buy_relic requires 'relic_index'");
+ 
+         var idx = Convert.ToInt32(args["relic_index"]);
+-        var entries = merchantRoom.GetLocalInventory().RelicEntries;
++        var entries = shop.RelicEntries;
+         if (idx < 0 || idx >= entries.Count) return Error($"Invalid relic index {idx}");
+ 
+         var entry = entries[idx];
+@@ -1594,8 +1633,7 @@
+             // Adroit, #80). Run the purchase on a background task and yield as soon as a
+             // pending selection appears so the caller can resolve it; the background task
+             // continues once the selector's TCS is fed by select_cards.
+-            var inv = merchantRoom.GetLocalInventory();
+-            var task = Task.Run(() => entry.OnTryPurchaseWrapper(inv));
++            var task = Task.Run(() => entry.OnTryPurchaseWrapper(shop));
+             for (int i = 0; i < 1000; i++)
+             {
+                 _syncCtx.Pump();
+@@ -1621,13 +1659,13 @@
+ 
+     private Dictionary<string, object?> DoBuyPotion(Player player, Dictionary<string, object?>? args)
+     {
+-        if (_runState?.CurrentRoom is not MerchantRoom merchantRoom)
++        if (Shop() is not { } shop)
+             return Error("Not in a shop");
+         if (args == null || !args.ContainsKey("potion_index"))
+             return Error("buy_potion requires 'potion_index'");
+ 
+         var idx = Convert.ToInt32(args["potion_index"]);
+-        var entries = merchantRoom.GetLocalInventory().PotionEntries;
++        var entries = shop.PotionEntries;
+         if (idx < 0 || idx >= entries.Count) return Error($"Invalid potion index {idx}");
+ 
+         var entry = entries[idx];
+@@ -1636,7 +1674,7 @@
+ 
+         try
+         {
+-            Await(entry.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()));
++            Await(entry.OnTryPurchaseWrapper(shop));
+             _syncCtx.Pump();
+             Log($"Bought potion: {entry.Model?.GetType().Name} for {entry.Cost}g");
+         }
+@@ -1651,17 +1689,17 @@
+ 
+     private Dictionary<string, object?> DoRemoveCard(Player player)
+     {
+-        if (_runState?.CurrentRoom is not MerchantRoom merchantRoom)
++        if (Shop() is not { } shop)
+             return Error("Not in a shop");
+ 
+-        var removal = merchantRoom.GetLocalInventory().CardRemovalEntry;
+-        if (removal == null) return Error("No card removal available");
++        var removal = shop.CardRemovalEntry;
++        if (removal is not { IsStocked: true }) return Error("No card removal available");
+         if (player.Gold < removal.Cost) return Error("Not enough gold");
+ 
+         try
+         {
+             // Run on background thread so card selection can pause (same pattern as event options)
+-            var task = Task.Run(() => removal.OnTryPurchaseWrapper(merchantRoom.GetLocalInventory()));
++            var task = Task.Run(() => removal.OnTryPurchaseWrapper(shop));
+             for (int i = 0; i < 1000; i++)
+             {
+                 _syncCtx.Pump();
+@@ -1911,6 +1949,17 @@
+         return DetectDecisionPoint();
+     }
+ 
++    // potion_reward: *potion_index* leaves the full belt for the potion on offer (DetectDecisionPoint puts it in): it is thrown away,
++    // or drunk where that does something here and now, as a player would.
++    private Dictionary<string, object?> DoTakePotion(Player player, Dictionary<string, object?>? args)
++    {
++        if (_cardSelector.Unplaced.Count == 0) return Error("No potion reward to take");
++        if (args == null || !args.ContainsKey("potion_index")) return Error("take_potion requires 'potion_index'");
++        return player.Potions.ElementAtOrDefault(Convert.ToInt32(args["potion_index"]))
++            is MegaCrit.Sts2.Core.Models.Potions.BloodPotion or MegaCrit.Sts2.Core.Models.Potions.FruitJuice
++            ? DoUsePotion(player, args) : DoDiscardPotion(player, args);
++    }
++
+     private Dictionary<string, object?> DoChooseOption(Player player, Dictionary<string, object?>? args)
+     {
+         if (args == null || !args.ContainsKey("option_index"))
+@@ -2135,6 +2184,23 @@
+             };
+         }
+ 
++        // Potion rewards that found the belt full (RealGamePatches.FullBeltPrefix)
++        while (_cardSelector.Unplaced.TryPeek(out var unplaced))
++        {
++            if (!player.HasOpenPotionSlots)
++                return new Dictionary<string, object?>
++                {
++                    ["type"] = "decision",
++                    ["decision"] = "potion_reward",
++                    ["context"] = RunContext(),
++                    ["potion"] = PotionInfo(unplaced, 0),
++                    ["player"] = PlayerSummary(player),
++                };
++            _cardSelector.Unplaced.TryDequeue(out _);
++            Await(PotionCmd.TryToProcure(unplaced, player));
++            _syncCtx.Pump();
++        }
++
+         // Check if there's a pending card reward from event (GetSelectedCardReward blocking),
+         // or one the game asked for on the command thread (HeadlessCardSelector.Deferred)
+         if (_cardSelector.HasPendingReward || _cardSelector.Deferred.Count > 0)
+@@ -2156,11 +2222,12 @@
+                     ["description"] = Desc("cards", cr.Card.Id.Entry),
+                     ["stats"] = stats.Count > 0 ? stats : null,
+                     ["keywords"] = rrkws?.Count > 0 ? rrkws : null,
++                    ["upgraded"] = cr.Card.IsUpgraded,
+                     ["after_upgrade"] = GetUpgradedInfo(cr.Card),
+                 };
+             }).ToList();
+ 
+-            return new Dictionary<string, object?>
++            var reward = new Dictionary<string, object?>
+             {
+                 ["type"] = "decision",
+                 ["decision"] = "card_reward",
+@@ -2170,6 +2237,8 @@
+                 ["from_event"] = true,
+                 ["player"] = PlayerSummary(_runState!.Players[0]),
+             };
++            if (_cardSelector.HasPendingReward && _cardSelector.PendingOtherOptions.Count > 0) reward["other_options"] = _cardSelector.PendingOtherOptions;
++            return reward;
+         }
+ 
+         // Check if there's a pending card selection (upgrade, remove, transform, start-of-turn powers)
+@@ -2293,9 +2362,9 @@
+         }
+ 
+         // Merchant/Shop
+-        if (room is MerchantRoom merchantRoom)
++        if (room is MerchantRoom)
+         {
+-            return ShopState(merchantRoom, player);
++            return ShopState(player);
+         }
+ 
+         // Treasure room
+@@ -2361,7 +2430,7 @@
+             }
+             else
+             {
+-                choices = (currentPoint.Children ?? Enumerable.Empty<MapPoint>())
++                choices = MapTravel.GetTravelablePointsFrom(_runState, currentPoint)  // (Winged Boots: any point of the next row)
+                     .Select(child => new Dictionary<string, object?>
+                     {
+                         ["col"] = (int)child.coord.col,
+@@ -2384,19 +2453,6 @@
+                     ["type"] = startPoint.PointType.ToString(),
+                 }
+             };
+-            // Add all children of start point as well since we can travel to them
+-            if (startPoint.Children != null)
+-            {
+-                foreach (var child in startPoint.Children)
+-                {
+-                    choices.Add(new Dictionary<string, object?>
+-                    {
+-                        ["col"] = (int)child.coord.col,
+-                        ["row"] = (int)child.coord.row,
+-                        ["type"] = child.PointType.ToString(),
+-                    });
+-                }
+-            }
+         }
+ 
+         return new Dictionary<string, object?>
+@@ -2741,6 +2797,20 @@
+         _syncCtx.Pump();
+     }
+ 
++    /// <summary>Does *work* beside this thread until it is done or asks for cards (true).</summary>
++    private bool AsksForCards(Func<Task> work)
++    {
++        _extraRewardTask = Task.Run(work);
++        for (int i = 0; i < 2000 && !_extraRewardTask.IsCompleted && !_cardSelector.HasPending; i++)
++        {
++            _syncCtx.Pump();
++            Thread.Sleep(1);
++        }
++        if (_cardSelector.HasPending) return true;
++        WaitExtraReward();
++        return false;
++    }
++
+     private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
+     {
+         Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
+@@ -2750,7 +2820,8 @@
+         if (_pendingRewards == null && !_rewardsProcessed)
+         {
+             _goldBeforeCombat = player.Gold;
+-            try
++            if (!combatRoom.Encounter.ShouldGiveRewards) _pendingRewards = new();  // Battleworn Dummy: the event pays, not the fight (NCombatUi.OnCombatWon)
++            else try
+             {
+                 var rewardsSet = new RewardsSet(player).WithRewardsFromRoom(combatRoom);
+                 // build 23372702: GenerateWithoutOffering() now returns Task (void);
+@@ -2785,6 +2856,7 @@
+         if (_pendingRewards != null && !_rewardsProcessed)
+         {
+             WaitExtraReward();
++            if (_cardSelector.Unplaced.Count > 0) return DetectDecisionPoint();  // a potion the full belt did not take
+             if (_queuedCardRewards.Count > 0)
+             {
+                 _pendingCardReward = _queuedCardRewards.Dequeue();
+@@ -2794,14 +2866,7 @@
+             {
+                 var extra = _extraRewards.Dequeue();
+                 Log($"Extra reward: {extra.GetType().Name}");
+-                _extraRewardTask = Task.Run(() => extra.SelectUnsynchronized());
+-                for (int i = 0; i < 2000 && !_extraRewardTask.IsCompleted && !_cardSelector.HasPending; i++)
+-                {
+-                    _syncCtx.Pump();
+-                    Thread.Sleep(1);
+-                }
+-                if (_cardSelector.HasPending) return DetectDecisionPoint();
+-                WaitExtraReward();
++                if (AsksForCards(() => extra.SelectUnsynchronized())) return DetectDecisionPoint();
+             }
+         }
+ 
+@@ -2859,11 +2924,12 @@
+                 ["description"] = Desc("cards", c.Id.Entry),
+                 ["stats"] = stats.Count > 0 ? stats : null,
+                 ["keywords"] = crkws?.Count > 0 ? crkws : null,
++                ["upgraded"] = c.IsUpgraded,
+                 ["after_upgrade"] = GetUpgradedInfo(c),
+             };
+         }).ToList();
+ 
+-        return new Dictionary<string, object?>
++        var state = new Dictionary<string, object?>
+         {
+             ["type"] = "decision",
+             ["decision"] = "card_reward",
+@@ -2873,6 +2939,8 @@
+             ["gold_earned"] = _runState!.Players[0].Gold - _goldBeforeCombat,
+             ["player"] = PlayerSummary(_runState!.Players[0]),
+         };
++        if (OtherOptions(CardRewardAlternative.Generate(_pendingCardReward)) is { Count: > 0 } others) state["other_options"] = others;
++        return state;
+     }
+ 
+     private void ForceToMap()
+@@ -2896,6 +2964,8 @@
+         var localEvent = RunManager.Instance.EventSynchronizer?.GetLocalEvent();
+         _syncCtx.Pump();
+ 
++        if (Shop() != null) return ShopState(_runState!.Players[0]);  // the Fake Merchant: without options the event counts as finished from the start
++
+         // If event is finished, proceed to map
+         if (localEvent == null || localEvent.IsFinished)
+         {
+@@ -3092,9 +3162,17 @@
+         };
+     }
+ 
+-    private Dictionary<string, object?> ShopState(MerchantRoom merchantRoom, Player player)
++    // The goods on offer: the shop's, or the Fake Merchant's (an event with no options: until 12-28 the client was sent past it).
++    private MerchantInventory? Shop() => _runState?.CurrentRoom switch
++    {
++        MerchantRoom merchantRoom => merchantRoom.GetLocalInventory(),
++        EventRoom when RunManager.Instance.EventSynchronizer?.GetLocalEvent() is MegaCrit.Sts2.Core.Models.Events.FakeMerchant { StartedFight: false } fake => fake.Inventory,
++        _ => null,
++    };
++
++    private Dictionary<string, object?> ShopState(Player player)
+     {
+-        var inv = merchantRoom.GetLocalInventory();
++        var inv = Shop();
+         if (inv == null) { ForceToMap(); return MapSelectState(); }
+ 
+         var cards = inv.CharacterCardEntries.Concat(inv.ColorlessCardEntries)
+@@ -3135,6 +3213,7 @@
+                     ["description"] = Desc("cards", entry),
+                     ["stats"] = stats.Count > 0 ? stats : null,
+                     ["keywords"] = shopkws?.Count > 0 ? shopkws : null,
++                    ["upgraded"] = card?.IsUpgraded == true,
+                     ["after_upgrade"] = card != null ? GetUpgradedInfo(card) : null,
+                     ["cost"] = e.Cost,
+                     ["is_stocked"] = e.IsStocked,
+@@ -3162,7 +3241,7 @@
+             ["is_stocked"] = e.IsStocked,
+         }).ToList();
+ 
+-        var removal = merchantRoom.GetLocalInventory().CardRemovalEntry;
++        var removal = inv.CardRemovalEntry;
+ 
+         return new Dictionary<string, object?>
+         {
+@@ -3172,7 +3251,7 @@
+             ["cards"] = cards,
+             ["relics"] = relics,
+             ["potions"] = potions,
+-            ["card_removal_cost"] = removal?.Cost,
++            ["card_removal_cost"] = removal is { IsStocked: true } ? removal.Cost : null,
+             ["player"] = PlayerSummary(player),
+         };
+     }
+@@ -3185,6 +3264,32 @@
+         WaitForActionExecutor();
+         _syncCtx.Pump();
+ 
++        // The chest's gold first, then the relic, as the game opens a chest (NTreasureRoom.OpenChest): until 12-28 the relic
++        // came first here, and a Bowler Hat out of the chest raised the gold of its own chest.
++        try
++        {
++            Await(treasureRoom.DoNormalRewards());
++            _syncCtx.Pump();
++            Await(treasureRoom.DoExtraRewardsIfNeeded());
++            _syncCtx.Pump();
++        }
++        catch (InvalidOperationException ex) when (ex.Message.Contains("relic picking session"))
++        {
++            // BUG-013: Relic session conflict — wait for pending session then retry
++            Log($"Relic session conflict, waiting and retrying: {ex.Message}");
++            WaitForActionExecutor();
++            _syncCtx.Pump();
++            try
++            {
++                Await(treasureRoom.DoNormalRewards());
++                _syncCtx.Pump();
++                Await(treasureRoom.DoExtraRewardsIfNeeded());
++                _syncCtx.Pump();
++            }
++            catch (Exception retryEx) { Log($"Treasure rewards retry failed: {retryEx.Message}"); }
++        }
++        catch (Exception ex) { Log($"Treasure rewards: {ex.Message}"); }
++
+         // TreasureRoom.EnterInternal opens a relic-picking session (BeginRelicPicking) that the
+         // headless must drive, otherwise (a) no relic is ever awarded and (b) the session stays
+         // open so the NEXT treasure room's BeginRelicPicking throws "relic picking session while
+@@ -3235,29 +3340,6 @@
+         }
+         catch (Exception ex) { Log($"Treasure relic pick: {ex.Message}"); }
+ 
+-        try
+-        {
+-            Await(treasureRoom.DoNormalRewards());
+-            _syncCtx.Pump();
+-            Await(treasureRoom.DoExtraRewardsIfNeeded());
+-            _syncCtx.Pump();
+-        }
+-        catch (InvalidOperationException ex) when (ex.Message.Contains("relic picking session"))
+-        {
+-            // BUG-013: Relic session conflict — wait for pending session then retry
+-            Log($"Relic session conflict, waiting and retrying: {ex.Message}");
+-            WaitForActionExecutor();
+-            _syncCtx.Pump();
+-            try
+-            {
+-                Await(treasureRoom.DoNormalRewards());
+-                _syncCtx.Pump();
+-                Await(treasureRoom.DoExtraRewardsIfNeeded());
+-                _syncCtx.Pump();
+-            }
+-            catch (Exception retryEx) { Log($"Treasure rewards retry failed: {retryEx.Message}"); }
+-        }
+-        catch (Exception ex) { Log($"Treasure rewards: {ex.Message}"); }
+ 
+         ForceToMap();
+         return MapSelectState();
+@@ -3311,6 +3393,9 @@
+     /// continuations inline, but one posted from a pool thread while this thread was inside another callback
+     /// is only queued. The engine then never answered, about once in 1,900 runs (12-18). So: pump while
+     /// waiting, give the turn back when the task stops to ask the player something, give up after 5 s.</summary>
++    internal static RunSimulator? Current => LocPatches._bundleSimRef;
++    internal void Unplace(PotionModel potion) => _cardSelector.Unplaced.Enqueue(potion);
++
+     private void Await(Task task)
+     {
+         if (!task.IsCompleted)
+@@ -3663,26 +3748,27 @@
+             ["block"] = player.Creature?.Block ?? 0,
+             ["gold"] = player.Gold,
+             ["relics"] = player.Relics == null ? null : new Texts("relics", player.Relics.Select(r => TextOf(_deckTexts, r, RelicInfo)).ToList()),
+-            ["potions"] = player.Potions?.Select((p, i) =>
+-            {
+-                if (p == null) return null;
+-                var pvars = new Dictionary<string, object?>();
+-                try { foreach (var dv in p.DynamicVars.Values) pvars[dv.Name] = (int)dv.BaseValue; } catch { }
+-                return new Dictionary<string, object?>
+-                {
+-                    ["index"] = i,
+-                    ["id"] = p.Id.ToString(),
+-                    ["name"] = _loc.Potion(p.Id.Entry),
+-                    ["description"] = Desc("potions", p.Id.Entry),
+-                    ["vars"] = pvars.Count > 0 ? pvars : null,
+-                    ["target_type"] = p.TargetType.ToString(),
+-                };
+-            }).Where(x => x != null).ToList(),
++            ["potions"] = player.Potions?.Select((p, i) => p == null ? null : PotionInfo(p, i)).Where(x => x != null).ToList(),
+             ["deck_size"] = player.Deck?.Cards?.Count(c => c != null) ?? 0,
+             ["deck"] = player.Deck?.Cards == null ? null : new Texts("deck", player.Deck.Cards.Where(c => c != null).Select(c => TextOf(_deckTexts, c, DeckCard)).ToList()),
+         };
+     }
+ 
++    private Dictionary<string, object?> PotionInfo(PotionModel p, int i)
++    {
++        var pvars = new Dictionary<string, object?>();
++        try { foreach (var dv in p.DynamicVars.Values) pvars[dv.Name] = (int)dv.BaseValue; } catch { }
++        return new Dictionary<string, object?>
++        {
++            ["index"] = i,
++            ["id"] = p.Id.ToString(),
++            ["name"] = _loc.Potion(p.Id.Entry),
++            ["description"] = Desc("potions", p.Id.Entry),
++            ["vars"] = pvars.Count > 0 ? pvars : null,
++            ["target_type"] = p.TargetType.ToString(),
++        };
++    }
++
+     /// <summary>Common context added to every decision point.</summary>
+     private Dictionary<string, object?> RunContext()
+     {
+@@ -3874,6 +3960,11 @@
+                 finalizer: kind == "finalizer" ? hm : null);
+         }
+         Patch(typeof(MerchantPotionEntry), "CalcCost", nameof(RealGamePatches.PotionCostPostfix), "postfix");
++        Patch(typeof(MerchantCardRemovalEntry), "OnTryPurchaseWrapper", nameof(RealGamePatches.RemovalUsedPostfix), "postfix");
++        harmony.Patch(typeof(CardSelectCmd).GetMethod("FromChooseACardScreen") ?? throw new MissingMethodException("CardSelectCmd", "FromChooseACardScreen"),
++            prefix: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.MustChoosePrefix))),
++            finalizer: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.MustChooseFinalizer))));
++        Patch(typeof(PotionReward), "OnSelect", nameof(RealGamePatches.FullBeltPrefix), "prefix");
+         Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.CallingBell), "GenerateRewards", nameof(RealGamePatches.CallingBellPrefix), "prefix");
+         Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.Cauldron), "GenerateRewards", nameof(RealGamePatches.CauldronPrefix), "prefix");
+         // Death hooks that reach for UI singletons (null here) before any null check; the
+@@ -4040,6 +4131,7 @@
+             var optList = options.ToList();
+             if (optList.Count == 0)
+                 return Task.FromResult<IEnumerable<CardModel>>(Array.Empty<CardModel>());
++            if (RealGamePatches.MustChoose) minSelect = Math.Max(minSelect, 1);
+ 
+             // If only one option and minSelect requires it, auto-select
+             if (optList.Count == 1 && minSelect >= 1)
+@@ -4085,11 +4177,15 @@
+         // The thread that created the selector is the one that reads commands (RunSimulator makes one per run).
+         public readonly int CommandThread = Environment.CurrentManagedThreadId;
+         public readonly Queue<List<MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult>> Deferred = new();
++        // Potions on offer with no slot free for them; written by whatever thread runs the reward
++        public readonly System.Collections.Concurrent.ConcurrentQueue<PotionModel> Unplaced = new();
+ 
+         // Pending card reward from events (GetSelectedCardReward blocks until resolved)
+         public List<MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult>? PendingRewardCards { get; private set; }
+         private ManualResetEventSlim? _rewardWait;
+         private int _rewardChoice = -1;
++        private string? _rewardOption;
++        public List<string> PendingOtherOptions { get; private set; } = new();
+ 
+         // NOTE: STS2 build 23372702 changed ICardSelector.GetSelectedCardReward to return
+         // a CardRewardSelection struct { CardModel card; CardRewardAlternative alternative }.
+@@ -4115,7 +4211,8 @@
+ 
+             // Store pending and block until main loop resolves
+             PendingRewardCards = options.ToList();
+-            _rewardChoice = -1;
++            PendingOtherOptions = OtherOptions(alternatives);
++            (_rewardChoice, _rewardOption) = (-1, null);
+             _rewardWait = new ManualResetEventSlim(false);
+ 
+             Console.Error.WriteLine($"[SIM] Card reward pending: {options.Count} cards (blocking)");
+@@ -4125,6 +4222,8 @@
+             PendingRewardCards = null;
+             _rewardWait = null;
+ 
++            if (_rewardOption != null)
++                return new MegaCrit.Sts2.Core.TestSupport.CardRewardSelection { alternative = alternatives.First(a => a.OptionId == _rewardOption) };
+             if (choice >= 0 && choice < options.Count)
+                 return new MegaCrit.Sts2.Core.TestSupport.CardRewardSelection { card = options[choice].Card };
+             return default;  // Skip (card=null, alternative=null)
+@@ -4132,9 +4231,9 @@
+ 
+         public bool HasPendingReward => PendingRewardCards != null && _rewardWait is { IsSet: false };
+ 
+-        public void ResolveReward(int index)
++        public void ResolveReward(int index, string? option = null)
+         {
+-            _rewardChoice = index;
++            (_rewardChoice, _rewardOption) = (index, option);
+             _rewardWait?.Set();
+         }
+ 
+@@ -4656,6 +4755,37 @@
+             ____cost = (int)MathF.Round((float)____cost * ____player.PlayerRng.Shops.NextFloat(0.95f, 1.05f));
+     }
+ 
++    // Knowledge Demon's curse, Toolbox, Abundance: the game's screen has no skip button for them (NChooseACardSelectionScreen.ShowScreen,
++    // canSkip), but a selector is asked for 0 to 1 cards all the same. It is asked before the method's first await, so between the two.
++    [ThreadStatic] public static bool MustChoose;
++    public static void MustChoosePrefix(bool canSkip) => MustChoose = !canSkip;
++    public static void MustChooseFinalizer() => MustChoose = false;
++
++    // One card a shop: in the game the shop's screen marks the service as used (NMerchantCardRemoval.OnCardRemovalUsed), and there is
++    // no screen here; until 12-24 a shop removed any number of cards at one price. (From v0.113 on the entry does it itself.)
++    public static void RemovalUsedPostfix(MerchantCardRemovalEntry __instance, ref Task<bool> __result)
++    {
++        __result = Mark(__instance, __result);
++        static async Task<bool> Mark(MerchantCardRemovalEntry entry, Task<bool> removal)
++        {
++            if (!await removal) return false;
++            entry.SetUsed();
++            return true;
++        }
++    }
++
++    // A potion reward with a full belt stays on the game's reward screen until the player has thrown a potion away (or drunk one) and
++    // takes it, or leaves. Here the choice goes to the client as potion_reward; until 12-28 such a potion was lost.
++    public static bool FullBeltPrefix(PotionReward __instance, ref Task<bool> __result)
++    {
++        var (p, potion) = (__instance.Player, __instance.Potion);
++        if (potion == null || p.HasOpenPotionSlots || RunSimulator.Current is not { } sim
++            || !MegaCrit.Sts2.Core.Hooks.Hook.ShouldProcurePotion(p.RunState, p.Creature.CombatState, potion, p)) return true;
++        sim.Unplace(potion);
++        __result = Task.FromResult(true);
++        return false;
++    }
++
+     public static Exception? SwallowUiNre(Exception? __exception) =>
+         __exception is NullReferenceException ? null : __exception;
+ 

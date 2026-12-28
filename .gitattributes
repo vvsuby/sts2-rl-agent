@@ -3,3 +3,5 @@ patches/sts2-cli-priv.patch -text
 patches/sts2-cli-fast.patch -text
 patches/sts2-cli-tokens.patch -text
 patches/sts2-cli-replay.patch -text
+patches/sts2-cli-rules.patch -text
+patches/sts2-cli-v115.patch -text
