@@ -207,7 +207,13 @@ network has no memory: what it is not told now it does not know.
 | what Mad Science (event Tinker Time) became | only the numbers of its type and its rider; before, those of all nine cards it could be | 12% of the final decks |
 | a relic without a sign on its icon has done its work for this turn or fight | `used` | Music Box, Permafrost, Ruined Helmet, Centennial Puzzle, Lava Lamp, Demon Tongue |
 | Attacks played this turn; block given this turn | `shown` of the powers Juggling and Skittish | |
+| the HP that Crimson Mantle and Inferno take at the start of each turn: it grows with each copy played | `costs` of the power | Crimson Mantle is in 25% of the final decks |
+| the HP that can still be lost this turn | the counter of Beating Remnant (at most 20 a turn) | |
 | the rooms that Fur Coat marks (every enemy there has 1 HP) | `marked` in `get_map`; per route the fewest and the most (`route_summary`) | |
+
+The forecast of the HP lost when the turn ends (`_forecast` in `entities.py`, `Forecast` in `Tokens.cs`) knows these two since then, and
+Wuppy, who takes every attack before the block does: right for 88.1% of 3,451 turns before, 96.2% now. Left out: Tungsten Rod (1 HP
+less for every hit), Stampede (random), HP gained by Regen, enemies that die by Thorns during their attack.
 
 `env.py` asks for the map again when Golden Compass or Fur Coat is taken: they change the map of the act they are found in, and the
 network saw the routes of the old one for all of act 2.

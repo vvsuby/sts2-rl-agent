@@ -380,12 +380,17 @@ def _forecast(state: dict, cards: dict, enemies: dict):
     action leaves out the enemies it kills and counts its block, its HP cost, the Weak or Strength it puts on its
     target, cards that hurt in hand at the end of the turn, and what happens between the player's last card and the enemies'
     attacks, from powers and relics: Plating, Orichalcum (only without block), Cloak Clasp, Ripple Basin (active until an attack is
-    played); Constrict, Disintegration, Magic Bomb; Demise, Regen. 12-23: without them the forecast was off by 3 HP or more in
+    played); Constrict, Disintegration, Magic Bomb; Demise, Regen; what Crimson Mantle and
+    Inferno take at the start of the next turn, Wuppy, who takes every attack before the block does, and Beating Remnant, the most
+    that can be lost in a turn (12-28: right for 88% of 3,451 turns before). 12-23: without them the forecast was off by 3 HP or more in
     16% of 2,289 turns, always too high, nearly all of it Plating. Not counted: thorns, poison."""
     p = state.get("player") or {}
     energy, hp, had = state.get("energy") or 0, p.get("hp") or 0, p.get("block") or 0
     has = {w.get("name"): w.get("amount") or 0 for w in state.get("player_powers") or []}
     plating, drained = has.get("Plating", 0), has.get("Demise", 0) - has.get("Regen", 0)
+    costs = sum(w.get("costs") or 0 for w in state.get("player_powers") or [])
+    held = {r.get("id"): r for r in p.get("relics") or []}
+    pet, cap = (held.get("RELIC.WUPPY", {}).get("vars") or {}).get("CurrentHp") or 0, held.get("RELIC.BEATING_REMNANT", {}).get("counter", float("inf"))
     burning = sum(has.get(k, 0) for k in ("Constrict", "Disintegration", "Magic Bomb"))
     relics = [(r["id"], (r.get("vars") or {}).get("Block") or 0, r.get("status") == "Active") for r in p.get("relics") or [] if r.get("id") in END_TURN_BLOCK]
     on_play = [(ON_PLAY_BLOCK[r["id"]], (r.get("vars") or {}).get("Block") or 0, r.get("counter") or 0, bool(r.get("used"))) for r in p.get("relics") or [] if r.get("id") in ON_PLAY_BLOCK]
@@ -412,10 +417,13 @@ def _forecast(state: dict, cards: dict, enemies: dict):
                 drain += (h.get("stats") or {}).get("hploss") or base
             else:
                 drain += in_hand
-        return hits + more - block - gain - more_plating, drain
+        return max(0.0, hits - pet) + more - block - gain - more_plating, drain
+
+    def in_all(left: float, drain: float, paid: float) -> float:
+        return min(cap, max(0.0, max(0.0, left) + drain) + paid) + costs
 
     left, drain = ends(None, had, 0, False, sum(planned.values()))
-    now, need = max(0.0, max(0.0, left) + drain), max(0.0, left)
+    now, need = in_all(left, drain, 0), max(0.0, left)
 
     def f(name: str, args: dict) -> list[float]:
         if name == "end_turn":
@@ -441,7 +449,7 @@ def _forecast(state: dict, cards: dict, enemies: dict):
         block = _block_of(c, by, cards, has, on_play)
         hits = sum(_attack(e, weak, strength) if i in aimed else planned[i] for i, e in enemies.items() if i not in killed)
         left, drain = ends(played, had + block, plays * (stats.get("platingpower") or 0), c.get("type") == "Attack", hits)
-        then = max(0.0, max(0.0, left) + drain) + plays * (stats.get("hploss") or 0)
+        then = in_all(left, drain, plays * (stats.get("hploss") or 0))
         cost = c.get("card_cost", c.get("cost")) or 0
         cost = cost if isinstance(cost, (int, float)) and cost >= 0 else 0
         return [loss / 30, len(killed), loss / max(hp_sum, 1), min(block, need) / 30, max(0.0, block - need) / 30,
@@ -486,10 +494,11 @@ def _relic(data: bytes) -> tuple:
 
 
 @lru_cache(maxsize=MEMORY)
-def _power(name: str, amount, shown, foe: float) -> tuple:
-    """*shown*: the number on the icon where it is not the amount (Slow, Hardened Shell ...); + 1, for 0 says something."""
+def _power(name: str, amount, shown, foe: float, costs: int = 0) -> tuple:
+    """*shown*: the number on the icon where it is not the amount (Slow, Hardened Shell ...); + 1, for 0 says something. *costs*: the
+    HP it takes at the start of each turn (Crimson Mantle, Inferno)."""
     return _token("power", f"power:{name}", (_n(amount, 10), foe, float((amount or 0) < 0)),
-                  stats=() if shown is None else (("power:shown", _symlog(shown + 1)),))
+                  stats=(() if shown is None else (("power:shown", _symlog(shown + 1)),)) + ((("power:costs", _symlog(costs)),) if costs else ()))
 
 
 @lru_cache(maxsize=MEMORY)
@@ -697,7 +706,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         if e.get("move_id"):
             tk.add("move", f"move:{e.get('name')}:{e.get('move_id')}", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], slot)
     for pw in state.get("player_powers") or []:
-        tk.put(_power(pw.get("name"), pw.get("amount"), pw.get("shown"), 0.0))
+        tk.put(_power(pw.get("name"), pw.get("amount"), pw.get("shown"), 0.0, pw.get("costs") or 0))
     tk.block(_keep("relics", p.get("relics") or [], _relic_tokens))
     potion = {}
     for k, pot in enumerate(potions):

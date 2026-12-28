@@ -679,6 +679,28 @@ def test_forecast_counts_the_block_of_relics_and_feel_no_pain():
     assert block()[3] == 0
 
 
+def test_hp_taken_at_the_start_of_the_next_turn_is_told_and_foretold():
+    """12-28: Crimson Mantle (25% of the final decks) takes HP before the next move: the loss foretold was too small in 210 of 256 turns."""
+    from sts2_env.game.entities import encode_entities, stat_rows
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player_powers": [{"name": "Crimson Mantle", "amount": 14, "costs": 2}],
+         "player": {"hp": 12, "max_hp": 80, "block": 0}, "hand": [], "enemies": [{"index": 0, "hp": 40, "max_hp": 40, "intents": [{"type": "Attack", "damage": 10}]}]}
+    end = _forecasts(s)["end"]
+    assert round(float(end[8]) * 30, 3) == 12 and end[9] == 1  # 10 and 2: dead
+    assert set(stat_rows("power:costs")) <= {int(r) for r in encode_entities(s, legal_actions(s))["tok_stat"].ravel()}
+
+
+def test_wuppy_takes_the_attacks_and_beating_remnant_caps_the_loss():
+    """12-28: "you lose 13" was told where Wuppy took it all, and "that kills you" at 25 HP where 20 was the most that could be lost."""
+    defend = {"index": 0, "id": "CARD.DEFEND_IRONCLAD", "type": "Skill", "cost": 1, "can_play": True, "target_type": "Self", "stats": {"block": 5}}
+    s = {"decision": "combat_play", "energy": 3, "context": {}, "player_powers": [{"name": "Crimson Mantle", "amount": 8, "costs": 1}], "hand": [defend],
+         "player": {"hp": 25, "max_hp": 80, "block": 3, "relics": [{"id": "RELIC.WUPPY", "vars": {"MaxHp": 30, "CurrentHp": 12}}]},
+         "enemies": [{"index": 0, "hp": 40, "max_hp": 40, "intents": [{"type": "Attack", "damage": 10, "hits": 4}]}]}
+    told = lambda: {k: (round(float(v[8]) * 30, 3), float(v[9])) for k, v in _forecasts(s).items()}
+    assert told() == {"end": (26, 1), 0: (21, 0)}  # 40 - 12 - 3 and 1; 5 less with the card
+    s["player"]["relics"].append({"id": "RELIC.BEATING_REMNANT", "counter": 14})
+    assert told() == {"end": (15, 0), 0: (15, 0)}  # 14 are left of the 20, and 1 when the next turn starts
+
+
 def test_forecast_and_tokens_count_a_card_that_is_carried_out_twice():
     """12-24: a Strike after Soldier's Stew was announced with 6 damage and did 12, and nothing in its token said why."""
     from sts2_env.game.entities import encode_entities, stat_rows
