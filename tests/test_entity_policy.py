@@ -1301,3 +1301,15 @@ def test_the_trials_entrant_number_is_not_shown():
         {"index": i, "text_key": f"TRIAL.{i}", "title": f"option {i}", "vars": {"EntrantNumber": n}} for i in range(2)]}
     x, y = (encode_entities(s(n), legal_actions(s(n))) for n in (0, 818))
     assert all(np.array_equal(x[k], y[k]) for k in x) and len(x["cand_kind"]) == 2
+
+
+def test_files_a_dead_pc_left_full_of_zeros_are_dropped_and_saves_are_whole(tmp_path):
+    from scripts.train_entity import drop_zeroed, save
+    (tmp_path / "a.save").write_bytes(b"\0" * 5000)
+    (tmp_path / "b.obs").write_bytes(b"")
+    (tmp_path / "c.save").write_bytes(b'{"ok": 1}')
+    assert drop_zeroed(str(tmp_path)) == 2 and [f.name for f in tmp_path.iterdir()] == ["c.save"]
+    net = torch.nn.Linear(2, 2)
+    net.config = {}
+    save(net, str(tmp_path / "x.pt"), steps=7)
+    assert torch.load(tmp_path / "x.pt", weights_only=False)["meta"]["steps"] == 7 and not (tmp_path / "x.pt.tmp").exists()

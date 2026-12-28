@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import copy
+import glob
 import json
 import os
 import shutil
@@ -53,8 +54,24 @@ def save(model: EntityPolicy, path: str, opt=None, **meta) -> None:
     ck = {"config": model.config, "state": model.state_dict(), "meta": meta}
     if opt is not None:
         ck["opt"] = opt.state_dict()
-    torch.save(ck, path + ".tmp")
+    with open(path + ".tmp", "wb") as f:  # on the disk before the rename: when the PC died (12-24) last.pt was left full of zeros
+        torch.save(ck, f)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(path + ".tmp", path)
+
+
+def drop_zeroed(folder: str) -> int:
+    """Remove the files a dead PC left full of zeros (12-24: 967 of 8,335 boss saves, all of the last 40 seconds): each
+    one a worker draws costs it an engine process."""
+    n = 0
+    for f in glob.glob(os.path.join(folder, "*")):
+        with open(f, "rb") as h:
+            empty = not h.read(64).strip(b"\0")
+        if empty:
+            os.remove(f)
+            n += 1
+    return n
 
 
 def swap(tmp: str, path: str) -> None:
@@ -971,6 +988,8 @@ class Run:
             m = ck.get("meta", {})
             self.steps, self.upd, self.episodes = m.get("steps", 0), m.get("update", 0), m.get("episodes", 0)
             self.state = m.get("state", {})
+            if n := drop_zeroed(os.path.join(a.out, "boss_saves")):
+                print(f"removed {n} boss saves that were full of zeros", flush=True)
             print(f"resumed {last}: {self.steps:,} steps, update {self.upd}"
                   f"{'' if fits else ' (no optimizer state, or not of these parameters: it starts over)'}", flush=True)
         elif a.resume:
