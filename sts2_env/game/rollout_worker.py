@@ -259,7 +259,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
     import multiprocessing as mp
     import queue
     import threading
-    row, n, name, ask, go, eps, keep = shared
+    row, n, name, ask, go, eps, keep, temp = shared
     slots = Slots(n, name)
     S, parent, out = slots.a, mp.parent_process(), queue.Queue()
 
@@ -287,7 +287,8 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
             return
         spent["queue"] += S["t_take"][row] - asked            # the acting thread wrote when a forward took the row
         spent["wake"] += time.perf_counter() - S["t_done"][row]  # ... and when it answered (one clock for all processes)
-        k, logp = choose(S["logits"][row, :len(e["cand_kind"])], rng, eps if e.get("explore") else 0.0, e["cand_flag"], keep)
+        logits = S["logits"][row, :len(e["cand_kind"])] / (temp if is_combat(e) else 1.0)  # train_entity --fight-temp
+        k, logp = choose(logits, rng, eps if e.get("explore") else 0.0, e["cand_flag"], keep)
         value, ver = float(S["value"][row]), int(S["ver"][row])
         for epoch in range(epoch + 1, int(S["epoch"][0]) + 1):  # one for every cut: two can go by within one long step (until 12-23
             out.put((traj, value, spent))  # that was one hand-over for both, and every later cut waited in vain for the other)
@@ -301,7 +302,7 @@ def play_shared(conn, e: dict, step, shared, rng) -> None:
         traj.append({"obs": packed, "k": k, "logp": logp, "value": value, "ver": ver, "reward": r, "done": done,
                      "act": e.get("act"), "at_boss": e.get("at_boss", False), "combat": is_combat(e)})
         if "kinds" in e:  # --long-run
-            traj[-1].update(u=against(e["kinds"], S["logits"][row, :len(e["cand_kind"])], k, e["cand_flag"], keep), where=e["where"], hp=e["hp"])
+            traj[-1].update(u=against(e["kinds"], logits, k, e["cand_flag"], keep), where=e["where"], hp=e["hp"])
         if ep:
             traj[-1]["ep"] = ep
         e = nxt

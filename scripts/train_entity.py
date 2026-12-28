@@ -433,7 +433,7 @@ class SharedCollector:
 
     def __init__(self, n: int, env_kwargs: dict, seed: int, explore_eps: float, policy, n_steps: int,
                  wait_ms: float = 3.0, frac: float = 0.8, spawn=None, threads: int = 1, keep: float = 0.0,
-                 per_process: int = 1):
+                 per_process: int = 1, fight_temp: float = 1.0):
         import multiprocessing as mp
         import sys
         import threading
@@ -452,7 +452,7 @@ class SharedCollector:
             for i in range(n):
                 a, b = ctx.Pipe()
                 self.conns.append(a)
-                runs.append((b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps, keep)))
+                runs.append((b, env_kwargs, seed * 1000 + i, TRAIN_SEED_MIN, (i, n, self.slots.name, self.ask, self.go[i], explore_eps, keep, fight_temp)))
                 if spawn is not None:
                     spawn(worker, runs[-1])
             for i in range(0, n if spawn is None else 0, per_process):
@@ -1234,6 +1234,10 @@ def ppo(a) -> None:
     actor.half = a.overlap and a.amp and dev == "cuda"  # as the learner computes
     if teach_phase(a, run.steps) == 1:
         actor.load_state_dict(anchor.state_dict())
+    stay = 0.5 ** (1 / a.act_mean) if getattr(a, "act_mean", 0) else 0.0  # --act-mean: the share of its weights the actor keeps at an update
+    act_file = os.path.join(a.out, "actor.pt")
+    if stay and a.resume and os.path.exists(act_file):
+        actor.load_state_dict(load(act_file, dev).state_dict())
     held = {0: actor.alive_bias.clone()} if a.overlap else None  # see _ppo_update
     if a.overlap:
         import sys
@@ -1245,7 +1249,8 @@ def ppo(a) -> None:
             import psutil
             psutil.Process().cpu_affinity(list(range(2 * a.own_cores, os.cpu_count())))
         col = SharedCollector(a.envs, _env_kwargs(a), run.seed, getattr(a, "explore_eps", 0.0), actor, a.rollout,
-                              a.infer_wait_ms, a.infer_frac, threads=a.infer_threads, keep=a.keep, per_process=a.engines_per_worker)
+                              a.infer_wait_ms, a.infer_frac, threads=a.infer_threads, keep=a.keep, per_process=a.engines_per_worker,
+                              fight_temp=getattr(a, "fight_temp", 1.0))
         if a.own_cores:
             psutil.Process().cpu_affinity(list(range(2 * a.own_cores)))
         col.strict = a.alternate and not a.play_on
@@ -1278,9 +1283,7 @@ def ppo(a) -> None:
             out = _ppo_update(model, opt, data, a, dev, anchor, obs=obs, value_only=run.upd < a.value_warmup, steps=run.steps,
                               held=None if teach_phase(a, run.steps) else held)  # the pupil learns the teacher's play, offsets included
         if follow:
-            with torch.no_grad():
-                for p, q in zip(anchor.state_dict().values(), model.state_dict().values()):
-                    p.copy_(torch.lerp(p, q, follow) if p.is_floating_point() else q)
+            drift(anchor, model, follow)
             if (run.upd + 1) % a.save_every == 0:
                 save(anchor, ema_file, steps=run.steps)
         if dev == "cuda":  # pieces of many shapes fragment the allocator's cache (2 -> 12 GB reserved for 3 GB
@@ -1337,11 +1340,16 @@ def ppo(a) -> None:
             if a.overlap:
                 with col.lock:
                     if teach_phase(a, run.steps + len(data)) != 1:  # else the teacher plays on
-                        actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
+                        if stay:
+                            drift(actor, model, 1 - stay)
+                        else:
+                            actor.load_state_dict(model.state_dict())  # in place: the actor's CUDA graphs stay valid
                         col.version += 1
                         held[col.version] = actor.alive_bias.clone()
                         held.pop(col.version - 20, None)  # a late worker hands over 10 cuts later at most
                 col.hold = False
+                if stay and (run.upd + 1) % a.save_every == 0:
+                    save(actor, act_file, steps=run.steps)
                 stats["wait_collect_s"] = wait_s  # the learner waiting for the rollout
                 f = max(count["fwd"], 1)
                 stats["rows_per_fwd"], stats["paused_s"] = count["rows"] / f, count["paused_s"]
@@ -1497,6 +1505,34 @@ def flat(obs: list[dict], dev) -> Flat:
     return Flat([flatten(obs)], dev)
 
 
+@torch.no_grad()
+def drift(mean, model, step: float) -> None:
+    """A running mean of the learner's weights goes the share *step* of the way to the newest."""
+    for p, q in zip(mean.state_dict().values(), model.state_dict().values()):
+        p.copy_(torch.lerp(p, q, step) if p.is_floating_point() else q)
+
+
+def draw_surprises(adv: np.ndarray, logp: np.ndarray, miss: np.ndarray, share: float) -> tuple[np.ndarray, np.ndarray]:
+    """--learn-share: the decisions an update learns from and what each counts. A decision's gradient is about as long as its surprise:
+    for the policy the credit (*adv*, scaled) times how unsure the choice was, for the critic what it missed the return by (*miss*).
+    Each is drawn with a chance in proportion to that (the largest for sure) and counts 1 / its chance, so that on average the update is the one
+    of all decisions. Generals.io (arXiv 2606.23348) and Stratego (arXiv 2511.07312) keep the largest |credit| alone: there an option with many
+    small gains and a rare large loss looks bad whatever its mean."""
+    s = np.abs(adv) * (1 - np.exp(logp)) + 0.5 * np.abs(miss) / (miss.std() + 1e-8) + 0.1
+    n, p = share * len(s), np.zeros(len(s))
+    sure = p > 0
+    while not sure.all():  # those that would get more than 1 get 1, the rest share what is left
+        p[~sure] = s[~sure] * (n - sure.sum()) / s[~sure].sum()
+        if (p <= 1).all():
+            break
+        sure |= p >= 1
+        p[sure] = 1
+    order = np.random.permutation(len(s))
+    at = np.floor(np.concatenate([[0], p[order].cumsum()]) + np.random.random())  # one start, equal steps: always n of them
+    ids = order[np.diff(at) > 0]
+    return ids, len(ids) / len(s) / p[ids]
+
+
 def _expected_gain(model, obs: Flat, ids: np.ndarray, k: torch.Tensor, offsets) -> tuple[torch.Tensor, torch.Tensor]:
     """At the decisions *ids*, before the update: what the gain head expects of the policy's mix of candidates, and of the
     one played (*k*), [all steps]."""
@@ -1581,6 +1617,13 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     fresh = (ver == ver.max()).float().to(dev)  # played by the newest weights: how far *this* update moves them is read here
     aux_coef = getattr(a, "aux_boss", 0.0)
     hl = bool(getattr(model, "hl_bins", 0))
+    chosen, counts, W = np.arange(len(data)), None, 1.0  # W: what each decision of a piece counts
+    if getattr(a, "learn_share", 1.0) < 1 and not (value_only or teach):
+        if hl or gain_goal is not None:
+            raise SystemExit("--learn-share: not with --hl-bins or --pick-gain")
+        chosen, w_np = draw_surprises(adv.cpu().numpy(), logp_old.cpu().numpy(), (ret - val).numpy(), a.learn_share)
+        counts = torch.zeros(len(data), device=dev)
+        counts[torch.as_tensor(chosen, device=dev)] = torch.as_tensor(w_np, dtype=torch.float32, device=dev)
     priv = bool(getattr(model, "priv", False))
     boss_all = torch.tensor([t.get("boss", -1.0) for t in data], device=dev) if aux_coef else None
     # Sums stay on the GPU and are read once per minibatch (the KL stop) and once at the end: reading a number
@@ -1597,7 +1640,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
     for _ in range(a.teach_epochs if teach else a.epochs):
         if stop:
             break
-        order = np.random.permutation(len(data))
+        order = np.random.permutation(chosen)
         # Equal pieces: a rollout a few samples over a multiple of --minibatch (every second one in long14) ended
         # in a minibatch of 1-16 samples, and Adam gave that one a step as long as the others'.
         for mb_ids in np.array_split(order, max(1, round(len(order) / a.minibatch))):
@@ -1606,13 +1649,17 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
             for ids in chunks(mb_ids, obs.n_tok):  # gradient accumulation: same step as one whole minibatch
                 w = len(ids) / len(mb_ids)
                 b, sel = obs.batch(ids), to_card(ids, adv.device)
+                if counts is not None:
+                    W = counts[sel]
+                combat = in_fight(b)
+                temp = torch.where(combat, getattr(a, "fight_temp", 1.0), 1.0)[:, None]
                 res_m = model({**b, "bias": offsets[sel]} if held else b, aux=bool(aux_coef), dist=hl, plain=priv,
                               gains=gain_goal is not None)
                 logits, value = res_m[0], res_m[1]
                 boss_logit = res_m[2] if aux_coef else None
                 i_vl = 2 + bool(aux_coef)  # then the value logits (--hl-bins), then the plain critic's (--priv-critic)
                 k, keep, A = k_all[sel][:, None], getattr(a, "keep", 0.0), adv[sel]
-                z, low = raised(logits.float(), b["cand_flag"], keep)
+                z, low = raised(logits.float() / temp, b["cand_flag"], keep)
                 logp_all = mixed_log_softmax(z, b["explore"], getattr(a, "explore_eps", 0.0))
                 logp = logp_all.gather(1, k).squeeze(1)
                 if keep:  # --keep: a raised option's own logit is not lowered by its bad outcomes, nor by the others' good ones
@@ -1622,7 +1669,7 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     A = torch.where(hit, A.clamp(min=0), A)
                 log_ratio = logp - logp_old[sel]
                 ratio = torch.exp(log_ratio)
-                pg = -torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A).mean()
+                pg = -(torch.min(ratio * A, ratio.clamp(1 - a.clip, 1 + a.clip) * A) * W).mean()
                 goal = ret_all[sel]  # what the critic learns
                 if pull or prior:
                     with torch.no_grad():
@@ -1630,11 +1677,11 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     ref = torch.log_softmax(ref, -1)
                     if teach == 1:  # the teacher's opinion: a rollout holds the outcomes of some 100 runs only
                         goal = ref_v
-                vf = F.mse_loss(value, ret_all[sel])
-                vloss = hl_loss(res_m[i_vl], goal, model.hl_edges) if hl else F.mse_loss(value, goal)  # --hl-bins: cross-entropy
+                vf = ((value - ret_all[sel]) ** 2 * W).mean()
+                vloss = hl_loss(res_m[i_vl], goal, model.hl_edges) if hl else ((value - goal) ** 2 * W).mean()  # --hl-bins: cross-entropy
                 if priv:  # the plain heads (the actor's value; play without the draw order) learn the same returns
                     v0, vl0 = res_m[i_vl + hl], res_m[i_vl + hl + 1]
-                    vf0 = F.mse_loss(v0, ret_all[sel])
+                    vf0 = ((v0 - ret_all[sel]) ** 2 * W).mean()
                     vloss = (vloss + (hl_loss(vl0, ret_all[sel], model.hl_edges) if hl else vf0)) / 2
                     out["vf_plain"] += w * vf0.detach()
                 p = logp_all.exp()
@@ -1642,10 +1689,9 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     d = pick_all * (res_m[-1].detach().float() - mix[sel][:, None])
                     pg = pg - (torch.where(b["cand_mask"], p * d, 0.0).sum(-1) * mask[sel]).mean() / spread
                 ent_s = -torch.where(b["cand_mask"], p * logp_all, torch.zeros_like(p)).sum(-1)
-                ent = ent_s.mean()
+                ent = (ent_s * W).mean()
                 # out of combat (rewards, map, shop, events) a choice
                 # pays off floors later, so it may get its own entropy bonus (--ent-coef-ooc)
-                combat = in_fight(b)
                 ooc = getattr(a, "ent_coef_ooc", None)
                 coef = torch.where(combat, a.ent_coef, heavy * (a.ent_coef if ooc is None else ooc))
                 flag, bonus = b["cand_flag"], ent_s  # flag: entities.KEEP_ALIVE options, their probability goes in the log (and to hold_open)
@@ -1654,17 +1700,16 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                     q, t = (torch.log_softmax(x.masked_fill(~held_to, -1e9), -1) for x in (logits.float(), ref))
                     bonus = torch.where(held_to, q.exp() * (t.clamp(min=-7.0) - q), 0.0).sum(-1)  # -KL; a sure "never" weighs as 1 in 1,000
                     out["kl_prior"] -= w * bonus.detach().mean()
-                loss = pg + a.vf_coef * vloss - (coef * bonus).mean()
+                loss = pg + a.vf_coef * vloss - (coef * bonus * W).mean()
                 with torch.no_grad():
                     own = torch.softmax(logits.float(), -1)  # the policy's own, without --explore-eps
                     hot = F.one_hot(flag, alive.shape[1]).float()
-                    alive[0] += (own.unsqueeze(-1) * hot).sum((0, 1))
-                    alive[1] += hot.sum((0, 1))
+                    alive += torch.stack([((own.unsqueeze(-1) * hot).sum(1).T * W).sum(1), (hot.sum(1).T * W).sum(1)])
                 if value_only or teach:  # --value-warmup: fit the critic to new rewards before it steers the policy
                     loss = a.vf_coef * vloss
                 if aux_coef:
                     y = boss_all[sel]
-                    known = (y >= 0).float()  # a piece without a known label adds 0
+                    known = (y >= 0).float() * W  # a piece without a known label adds 0
                     bl = boss_logit.float()
                     aux = (F.binary_cross_entropy_with_logits(bl, y.clamp(min=0), reduction="none") * known).sum() / known.sum().clamp(min=1)
                     loss = loss + aux_coef * aux
@@ -1692,19 +1737,20 @@ def _ppo_update(model, opt, data, a, dev, anchor, value_only: bool = False, step
                         out["vf_ce"] += w * vloss
                     out["ent"] += w * ent
                     c = combat.float()
-                    out["ent_combat"] += w * (ent_s * c).sum() / c.sum().clamp(min=1)
-                    out["ent_ooc"] += w * (ent_s * (1 - c)).sum() / (1 - c).sum().clamp(min=1)
+                    cw, rw = c * W, (1 - c) * W
+                    out["ent_combat"] += w * (ent_s * cw).sum() / cw.sum().clamp(min=1)
+                    out["ent_ooc"] += w * (ent_s * rw).sum() / rw.sum().clamp(min=1)
                     # how far this update moved the policy (k3 estimator) and how often clipping bit
-                    kl_s, new = (ratio - 1) - log_ratio, fresh[sel]
+                    kl_s, new, old = (ratio - 1) - log_ratio, fresh[sel] * W, (1 - fresh[sel]) * W
                     g = torch.stack([c, 1 - c]) * new  # the anchor holds the fights: the mean over all hides the rest
                     kl2 += torch.stack([(g * kl_s).sum(1), g.sum(1)])
                     kl8 += torch.stack([torch.zeros_like(kl8[0]).index_add_(0, where[sel], x) for x in (new * kl_s, new)])
                     if n == 0:  # no step yet: a played choice starts at the probability the actor gave it
-                        lag += torch.stack([(kl_s * (1 - new)).sum(), (1 - new).sum()])
+                        lag += torch.stack([(kl_s * old).sum(), old.sum()])
                         played = F.one_hot(flag.gather(1, k_all[sel][:, None]).squeeze(1), alive.shape[1]).float()
-                        gap += torch.stack([(log_ratio[:, None] * played).sum(0), played.sum(0)])
+                        gap += torch.stack([((log_ratio[:, None] * played).T * W).sum(1), (played.T * W).sum(1)])
                     mb_kl += torch.stack([(kl_s * new).sum(), new.sum()])
-                    out["clipfrac"] += w * ((ratio - 1).abs() > a.clip).float().mean()
+                    out["clipfrac"] += w * (((ratio - 1).abs() > a.clip).float() * W).mean()
             mb_kl = mb_kl[0] / mb_kl[1].clamp(min=1)
             out["approx_kl"] += mb_kl
             # the policy already moved this far: no more steps (the mean so far: without --alternate a minibatch has some 100
@@ -1869,6 +1915,15 @@ def main() -> None:
             p.add_argument("--ent-coef", type=float, default=0.01)
             p.add_argument("--ent-coef-ooc", type=float, default=None,
                            help="entropy bonus for out-of-combat decisions (default: --ent-coef)")
+            p.add_argument("--fight-temp", type=float, default=1.0,
+                           help="--overlap: in fights the policy is the softmax of the scores / this, for the play and for the lesson: below 1 it is "
+                                "sharper at once (SpireNet plays at 0.85). Lower --ent-coef by the same factor, or the entropy bonus takes it back")
+            p.add_argument("--act-mean", type=float, default=0.0, metavar="N",
+                           help="--overlap: the actor plays with a running mean of the learner's weights whose half-life is N updates (kept in "
+                                "actor.pt) instead of the newest: PPO's clip then holds the learner near its own mean (arXiv 2603.06009, SpireNet)")
+            p.add_argument("--learn-share", type=float, default=1.0,
+                           help="the update learns from this share of the decisions, drawn by how surprising they were (draw_surprises), e.g. 0.25 "
+                                "with a quarter of --minibatch: as many steps, a quarter of the arithmetic, while which the engines wait")
             p.add_argument("--ooc-weight", type=float, default=1.0,
                            help="weight of the choices outside fights in the policy's loss, entropy bonus included: a sixth of the decisions, "
                                 "a tenth of an update's noise (12-24), and Adam and Muon take steps of one length whoever fills them")

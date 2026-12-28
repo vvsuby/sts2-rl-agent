@@ -325,3 +325,92 @@ def test_stacked_muon_takes_the_steps_of_torchs():
     for p, q, x in zip(a, b, start):
         assert (p - x).norm() > 0.01 and torch.allclose(p, q, atol=1e-4)
     new.load_state_dict(old.state_dict())
+
+
+def _shop_and_fight():
+    import json
+    from pathlib import Path
+    from sts2_env.game.entities import encode_entities
+    from sts2_env.game.env import legal_actions
+    out, states = [], json.loads((Path(__file__).parent / "fixtures" / "game_states.json").read_text(encoding="utf-8"))
+    for name, outside in (("shop", True), ("combat_multi", False)):
+        s = states[name]
+        out.append((encode_entities(s, legal_actions(s)), outside))
+    return out
+
+
+def test_an_update_on_the_surprises_is_on_average_the_one_on_all_decisions(monkeypatch):
+    """--learn-share: the largest surprises are always in, every decision has a chance, and each counts 1 / its chance: the mean of many such
+    updates is the update on everything."""
+    import torch
+    import train_entity
+    from types import SimpleNamespace
+    from sts2_env.game.entity_model import SIZES, EntityPolicy, collate
+    rng = np.random.default_rng(0)
+    np.random.seed(0)
+    adv, logp, miss = rng.standard_t(3, 4000), np.log(rng.uniform(0.05, 1, 4000)), rng.normal(size=4000)
+    x, got = adv * (1 - np.exp(logp)), []
+    for _ in range(200):
+        ids, w = train_entity.draw_surprises(adv, logp, miss, 0.25)
+        assert abs(len(ids) - 1000) <= 1 and len(set(ids)) == len(ids) and np.abs(x).argmax() in ids
+        got.append((w * x[ids]).mean())
+    assert abs(np.mean(got) - x.mean()) < 4 * np.std(got) / 200 ** 0.5 and np.std(got) < 0.5 * x.std() / 1000 ** 0.5  # half the noise of a blind quarter
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", lambda *a, **k: None)
+    torch.manual_seed(0)
+    first, moved = EntityPolicy(**SIZES["student"]), {}
+    data = []
+    for e, outside in _shop_and_fight():
+        lp = torch.log_softmax(first(collate([e]))[0][0], -1).detach()
+        for i in range(24):
+            k = i % len(lp)
+            data.append({"obs": e, "k": k, "logp": float(lp[k]), "ooc": outside, "adv": float(rng.standard_t(3)), "ret": float(rng.normal()), "value": 0.0})
+    for share, times in ((1.0, 1), (0.5, 40)):
+        steps = []
+        for _ in range(times):
+            model = EntityPolicy(**SIZES["student"])
+            model.load_state_dict(first.state_dict())
+            r = train_entity._ppo_update(model, torch.optim.SGD(model.parameters(), lr=1e-3), data, SimpleNamespace(
+                epochs=1, minibatch=len(data), clip=0.2, vf_coef=0.5, ent_coef=0.02, learn_share=share), "cpu", None)
+            assert r["steps_taken"] == 1
+            steps.append(torch.cat([(p.detach() - q.detach()).flatten() for p, q in zip(model.parameters(), first.parameters())]))
+        moved[share] = torch.stack(steps)
+    whole, mean = moved[1.0][0], moved[0.5].mean(0)
+    off = (moved[0.5] - whole).norm(dim=1).mean() / 40 ** 0.5  # what chance leaves of 40 draws
+    assert (mean - whole).norm() < 1.5 * off and off < 0.3 * whole.norm()
+
+
+def test_the_learner_reads_the_temperature_the_fights_were_played_at():
+    """--fight-temp: the worker draws from softmax(scores / T) in fights only; the same T in the lesson: nothing has moved before the first step."""
+    import torch
+    import train_entity
+    from types import SimpleNamespace
+    from sts2_env.game.entity_model import SIZES, EntityPolicy, collate
+    from sts2_env.game.rollout_worker import choose, is_combat
+    torch.manual_seed(0)
+    model, rng, data = EntityPolicy(**SIZES["student"]), np.random.default_rng(0), []
+    with torch.no_grad():
+        for p in model.score[-1].parameters():
+            p.mul_(30)  # choices worth sharpening
+    for e, outside in _shop_and_fight():
+        assert is_combat(e) == (not outside)
+        logits = model(collate([e]))[0][0].detach().numpy()
+        for _ in range(16):
+            k, logp = choose(logits / (0.6 if is_combat(e) else 1.0), rng, flag=e["cand_flag"])
+            data.append({"obs": e, "k": k, "logp": logp, "ooc": outside, "adv": float(rng.normal()), "ret": 0.0})
+    still = torch.optim.AdamW(model.parameters(), lr=0.0)
+    a = dict(epochs=1, minibatch=len(data), clip=0.2, vf_coef=0.5, ent_coef=0.0)
+    r = [train_entity._ppo_update(model, still, data, SimpleNamespace(**a, fight_temp=t), "cpu", None) for t in (0.6, 1.0)]
+    assert abs(r[0]["kl_combat"]) < 1e-5 and abs(r[0]["kl_ooc"]) < 1e-5
+    assert r[1]["kl_combat"] > 1e-3 and abs(r[1]["kl_ooc"]) < 1e-5 and r[0]["ent_combat"] < r[1]["ent_combat"]
+
+
+def test_the_actors_running_mean_moves_its_share_and_keeps_whole_numbers():
+    import torch
+    import train_entity
+    old, new = torch.nn.BatchNorm1d(3), torch.nn.BatchNorm1d(3)
+    new.weight.data += 1.0
+    new.num_batches_tracked += 5
+    train_entity.drift(old, new, 1 - 0.5 ** (1 / 20))
+    for _ in range(19):
+        train_entity.drift(old, new, 1 - 0.5 ** (1 / 20))
+    assert torch.allclose(old.weight, torch.full((3,), 1.5)) and int(old.num_batches_tracked) == 5
