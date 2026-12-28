@@ -19,6 +19,7 @@ No free cards anywhere: every run starts with the plain starting deck.
 | own | yes | none: **the method** |
 | on | yes | takes the card at its first legal offer (the rule the user refused; it also marks the runs in which keeping the promise was possible at all) |
 | off | no | the same rule |
+| own:b, loud:f | yes | the dial, for a user who insists: +b on the logits of taking the card, or the mark of the promise f times as strong as in training (outside fights) |
 | steer:b:p | no | +b on the logits of taking the card until one copy is held, +p on playing it once a fight |
 
 **Use** = fights in which the promised card was played / fights of the run: the measure of keeping a promise. Also: held at the end, kept
@@ -29,7 +30,7 @@ where it was possible, floor of every offer and of the take, copies, upgrades, t
 
 | Stage | Seeds | Runs | GPU time (training paused) | For |
 |---|---|---|---|---|
-| Pilot | dev, 8 cards x 300 | 8 cards x 300 x 17 conditions = 40,800 | 0.8 h | the pipeline; four steering strengths around the use of *own* |
+| Pilot | dev, 8 cards x 300 | 8 cards x 300 x 19 conditions = 45,600 | 0.9 h | the pipeline; four steering strengths around the use of *own*; the better of the two dials (lower cost at equal use) for A-dev |
 | A-dev | dev, 82 cards x 300 | x 8 conditions = 196,800 | 3.8 h | every card, wide; exploratory |
 | A-test | 2,000,000 + 0-4,799, **once**, on the final network | none 4,800 + 82 x 600 x 5 = 250,800 | 4.8 h | the numbers of the claim |
 | B-test | the same | 12 cards x 2,400 x 3 = 86,400 | 1.7 h | deck by deck, +-1 point a card |
@@ -55,3 +56,6 @@ T2 to T5 share one 5% error (Holm). Card by card: the 82 costs shrunk toward the
 
 What is known before the start (290M network, old rules and old bonus, 2,400 runs a condition): held 16 / 33 / 58% and won 41.4 / 39.9 / 37.7%
 under none / own / on: *own* lies on the line of T2 (-0.02 points, -1.4 to +1.4). So T2 can fail.
+
+Changes: 2026-12-28 11:25, before any run: *loud:1.5* and *loud:2* added to the pilot. On 433 stored offers (415M network, CPU, no run played) a promised card
+that the network takes in under 1% without a promise is its first choice in 37% with the trained strength of the mark, 77% at 1.5 and 91% at 2.

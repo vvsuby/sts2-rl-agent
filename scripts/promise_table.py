@@ -34,7 +34,7 @@ def load(path, look=None):
 def rows(runs, none, cond, cards=None):
     """One row a run: seed, cost, use, held, ever, feasible, held without a promise, use without a promise."""
     out = []
-    rule = "on" if cond.startswith("own") or cond == "on" else "off"
+    rule = "on" if cond.split(":")[0] in ("own", "on", "loud") else "off"
     for (s, card, c), r in runs.items():
         if c != cond or s not in none or (cards and card not in cards):
             continue

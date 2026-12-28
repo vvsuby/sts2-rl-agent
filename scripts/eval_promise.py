@@ -6,6 +6,7 @@ beside the same seeds without a promise (scripts/promise_table.py).
 Conditions (the card is named in all of them but "none"; in every one the network plays, greedily):
     none         no promise: one run a seed, the measure for all others
     own[:B]      the network sees the promise (entities.COMMIT) and chooses; B is added to the scores of taking the card, as in steer
+    loud:F       as own, with the promise F times as strong as in training (outside fights; in fights as trained)
     on           it sees the promise, and the card is taken at the first offer where it can be had
     off          the same rule, but the network is not told
     steer:B[:P]  the network is not told; B is added to the scores of the actions that take or buy the card until the deck has held
@@ -49,6 +50,7 @@ def takes(s: dict, cmds: list[dict], card: str) -> list[int]:
 
 
 def run(jobs, asc, rules, think):
+    from sts2_env.game.entities import COMMIT
     from sts2_env.game.env import STS2GameEnv
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
                       stall_turns=int(os.environ.get("STS2_STALL", 0)))
@@ -58,10 +60,11 @@ def run(jobs, asc, rules, think):
         seed, card, cond = job.split("|")
         kind, *nums = cond.split(":")
         take, play = ([float(x) for x in nums] + [0.0, 0.0])[:2]
-        if kind in ("on", "off"):
-            take = 1e4
+        loud = take if kind == "loud" else 1.0
+        if kind in ("on", "off", "loud"):
+            take = 0.0 if kind == "loud" else 1e4
         env.reset(options={"run_seed": seed, "next_run_seed": following and following.split("|")[0],
-                           **({"commit": [card]} if kind in ("own", "on") else {})})
+                           **({"commit": [card]} if kind in ("own", "on", "loud") else {})})
         fights, in_fight, now, plays, offers, held = 0, False, set(), Counter(), [], None
         while True:
             s, legal, fight = env._state or {}, env._legal(), env._in_combat
@@ -69,6 +72,9 @@ def run(jobs, asc, rules, think):
                 fights, now = fights + 1, set()
             in_fight = fight
             e = env.entities()
+            if loud != 1 and not fight:
+                e["tok_num3"] = e["tok_num3"].copy()
+                e["tok_num3"][:, COMMIT] *= loud
             if len(e["cand_action"]) == 0:
                 action = int(np.flatnonzero(env.action_masks())[0])
             else:
