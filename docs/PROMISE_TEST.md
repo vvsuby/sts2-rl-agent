@@ -76,3 +76,17 @@ Why: the question is whether the instruction carries over to a card that never h
 (50M decisions of its own). T4 is read right after the teaching: gain = use with the promise less use without it, on the same seeds, a card's mean over 300 runs; the four groups count equally;
 ratio = new cards / trained cards of their groups (`scripts/promise_table.py --hold-out configs/promise_hold_out.json`, which also says how often 16 cards drawn at random
 would look as low). Only if the trained cards gain less than half of what they gain in the final network has the pupil not learned the mark: then 10M more, once.
+
+2026-12-28 14:21, **after the pilot** (440M network, 8 cards x 300, 25 conditions, 58,200 runs, no engine error; the check passes: *own* = *on* in 99.9% of the runs in
+which the card never came, *none* = the look in all). What it showed: *own* cost 3.17 (+-1.0) points at 19.2% use, steering at the same use 2.05: 1.1 points cheaper (-0.9 to +3.1).
+Taken apart, the price of the trained promise was not the card but the promise itself: 3.2 (+-1.4) points in the 1,002 runs in which the card never came, and 1.8 (+-0.9) points
+for playing the card in 28 instead of 20% of the fights when the network sees the promise in fights (*on* against *on* with the mark hidden there). Decks of promised runs hold no more
+cards that fit the promised one than decks of the same card taken without a promise (-0.06 +-0.04 cards). So the method changes, for training from 440M on and for every run below:
+1. **When the promise is seen**: at a decision outside fights that offers the card, and outside fights while the deck holds it (`env._show_promise`). Never in a fight, never while the card is
+   still to be found. The rule for adopting this was written before its runs were read; the same 2,400 runs again, played by the unchanged network: *own* +0.8 (+-0.8) from hiding the wait, +0.9 (+-0.6) more from
+   hiding it in fights: cost 1.50 (+-0.7) points at 15.1% use, held at the end 41.5% as before. Steering at that use: 1.3 (+-0.65).
+2. **What is paid**: 0.12 a fight as before, win or lose, but half of it for holding the card and half if the fight saw it played, with the first decision behind the fight (`env._commit_pay`). Until now all of it
+   came with the play itself, which taught the network to play the card where another move was better. A fight's credit does not see the promise at all (`train_entity._promise_free_ends`).
+Consequences for the tests: the *Waiting* row holds by construction and is kept as a check of the pipeline; use falls for *own* and *on*, so the steering strengths are chosen anew on A-dev;
+*loud:F:G* and *on:F:G* (the mark F times as strong outside fights, G times in them) were added for these runs, G has no effect any more. T1 as it stands today is not met.
+

@@ -417,6 +417,7 @@ class STS2GameEnv(gymnasium.Env):
         self._state: dict | None = None
         self._episode_ended = False
         self.commit: tuple[str, ...] = ()  # the run's committed cards (reset option "commit")
+        self._shown: tuple[str, ...] = ()  # those of them the network sees now (_show_promise)
         self.practice = False  # the run is one fight, judged on its own (reset option "practice", _practice_reward)
 
     # ------------------------------------------------------------------ API
@@ -470,14 +471,15 @@ class STS2GameEnv(gymnasium.Env):
             if r.get("type") != "ok":
                 raise GameEngineError(f"set_player failed: {r}")
             state = {**state, "player": r["player"]}
-        if os.environ.get("STS2_TOKENS") == "1":  # the engine makes the observation of a fight (entities.from_engine)
-            self._tell({"cmd": "observe", "commit": list(opts.get("commit") or ()), "ascension": self.ascension_level})
-        # options={"commit": ["RUPTURE"]}: the run is committed to these cards (12-22): the policy sees them
-        # (entities.COMMIT) and each fight that plays one pays SHAPING_COMMIT_BONUS once per card.
+        # options={"commit": ["RUPTURE"]}: the run is committed to these cards (12-22): the policy sees them when it
+        # matters (_show_promise) and each fight that plays one pays SHAPING_COMMIT_BONUS once per card.
         self.commit = tuple(opts.get("commit") or ())
+        self._shown = self._held = ()
+        if os.environ.get("STS2_TOKENS") == "1":  # the engine makes the observation of a fight (entities.from_engine)
+            self._tell({"cmd": "observe", "commit": [], "ascension": self.ascension_level})
         self._commit_start = set(self.commit) <= set(opts.get("start_cards") or ()) and not loaded  # (partners may be given without them)
         self._commit_paid: set[str] = set()  # committed cards already paid for in this fight
-        self._commit_n = Counter()  # fights, paid
+        self._commit_n, self._commit_due = Counter(), 0.0  # fights, paid; what the last fight earned (_commit_pay)
 
         self._step_count = 0
         self._episode_ended = self._is_over = self._won = self._timed_out = self._stalled = False
@@ -777,22 +779,27 @@ class STS2GameEnv(gymnasium.Env):
         return name if name in self.commit else None
 
     def _commit_pay(self, played: str | None, was_in_combat: bool) -> float:
-        """SHAPING_COMMIT_BONUS for a committed card *played* in this step: once per card and fight."""
+        """SHAPING_COMMIT_BONUS for each fight and committed card: half of it if the deck holds the card, half if the fight
+        saw it *played*. It is paid with the first step behind the fight: it teaches what to take, to keep and to build
+        around, not to play the card where another move is better (until 12-28 the play itself was paid; _show_promise)."""
+        due = 0.0 if was_in_combat else self._commit_due
+        self._commit_due -= due
         if self._in_combat and not was_in_combat:  # a new fight: each committed card can pay again
             self._commit_paid.clear()
             self._commit_n["fights"] += 1
-        if not played or self._engine_error is not None or played in self._commit_paid:
-            return 0.0
-        self._commit_paid.add(played)
-        self._commit_n["paid"] += 1
-        return self.R.SHAPING_COMMIT_BONUS if self.reward_shaping else 0.0
+        if played and self._engine_error is None and played not in self._commit_paid:
+            self._commit_paid.add(played)
+            self._commit_n["paid"] += 1
+        if was_in_combat and not self._in_combat and self._engine_error is None:
+            self._commit_due = self.R.SHAPING_COMMIT_BONUS / 2 * (len(self._held) + len(self._commit_paid & {*self._held})) if self.reward_shaping else 0.0
+        return due
 
     def entities(self, packed: bool = False) -> dict:
         """Token view of the current decision, one candidate per legal action (game/entities.py)."""
         if self._state and "tokens" in self._state:  # never from the text: the engine left out what it gave as numbers
             e = from_engine(self._state)
             return e if packed else unpacked(e)
-        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self.commit, packed)
+        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self._shown, packed)
 
     def action_masks(self) -> np.ndarray:
         mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)
@@ -903,8 +910,21 @@ class STS2GameEnv(gymnasium.Env):
             if len(s.get(key) or []) > size:
                 self._stats[f"over_capacity:{d}"] += 1
         self._attach_v3(s)
+        if self.commit:
+            self._show_promise(s)
         self._state = s
         self._save_at_boss(s)
+
+    def _show_promise(self, s: dict) -> None:
+        """Which committed cards the network is told of (entities.COMMIT): outside fights those the deck holds and those on
+        offer, in a fight none. Until 12-28 it was told of all of them all the time. Measured on the 440M network (8 cards x
+        300 runs): in 1,002 runs in which the card never came the bare promise cost 3.2 +-1.4 points of wins, and shown in
+        fights it had the card played in 28 instead of 20% of them for 1.8 +-0.9 points."""
+        self._shown = ()
+        if not self._in_combat:
+            bare = lambda cards: {str(c.get("id") or "").split(".", 1)[-1] for c in cards or []}
+            held, offered = bare((s.get("player") or {}).get("deck")), bare([*(s.get("cards") or []), *(c for b in s.get("bundles") or [] for c in b.get("cards") or [])])
+            self._held, self._shown = tuple(c for c in self.commit if c in held), tuple(c for c in self.commit if c in held | offered)
 
     def _attach_v3(self, s: dict) -> None:
         """Observation v3 extras on the state: card selection purpose, route summaries (entities.py)."""

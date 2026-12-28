@@ -1276,36 +1276,90 @@ def test_commitment_flag_changes_nothing_until_its_weights_are_learned():
         assert all(torch.equal(a, b) for a, b in zip(m(collate([x])), m(collate([y]))))
 
 
-def test_commitment_pays_once_per_card_and_fight(tmp_path):
-    """SHAPING_COMMIT_BONUS: the first play of each committed card in a fight pays, the next ones do not; a new
-    fight pays again; other cards, a failed play and shaping off pay nothing."""
+def test_a_promise_is_paid_behind_the_fight(tmp_path):
+    """SHAPING_COMMIT_BONUS: half for each committed card the deck holds, half for each one the fight saw played (once), with
+    the first step outside the fight; nothing in a fight, for other cards, for a failed play or with shaping off."""
     from collections import Counter
 
     from sts2_env.game.env import STS2GameEnv
     dll = tmp_path / "src/Sts2Headless/bin/Debug/net9.0/Sts2Headless.dll"
     dll.parent.mkdir(parents=True)
     dll.touch()  # no engine is started: only the constructor runs
-    env = STS2GameEnv(cli_dir=tmp_path, reward_shaping=True, rewards={"SHAPING_COMMIT_BONUS": 0.06})
-    env.commit, env._commit_paid, env._commit_n, env._engine_error = ("RUPTURE", "ANGER"), set(), Counter(), None
+    env = STS2GameEnv(cli_dir=tmp_path, reward_shaping=True, rewards={"SHAPING_COMMIT_BONUS": 0.12})
+    env.commit, env._commit_paid, env._commit_n, env._commit_due, env._engine_error = ("RUPTURE", "ANGER"), set(), Counter(), 0.0, None
     env._state = {"hand": [{"id": "CARD.RUPTURE", "index": 0}, {"id": "CARD.ANGER", "index": 1}, {"id": "CARD.BASH", "index": 2}]}
     play = lambda k: env._committed_play({"action": "play_card", "args": {"card_index": k}})
     assert (play(0), play(1), play(2)) == ("RUPTURE", "ANGER", None)
     assert env._committed_play({"action": "end_turn"}) is None
-    env._in_combat = True
-    assert env._commit_pay(None, was_in_combat=False) == 0.0  # the step that enters the fight
-    assert env._commit_pay("RUPTURE", True) == pytest.approx(0.06)
-    assert env._commit_pay("RUPTURE", True) == 0.0  # once per fight
-    assert env._commit_pay("ANGER", True) == pytest.approx(0.06)
-    env._in_combat = False
-    assert env._commit_pay(None, True) == 0.0
-    env._in_combat = True
-    assert env._commit_pay(None, False) == 0.0  # the next fight ...
-    assert env._commit_pay("RUPTURE", True) == pytest.approx(0.06)  # ... pays again
-    env._engine_error = "x"
-    assert env._commit_pay("ANGER", True) == 0.0
-    assert env._commit_n == Counter(fights=2, paid=3)
-    env.reward_shaping, env._engine_error = False, None
-    assert env._commit_pay("ANGER", True) == 0.0
+
+    def fight(held, plays, error=None):
+        """The rewards of the steps: into the fight, each play, the last blow, the first step outside, the next."""
+        env._held, env._in_combat, out = held, True, []
+        out.append(env._commit_pay(None, False))
+        for c in plays:
+            env._engine_error = error
+            out.append(env._commit_pay(c, True))
+        env._engine_error, env._in_combat = None, False
+        return [*out, env._commit_pay(None, True), env._commit_pay(None, False), env._commit_pay(None, False)]
+    assert fight(("RUPTURE",), ["RUPTURE", "RUPTURE"]) == pytest.approx([0, 0, 0, 0, 0.12, 0])  # held and played: the whole bonus, once
+    assert fight(("RUPTURE",), []) == pytest.approx([0, 0, 0.06, 0])  # held only
+    assert fight((), []) == pytest.approx([0, 0, 0, 0])
+    assert fight((), ["ANGER"]) == pytest.approx([0, 0, 0, 0, 0])  # a copy made in the fight is not the deck's
+    assert fight(("RUPTURE", "ANGER"), ["ANGER"]) == pytest.approx([0, 0, 0, 0.18, 0])
+    assert fight(("ANGER",), ["ANGER"], error="x") == pytest.approx([0, 0, 0, 0.06, 0])
+    assert env._commit_n == Counter(fights=6, paid=3)
+    env.reward_shaping = False
+    assert fight(("ANGER",), ["ANGER"]) == pytest.approx([0] * 5)
+
+
+def test_a_promise_is_shown_at_offers_and_once_held_but_not_in_fights(tmp_path):
+    from sts2_env.game.env import STS2GameEnv
+    dll = tmp_path / "src/Sts2Headless/bin/Debug/net9.0/Sts2Headless.dll"
+    dll.parent.mkdir(parents=True)
+    dll.touch()  # no engine is started: only the constructor runs
+    env = STS2GameEnv(cli_dir=tmp_path)
+    env.commit, env._held = ("RUPTURE", "ANGER"), ()
+    cards = lambda *names: [{"id": "CARD." + n} for n in names]
+
+    def shown(*deck, fight=False, **s):
+        env._in_combat = fight
+        env._show_promise({"player": {"deck": cards(*deck)}, **s})
+        return env._shown, env._held
+    assert shown("BASH") == ((), ()) and shown("BASH", cards=cards("RUPTURE", "BASH")) == (("RUPTURE",), ())
+    assert shown("BASH", bundles=[{"cards": cards("ANGER")}, {"cards": cards("BASH")}]) == (("ANGER",), ())
+    assert shown("BASH", "RUPTURE") == (("RUPTURE",), ("RUPTURE",))
+    assert shown(fight=True, cards=cards("ANGER")) == ((), ("RUPTURE",))  # what the deck holds is still known, for the payment
+    assert shown("BASH", cards=cards("ANGER")) == (("ANGER",), ())  # given away
+
+
+def test_a_promise_stays_out_of_the_credit_of_fights():
+    """_promise_free_ends and _gae: the last moves before a reward that offers the promised card get no credit for the offer."""
+    import copy
+    import sys
+    from contextlib import nullcontext
+    sys.path.insert(0, "scripts")
+    from train_entity import _gae, _promise_free_ends, flat
+    from sts2_env.game.entities import COMMIT
+    from sts2_env.game.rollout_worker import is_combat
+    torch.manual_seed(0)
+    model = EntityPolicy(**SIZES["student"])
+    torch.nn.init.normal_(model.num3.weight, std=1.0)  # a network that reacts to the mark
+    fight = next(e for e in (encode_entities(s, legal_actions(s)) for s in STATES.values()) if is_combat(e))
+    plain = next(e for e in (encode_entities(s, legal_actions(s)) for s in STATES.values()) if not is_combat(e))
+    marked = {**plain, "tok_num3": np.array(plain["tok_num3"], copy=True)}
+    marked["tok_num3"][0, COMMIT] = 1.0
+
+    def run(behind):
+        obs = [fight, fight, behind, fight]
+        with torch.no_grad():
+            v = model(collate(obs))[1].tolist()
+        tr = {0: [{"obs": o, "combat": o is fight, "reward": 0.1, "done": False, "value": x} for o, x in zip(obs, v)]}
+        n = _promise_free_ends(model, tr, flat(obs, torch.device("cpu")), nullcontext())
+        return n, v, _gae(copy.deepcopy(tr), {0: 0.0}, 1.0, 0.95, cut=True)
+    (n0, v0, a), (n1, v1, b) = run(plain), run(marked)
+    assert (n0, n1) == (0, 1) and abs(v0[2] - v1[2]) > 1e-3
+    assert [t["adv"] for t in a[:2]] == pytest.approx([t["adv"] for t in b[:2]], abs=1e-4)  # the fight does not see it
+    assert a[2]["adv"] != pytest.approx(b[2]["adv"], abs=1e-3)  # the decision behind it does
 
 
 def test_adam_and_muon_are_one_optimizer_to_the_trainer(tmp_path):

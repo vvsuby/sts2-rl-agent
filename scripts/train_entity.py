@@ -36,7 +36,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from sts2_env.game.entities import KEEP_ALIVE, NUMS
+from sts2_env.game.entities import COMMIT, KEEP_ALIVE, NUMS
 from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, in_fight, mixed_log_softmax,
                                         n_params, raised, to_card)
 from sts2_env.game.rollout_worker import OPTION, OPTIONS, flatten, is_combat
@@ -678,6 +678,30 @@ def _priv_values(model, trajs, obs: Flat, amp, n: int = 1024) -> dict:
     return {"priv_steps": len(ids), "priv_dv": dv / max(len(ids), 1)}
 
 
+def _promise_free_ends(model, trajs, obs: Flat, amp, n: int = 1024) -> int:
+    """A promise stays out of the fights (env._show_promise), so the value in which a fight's credit ends (_gae with *cut*),
+    that of the first decision behind it, is taken without the promise's mark: t["plain"]. Else the promised card among the
+    rewards (+0.63 on average, 440M network, 150 offers) would count for the last moves of the fight before it."""
+    steps, first = [], []
+    for tr in trajs.values():
+        first += [len(steps) + k for k in range(1, len(tr)) if tr[k - 1]["combat"] and not tr[k]["combat"] and not tr[k - 1]["done"]]
+        steps += tr
+    model.eval()
+    marked = 0
+    with torch.no_grad(), amp:
+        for i in range(0, len(first), n):
+            part = np.array(first[i:i + n])
+            b = obs.batch(part)
+            on = (b["tok_num3"][..., COMMIT] != 0).any(1).cpu().numpy()
+            if on.any():
+                b["tok_num3"] = b["tok_num3"].clone()
+                b["tok_num3"][..., COMMIT] = 0
+                for j, v in zip(part[on], model(b)[1].float().cpu().numpy()[on]):
+                    steps[j]["plain"] = float(v)
+                marked += int(on.sum())
+    return marked
+
+
 def _gae(trajs, last_values, gamma, lam, cut=False):
     """Flatten trajectories with advantages and returns. *cut* (--cut-fights, as AlphaDefect does): a fight's credit ends with
     the fight, in the value of the first decision behind it. Without it the luck of the rewards and of the next fight
@@ -686,15 +710,17 @@ def _gae(trajs, last_values, gamma, lam, cut=False):
     out = []
     for i, tr in trajs.items():
         adv, nxt, fight = 0.0, last_values[i], True  # fight: the decision behind this one belongs to a fight
+        end = nxt  # its value in the eyes of a fight (_promise_free_ends)
         for t in reversed(tr):
             nonterm = 0.0 if t["done"] else 1.0
             if cut and t["combat"] and not fight:
-                adv = 0.0
+                adv, nxt = 0.0, end
             fight = t["combat"]
             delta = t["reward"] + gamma * nxt * nonterm - t["value"]
             adv = delta + gamma * lam * nonterm * adv
             t["adv"], t["ret"] = adv, adv + t["value"]
             nxt = t["value"]
+            end = t.get("plain", nxt)
         out += tr
     return out
 
@@ -1280,6 +1306,8 @@ def ppo(a) -> None:
                 _boss_labels(trajs)
             priv = _priv_values(model, trajs, obs, amp) if getattr(a, "priv_critic", False) else {}
             cut = getattr(a, "cut_fights", False)
+            if cut and getattr(a, "commit_frac", 0):
+                priv["promised_ends"] = _promise_free_ends(model, trajs, obs, amp)
             credit = ((lambda tr, end: _gae_two_chains(tr, end, a.gamma, a.lam, a.lam_ooc, a.lam_pick, cut, a.lam_fight)) if getattr(a, "ooc_chain", False)
                       else (lambda tr, end: _gae(tr, end, a.gamma, a.lam, cut)))
             data, judged = _critic_credit(critic, trajs, last, obs, amp, credit, a.critic_judge, a.critic_teach) if critic else (credit(trajs, last), {})
