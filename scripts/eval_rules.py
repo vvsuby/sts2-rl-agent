@@ -103,12 +103,15 @@ def play(seeds, asc, rules, think, search=None):
         env.reset(options={**({"load_save": seed, "run_seed": "0"} if seed.endswith(".save") else {"run_seed": seed, "next_run_seed": following}),
                            **({"start_cards": start} if start else {}),
                            **({"commit": [commit[int(seed) % len(commit)]] if each else commit} if commit else {})})
-        used = Counter()
+        used, bosses, foes = Counter(), {}, []
         if search:
             keep_room_saves(env)
             before, before_r = dict(finder.stats), Counter(finder.reasons)
         while True:
             s, legal = env._state or {}, env._legal()
+            c = s.get("context") or {}
+            bosses[c.get("act")] = [c[b]["id"] for b in ("boss", "second_boss") if (c.get(b) or {}).get("id")]
+            foes = s.get("enemies") or foes
             e = env.entities()
             if len(e["cand_action"]) == 0:
                 action = int(np.flatnonzero(env.action_masks())[0])
@@ -128,6 +131,7 @@ def play(seeds, asc, rules, think, search=None):
                "engine_error": info["engine_error"] or None, "stalled": info["stalled"], "deck": len(p.get("deck") or []),
                "upgraded": sum(bool(c.get("upgraded")) for c in p.get("deck") or []), "relics": len(p.get("relics") or []),
                "cards": [c.get("id", "?") + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []],
+               "bosses": bosses, "lost_to": None if info["player_won"] else sorted(x.get("name") or "?" for x in foes),  # the last ones met
                **({"search": {k: v - before[k] for k, v in finder.stats.items()}, "failed_copies": dict(finder.reasons - before_r)} if search else {}),
                **{k: v for k, v in info.items() if k.startswith("commit")}, **({"promised": list(env.commit)} if env.commit else {})}
         seed = following
