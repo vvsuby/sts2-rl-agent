@@ -316,6 +316,7 @@ def replay(model, env, seed: str, commit=()) -> tuple[list[str], dict, list[dict
     held = None  # relic and potion ids held after the last decision: what changes is shown where it happens
     moved = None  # (out index, state) of the last combat move: its effect is read from the next state
     got_at = {}  # promised card -> the floor it came on
+    bossed = Counter()  # act -> its boss rooms so far
 
     def offer(c: dict) -> str:
         """A card or relic on offer, and what the promise makes of it."""
@@ -351,7 +352,8 @@ def replay(model, env, seed: str, commit=()) -> tuple[list[str], dict, list[dict
             room = ROOM.get(ctx.get("room_type"), ctx.get("room_type"))
             if out:
                 out.append("</ul></details>")
-            boss = ctx.get("boss") or {}
+            bossed[ctx.get("act")] += ctx.get("room_type") == "Boss"
+            boss = ctx.get("second_boss" if bossed[ctx.get("act")] > 1 else "boss") or {}  # Ascension 10 ends with two
             boss = _table("encounters").get(f"{boss.get('id')}.title") or boss.get("name")
             out.append(f"<details open><summary><b>Floor {env.total_floor}</b>, act {ctx.get('act')}, {room}"
                        + (f" ({html.escape(boss)})" if boss and ctx.get("room_type") == "Boss" else "")

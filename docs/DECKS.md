@@ -1,8 +1,8 @@
 # Deck guide
 
-Six common Ironclad decks, their key cards, and the cards and relics that have synergy with them. The selection of decks follows the [archetypes on Spire Codex](https://spire-codex.com/archetypes) and the [Ironclad guide on finalboss.io](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad). All win rates and scores come from runs of the agent in this repository.
+Six common Ironclad decks, their key cards, and the cards and relics that have synergy with them. The selection of decks follows the [archetypes on Spire Codex](https://spire-codex.com/archetypes) and the [Ironclad guide on finalboss.io](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad). All win rates and scores come from runs of the agent in this repository. The example decks are won runs of the published model with that key card. `scripts/battle_log.py --card NAME --seed SEED` plays them again.
 
-| Key card | Game plan | Win rate | Highest synergy | Share of decks |
+| Key card | Game plan | Win rate | Card with the highest synergy | Share of decks |
 |---|---|---|---|---|
 | [Dominate](#dominate) | Stack Vulnerable, then turn it into Strength | 50% | Offering +2.8 | 18% |
 | [Barricade](#barricade) | Keep adding Block that no longer expires | 59% | Cascade +3.8 | 9% |
@@ -19,14 +19,14 @@ The synergy score is the win rate a card adds to a deck with the key card minus 
 
 The scores are computed from 434,000 training runs that reached the bosses of Act 3. Runs are compared with runs from the same phase of training and with a similar number of cards and relics. Scores of rare combinations are shrunk towards zero, and combinations with fewer than 400 runs are left out. The code is in [scripts/synergy.py](../scripts/synergy.py).
 
-As a check, the runs were split into two halves. The 30 card pairs with the highest scores in one half averaged 4.3 points there and 4.6 points in the other half; the other way round it was 3.8 and 3.8. The results also agree with human runs on Spire Codex: over 23 pairs, the correlation is 0.83 for win rates and 0.66 for synergy scores.
+As a check, the runs were split into two parts of 309,000 and 125,000 runs. For the 30 card pairs with the highest scores in one part, the difference before the reduction for noise was 4.7 points there and 4.1 points in the other part. The other way round it was 5.4 and 3.7. The results also agree with human runs on Spire Codex. Over 23 pairs of a key card and a second card, the win rates of human runs, compared within each key card, correlate with the win rates of the agent (0.82) and with its synergy scores (0.66).
 
 Two limitations apply to all numbers on this page except the [last section](#results-by-key-card):
 
-- Training runs contain random moves, so the win rates are lower than the actual strength of the agent. They are meant for comparing cards with each other.
+- The win rates come from training runs with random moves and from earlier versions of the network, and count only runs that reached the bosses of Act 3. They are meant for comparing cards with each other, not as the strength of the agent.
 - The data is observational. A card can look good because it was picked in runs that were already going well.
 
-In the figures, red bars are cards and relics that raise the win rate of the deck and have a synergy score of at least 1. Blue bars are those that help less than they do in other decks.
+Red bars in the figures are cards and relics with a synergy score of at least 1 that raise the win rate of the deck by at least 1 point. Blue bars have a score of −1 or less and raise it by less than 1 point. At most six cards and four relics are shown in red, and four in blue.
 
 ## Dominate
 
@@ -34,9 +34,9 @@ In the figures, red bars are cards and relics that raise the win rate of the dec
 
 Dominate applies 1 Vulnerable and then gives Strength equal to the Vulnerable on the target. Against an enemy with 3 Vulnerable it gives 4 Strength for the rest of the fight. It exhausts when played, so it is best saved until Bash, Uppercut or similar cards have stacked as much Vulnerable as possible.
 
-The deck needs enough sources of Vulnerable. Without any besides Bash, decks with Dominate win 40%, less than decks without it (45%). With three or four they reach 52%, and more than that adds little. Among these cards Uppercut does well (46% → 54%), while decks with Tremble win less often than those without (51% → 47%).
+The deck needs enough sources of Vulnerable. Without any besides Bash, decks with Dominate win 40%, less than decks with neither (45%). With three or four they reach 52%, and more than that adds little. Decks with Uppercut win more often (46% → 54%) and decks with Tremble less often (51% → 47%), but these cards make the same difference in other decks, so they show no synergy.
 
-The cards with the highest synergy, Offering, Mangle and Impervious, have nothing to do with Vulnerable. Offering provides 2 Energy and 3 cards, which allows applying Vulnerable and playing Dominate in the same turn. Mangle lowers the enemy's Strength by 10 for a turn and Impervious gives 30 Block. Both probably make up for the lack of defense, which [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) also name as the weakness of this deck. Decks with Shockwave, which makes all enemies Vulnerable, win 56%.
+Offering, Mangle and Impervious are among the cards with the highest synergy although they have nothing to do with Vulnerable. Offering provides 2 Energy and 3 cards, which allows applying Vulnerable and playing Dominate in the same turn. Mangle lowers the enemy's Strength by 10 for a turn and Impervious gives 30 Block. Both probably make up for the lack of defense, which [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) also name as the weakness of this deck. Decks with Shockwave, which makes all enemies Vulnerable, win 56%.
 
 Unsettling Lamp doubles the effect of the first debuff card in each fight. If that card is Bash, it applies 4 Vulnerable instead of 2, and Dominate gives more Strength.
 
@@ -69,12 +69,13 @@ Unsettling Lamp doubles the effect of the first debuff card in each fight. If th
 <details>
 <summary>Example of a winning deck</summary>
 
-35 cards, 20 relics. Final bosses: Queen, then Test Subject. Seed 1002890.
+31 cards, 20 relics. Dominate was taken on floor 33. Final bosses: Aeonglass, then Test Subject. Seed 1002236.
 
-- Attacks (19): 4 Strike, Strike+, Fiend Fire, Stomp, Perfected Strike, Anger+, Uppercut+, Unrelenting, Break+, Thunderclap+, Exterminate, Flash of Steel, Sword Boomerang+, Pommel Strike+, Iron Wave, Pillage+
-- Skills (11): 3 Defend, Dominate+, Shrug It Off, Shockwave+, Rage, Offering, Shrug It Off+, Impervious, Taunt+
-- Powers (3): Inflame+, Pyre+, Cruelty+
-- Other (2): Ascender's Bane, Clumsy
+- Attacks (10): 2 Strike, 3 Strike+, Anger+, Break+, Go for the Eyes, Mangle+, Pommel Strike+
+- Skills (15): Defend, Compact+, Dominate+, Expect a Fight, Finesse+, Flame Barrier+, Offering+, 2 Shrug It Off, 3 Shrug It Off+, Supercritical+, 2 Taunt+
+- Powers (5): Cruelty, Cruelty+, 2 Inflame+, Unmovable
+- Other (1): Ascender's Bane
+- Relics: Burning Blood, Lost Coffer, Parrying Shield, Anchor, Toxic Egg, Centennial Puzzle, Archaic Tooth, Bag of Marbles, Shuriken, Gremlin Horn, Oddly Smooth Stone, Whetstone, Delicate Frond, Meal Ticket, The Courier, Lasting Candy, Lantern, Bronze Scales, Pantograph, Red Mask
 
 </details>
 
@@ -121,12 +122,13 @@ Sturdy Clamp is not worth taking here. It keeps up to 10 Block between turns and
 <details>
 <summary>Example of a winning deck</summary>
 
-36 cards, 16 relics. Final bosses: Test Subject, then Aeonglass. Seed 1002381.
+38 cards, 21 relics. Barricade was taken on floor 13. Final bosses: Queen, then Aeonglass. Seed 1002775.
 
-- Attacks (15): 4 Strike, Strike+, Bash, Headbutt+, Perfected Strike+, Pommel Strike+, Dramatic Entrance, 2 Mangle, Iron Wave+, Fisticuffs, Body Slam+
-- Skills (14): Defend, 3 Taunt+, Drum of Battle, Rage+, Shrug It Off, Panic Button, Dominate+, Battle Trance+, Stoke+, Taunt, Second Wind+, Evil Eye
-- Powers (6): Demon Form+, Stone Armor+, Barricade, Unmovable, Aggression+, Crimson Mantle+
+- Attacks (13): Bash, 4 Strike, 2 Strike+, Bully, Iron Wave, Omnislice, Perfected Strike+, Tear Asunder, Uppercut
+- Skills (17): 5 Defend, Cascade+, Dominate, Havoc+, Offering, Rage, Shockwave+, 5 Shrug It Off, Stoke+
+- Powers (7): Aggression, Barricade+, Crimson Mantle+, Demon Form+, Inflame, Stone Armor, Unmovable+
 - Other (1): Ascender's Bane
+- Relics: Burning Blood, Large Capsule, White Star, Gorget, Kusarigama, Planisphere, Whetstone, Pantograph, Nutritious Soup, Ghost Seed, Ripple Basin, Captain's Wheel, Amethyst Aubergine, Book of Five Rings, Diamond Diadem, Ornamental Fan, Tungsten Rod, Venerable Tea Set, Akabeko, Lantern, Happy Flower
 
 </details>
 
@@ -138,11 +140,11 @@ Feel No Pain gives 3 Block whenever a card is exhausted. It needs other cards th
 
 Stoke fits it best. It exhausts the whole hand and replaces it with the same number of random cards. With four cards in hand, that is 12 Block and four new cards at once. Decks with Stoke win 61% instead of 49%. Havoc, which plays the top card of the draw pile and exhausts it, also helps.
 
-The best relics are Game Piece, which draws a card whenever a Power is played, and Mummified Hand, which makes a card in hand free whenever a Power is played. Decks with Mummified Hand win 63%.
+The relics with the highest synergy are Game Piece, which draws a card whenever a Power is played, and Mummified Hand, which makes a card in hand free whenever a Power is played. Decks with Mummified Hand win 63%.
 
-Without any card that exhausts others, Feel No Pain brings nothing (49%, compared with 51% without it). With three such cards the win rate is 56%. As [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) point out, the cards needed to win the fight must not be exhausted along the way.
+Without any card that exhausts others, Feel No Pain brings nothing (49%, compared with 51% for decks with neither). With three such cards the win rate is 56%. As [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) point out, the cards needed to win the fight must not be exhausted along the way.
 
-Dark Embrace, which guides usually list with this card, appears in only about 660 runs because the agent rarely takes it. That is too few to judge it.
+Dark Embrace, which guides usually list with this card, is in only about 660 of these decks (2%), because the agent rarely takes it. That is too few to judge it.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_feel_no_pain_dark.svg"><img src="art/deck_feel_no_pain_light.svg" alt="Synergy scores for Feel No Pain and win rate by the number of cards that exhaust other cards" width="860"></picture>
 
@@ -168,12 +170,13 @@ Dark Embrace, which guides usually list with this card, appears in only about 66
 <details>
 <summary>Example of a winning deck</summary>
 
-35 cards, 18 relics. Final bosses: Aeonglass, then Queen. Seed 1000423.
+29 cards, 23 relics. Feel No Pain was taken on floor 30. Final bosses: Test Subject, then Queen. Seed 1003682.
 
-- Attacks (13): 2 Strike+, 3 Strike, Bash, Twin Strike+, Iron Wave+, Headbutt, Fight Me!+, 2 Pommel Strike+, Bolas
-- Skills (17): 2 Defend+, Defend, 2 Taunt+, 2 Infernal Blade+, Rage+, Impervious, Dark Shackles+, Shockwave+, 2 Havoc+, Stoke+, Battle Trance+, Shrug It Off+, Colossus+
-- Powers (3): Inflame+, Stone Armor+, Feel No Pain+
-- Other (2): Ascender's Bane, Greed
+- Attacks (8): Bash, 4 Strike, Strike+, Anger+, Pommel Strike+
+- Skills (13): 3 Defend, Battle Trance, 2 Colossus, Offering+, 2 Rage+, 2 Shrug It Off, Stoke+, Tremble+
+- Powers (6): Demon Form+, 2 Feel No Pain, Inflame+, Stone Armor, Vicious+
+- Other (2): Ascender's Bane, Clumsy
+- Relics: Burning Blood, Lost Coffer, Gremlin Horn, Mummified Hand, Pen Nib, Strawberry, Bowler Hat, Nutritious Soup, Strike Dummy, Regal Pillow, Bronze Scales, Game Piece, Candelabra, Chandelier, Sturdy Clamp, Signet Ring, Reptile Trinket, Gorget, Whetstone, Self-Forming Clay, Vajra, Burning Sticks, War Paint
 
 </details>
 
@@ -220,12 +223,13 @@ Other sources of Strength overlap with Demon Form. Brimstone, which gives Streng
 <details>
 <summary>Example of a winning deck</summary>
 
-31 cards, 20 relics. Final bosses: Aeonglass, then Queen. Seed 1002146.
+32 cards, 21 relics. Demon Form was taken on floor 15. Final bosses: Test Subject, then Aeonglass. Seed 1001763.
 
-- Attacks (17): 5 Strike, Bash, Bludgeon, Flash of Steel, 2 Uppercut+, Anger, Pommel Strike, Unrelenting, Tear Asunder, Mangle, Mad Science, Pommel Strike+
-- Skills (7): 3 Defend, Havoc+, 2 Colossus, Rage+
-- Powers (4): Demon Form+, 2 Stone Armor+, Unmovable+
-- Other (3): Ascender's Bane, Greed, Clumsy
+- Attacks (13): Bash, 3 Strike, Anger, Body Slam+, Cinder+, Fisticuffs, Mangle, Molten Fist+, Seeker Strike+, Spite, Uppercut+
+- Skills (8): Battle Trance, 2 Impervious, Infernal Blade, Rage, Shrug It Off, Shrug It Off+, Taunt+
+- Powers (10): Aggression, 3 Demon Form, Feel No Pain+, Inflame+, Juggernaut, Stone Armor, Stone Armor+, Unmovable
+- Other (1): Ascender's Bane
+- Relics: Burning Blood, Golden Pearl, Bronze Scales, Shovel, White Star, War Paint, Petrified Toad, Lasting Candy, Bag of Preparation, Astrolabe, Pollinous Core, Mummified Hand, Pocketwatch, Amethyst Aubergine, Throwing Axe, Bag of Marbles, Gorget, Strawberry, Gremlin Horn, Red Skull, Chandelier
 
 </details>
 
@@ -233,11 +237,11 @@ Other sources of Strength overlap with Demon Form. Brimstone, which gives Streng
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="art/card_rupture_dark.svg"><img src="art/card_rupture_light.svg" alt="Rupture card" align="right" width="180"></picture>
 
-Rupture gives 1 Strength whenever you lose HP on your turn. It does nothing alone: decks with Rupture and no card that costs HP win 43%, less than decks without Rupture (49%). With one such card the win rate is 54%, with two 58%.
+Rupture gives 1 Strength whenever you lose HP on your turn. It does nothing alone: decks with Rupture and no card that costs HP win 43%, less than decks with neither (49%). With one such card the win rate is 54%, with two 58%.
 
 Crimson Mantle is the most important partner. It costs 1 HP and gives 7 Block every turn, and with Rupture it also gives 1 Strength every turn. It raises the win rate from 45% to 61%, the highest synergy score on this page.
 
-Inferno lowers the win rate of other decks by 7 points and that of Rupture decks by only 1. There is some synergy, but not enough to make it a good pick.
+Inferno lowers the win rate of other decks by 7 points and that of Rupture decks by only 1. Its synergy score is +5.2, but it is not in the table because it does not raise the win rate.
 
 Tungsten Rod does not work with this deck. It reduces every loss of HP by 1, so Crimson Mantle no longer costs HP and Rupture does not trigger. The relic adds 4 points to other decks and costs 4 points here.
 
@@ -264,12 +268,13 @@ Tungsten Rod does not work with this deck. It reduces every loss of HP by 1, so 
 <details>
 <summary>Example of a winning deck</summary>
 
-32 cards, 24 relics. Final bosses: Test Subject, then Aeonglass. Seed 1003310.
+33 cards, 21 relics. Rupture was taken on floor 7. Final bosses: Test Subject, then Aeonglass. Seed 1002160.
 
-- Attacks (10): 2 Strike+, 4 Strike, Bash+, Pommel Strike+, Twin Strike, Pommel Strike
-- Skills (15): 3 Defend+, 2 Battle Trance+, 2 Havoc+, 4 Taunt+, Flame Barrier, Offering+, Stoke+, Shrug It Off+
-- Powers (5): Inflame+, Crimson Mantle+, Rupture+, Stone Armor+, Inferno
-- Other (2): Ascender's Bane, Clumsy
+- Attacks (17): Bash, 6 Strike, Anger, Bully+, Dismantle, Feed, Fight Me!, Pommel Strike+, Stomp, 2 Twin Strike, Uppercut+
+- Skills (9): Defend, Brand, Expect a Fight, Infernal Blade+, Offering+, 2 Shrug It Off, Shrug It Off+, Taunt
+- Powers (6): Crimson Mantle+, Feel No Pain+, Inferno+, Rupture+, Stone Armor+, Unmovable
+- Other (1): Ascender's Bane
+- Relics: Burning Blood, Large Capsule, Bowler Hat, Bag of Preparation, Regal Pillow, Bag of Marbles, Stone Calendar, Amethyst Aubergine, Astrolabe, Lizard Tail, Pollinous Core, Blood Vial, Bellows, Razor Tooth, Lucky Fysh, Iron Club, Venerable Tea Set, Big Mushroom, Gremlin Horn, Pocketwatch, Pendulum
 
 </details>
 
@@ -279,9 +284,9 @@ Tungsten Rod does not work with this deck. It reduces every loss of HP by 1, so 
 
 Perfected Strike deals more damage for every card in the deck with "Strike" in its name. It is easy to find and strong from Act 1 on. The agent takes it more often than any other key card in this guide, but these decks have the lowest win rate.
 
-Hellraiser has the highest synergy. It is a Power that plays every Strike for free as soon as it is drawn. It lowers the win rate of other decks by 3 points but raises it from 48% to 52% here. The best relics are Snecko Eye, Mighty Wings and Strike Dummy.
+Hellraiser has the highest synergy. It is a Power that plays every Strike for free as soon as it is drawn. It lowers the win rate of other decks by 3 points but raises it from 48% to 52% here. The relics with the highest synergy are Snecko Eye, Mighty Wings and Strike Dummy.
 
-Collecting more Strikes does not raise the win rate. Not counting the starting Strikes, decks with Perfected Strike as the only Strike win 52%, with three Strikes 49% and with six 46%. Only at nine or more does it recover to 50%. Without Perfected Strike the win rate falls faster (54% with one Strike, 42% with six). The number of starting Strikes removed makes almost no difference.
+Collecting more Strikes does not raise the win rate. Not counting the starting Strikes, decks with Perfected Strike as the only Strike win 52%, with three Strikes 49% and with six 46%. Only at nine or more does it recover to 50%. Without Perfected Strike the win rate falls faster (54% with one Strike, 42% with six). Removing one to four of the starting Strikes makes little difference (48% to 50%, compared with 48%). The few decks without any of them win 56%.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_perfected_strike_dark.svg"><img src="art/deck_perfected_strike_light.svg" alt="Synergy scores for Perfected Strike and win rate by the number of Strikes" width="860"></picture>
 
@@ -309,12 +314,13 @@ Collecting more Strikes does not raise the win rate. Not counting the starting S
 <details>
 <summary>Example of a winning deck</summary>
 
-31 cards, 18 relics. Final bosses: Aeonglass, then Test Subject. Seed 1004171.
+34 cards, 17 relics. Perfected Strike was taken on floor 7. Final bosses: Queen, then Aeonglass. Seed 1000260.
 
-- Attacks (16): 5 Strike, Strike+, Bash, 3 Perfected Strike+, 2 Unrelenting+, Iron Wave, Flash of Steel, Setup Strike, Pommel Strike+
-- Skills (11): 4 Defend, Taunt+, Offering, Expect a Fight, Shrug It Off+, Shockwave+, Stoke+, Taunt
-- Powers (3): Stone Armor+, Hellraiser+, Eternal Armor+
-- Other (1): Ascender's Bane
+- Attacks (14): Bash, 5 Strike, Beam Cell+, FTL, Fight Me!+, Fisticuffs, Perfected Strike, 2 Pommel Strike, Twin Strike
+- Skills (12): 3 Defend, 2 Colossus, Evil Eye+, Expect a Fight, 2 Shrug It Off, 3 Taunt
+- Powers (5): Aggression+, Echo Form, Hellraiser+, 2 Stone Armor+
+- Other (3): Ascender's Bane, 2 Clumsy
+- Relics: Burning Blood, Stone Humidifier, Ripple Basin, Meal Ticket, Potion Belt, Bag of Marbles, Pael's Legion, Strike Dummy, Strawberry, The Courier, Music Box, Meat on the Bone, Centennial Puzzle, Tiny Mailbox, Mighty Wings, Chandelier, Anchor
 
 </details>
 
@@ -358,7 +364,7 @@ Playing with a key card costs 1.5 points on average (±0.5). For a single card t
 
 - Rare cards such as Barricade and Demon Form are not offered in most runs.
 - Corruption is an Ancient card. It does not appear in rewards or shops and only comes from the relic Dusty Tome, which Darv offers. Break is similar and comes from Archaic Tooth, which Orobas offers.
-- The last column is the share of the decks with the key card that also have one of its synergy cards. These are the cards that [partners.json](../sts2_env/game/partners.json) lists for the key card. It lists none for Burning Pact, Corruption and Second Wind, and only relics for Juggling.
+- The last column is the share of the decks with the key card that also have one of its synergy cards. These are the cards that [partners.json](../sts2_env/game/partners.json) lists for the key card. It lists none for Burning Pact, Corruption and Second Wind, and only relics for Juggling. The last row covers the nine other key cards. In decks that contain the same cards without a key card, the share is 76%.
 
 The per-run results are in [results/eval](../results/eval/key_cards_13x300_v115.jsonl.gz). To repeat the measurement (about 5 minutes on an RTX 4080 SUPER):
 

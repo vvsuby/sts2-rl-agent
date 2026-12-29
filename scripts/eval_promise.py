@@ -158,6 +158,7 @@ def main():
     ap.add_argument("--seeds", default="0:4800"), ap.add_argument("--per-card", type=int, default=300)
     ap.add_argument("--base", type=int, default=1_000_000), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--cpu", action="store_true")
     a = ap.parse_args()
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)  # now, not behind an hour of runs
     import eval_rules as er
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     er.at_home(os.getcwd())
@@ -173,6 +174,14 @@ def main():
             f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in res)
         n, bad = n + len(res), bad + sum(bool(r["err"]) for r in res)
         print(f"{n} of {len(jobs)} runs, {bad} errors, {time.time() - t:.0f} s", flush=True)
+    rows = there(a.out) if a.cards != "all" else []
+    for cond in a.conds.split(","):
+        for card in [*a.cards.split(","), "all"]:
+            g = [r for r in rows if r["cond"] == cond and card in ("all", r["card"])]
+            if g:
+                held = sum(r["card"] in {c.removeprefix("CARD.").rstrip("+") for c in r["deck"]} for r in g)
+                print(f"{cond:<6}{card:<18}{sum(r['won'] for r in g):>5} of {len(g):>5} won, {100 * sum(r['won'] for r in g) / len(g):.1f}%"
+                      + (f"; key card in {100 * held / len(g):.0f}% of the final decks" if cond != "none" else ""), flush=True)
     print("DONE", flush=True)
 
 

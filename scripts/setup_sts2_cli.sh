@@ -47,4 +47,7 @@ export STS2_CLI_DIR="$(native "$(cd "$dest" && pwd)")" STS2_DOTNET="$(native "$e
 export STS2_STALL=20 STS2_TOKENS=1 STS2_LEAN=1 STS2_REUSE_RUNS=500
 EOF
 echo
+info="${2:-${STS2_GAME_DIR:-C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2}}/release_info.json"
+version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$info" 2>/dev/null || true)
+[ "$version" = v0.115.0 ] || echo "Note: the game is version ${version:-unknown}. The patches and the results in results/ are for v0.115.0."
 echo "Done. In every new shell, before anything else:  source env.sh"

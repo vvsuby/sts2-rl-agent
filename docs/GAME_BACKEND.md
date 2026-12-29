@@ -178,7 +178,7 @@ GodotSharp switch: 98 / 107).
 ### Rules that live in the game's screens (12-24, 12-28)
 
 The game's library decides what a choice does, but some limits and some choices exist only in the code of its screens, which a
-headless engine never runs. Until 12-24 our engine therefore played by easier rules, and every win rate up to 365M decisions is
+headless engine never runs. Until 12-24 the engine therefore played by easier rules, and every win rate up to 365M decisions is
 too high (the same network: 45.5% then, 41.0% with these rules). `patches/sts2-cli-rules.patch` puts them into the host:
 
 | Screen | The game | Before |

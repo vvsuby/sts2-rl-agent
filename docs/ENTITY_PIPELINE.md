@@ -133,6 +133,7 @@ way. `runs/p20_temp`, the main line, stretch by stretch; the commit is the code 
 | 440M | `624f6d2` | no run starts with the promised card any more, and the network is told of the promise only outside fights; `--keep-event 0.05` |
 | 490M | `40f18d6` | the bonus for upgraded cards and relics fades (2/3, 1/3 from 515M, none from 551M); four trial runs side by side up to 540M |
 | 551M | `9637a4f` | the mean of the four, moved a quarter further from the start, and lessons at eight events (`scripts/teach_pages.py`); what a player remembers is told (`patches/sts2-cli-memory.patch`); `--act-mean 20 --kl-stop 0.15 --learn-share 0.5 --minibatch 1024` |
+| 615M | | the mean of the main line and a copy trained with twice the learning rates (68.1% of the dev runs won) |
 | 640M | `95488cd` | the published network |
 
 [EXPERIMENTS.md](EXPERIMENTS.md) has the measurements behind each step.

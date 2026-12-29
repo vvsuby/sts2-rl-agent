@@ -12,11 +12,11 @@
 
 # sts2-rl-agent
 
-A reinforcement learning agent for [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) that builds its deck around a card you choose.
+A reinforcement learning agent for [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) that can be told which card to build its deck around.
 
 The agent plays complete Ironclad runs at Ascension 10. One transformer makes every decision, in combat and outside it. It is trained with PPO on the game's own code, which runs headlessly through [sts2-cli](https://github.com/wuhao21/sts2-cli). The trained model is included in this repository.
 
-A run can start with a *key card*, for example Dominate or Barricade. The agent then looks for that card in rewards and shops, decides when to take it, and collects cards that have synergy with it. The card is never added to the deck for free. Without a key card the agent plays for the win alone.
+Before a run you can name a *key card*, for example Dominate or Barricade. The agent then looks for that card in rewards and shops, decides when to take it, and takes cards that have synergy with it somewhat more often. The card is never added to the deck for free. Without a key card the agent simply plays to win.
 
 ## Results
 
@@ -27,7 +27,9 @@ Ironclad, Ascension 10, game version 0.115.0. A win is a run that clears all thr
 | None | 4,800 | 3,333 | 69.4% |
 | 13 cards, 300 runs each | 3,900 | 2,649 | 67.9% |
 
-Both rows use the model in `models/`, greedy play without search, and fixed seeds. They can be [reproduced](#evaluation) with one command each. Results for the individual cards are in the [deck guide](docs/DECKS.md#results-by-key-card).
+Both rows use the model in `models/` on fixed seeds, with greedy play (always the move with the highest probability) and without search. The commands are under [Evaluation](#evaluation). Results for the individual cards are in the [deck guide](docs/DECKS.md#results-by-key-card).
+
+With a key card, that card was in the final deck in 41% of the runs, compared with 12% on the same seeds without one. The decks contained 0.2 more cards with synergy on average.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/curve_dark.svg"><img src="docs/art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 49.3% at 440 million, 69.4% at 640 million" width="860"></picture>
 
@@ -37,7 +39,7 @@ Both rows use the model in `models/`, greedy play without search, and fixed seed
 
 82 Ironclad cards can be used as the key card. The [deck guide](docs/DECKS.md) covers six common decks:
 
-| Key card | Game plan | Highest synergy | Score | Win rate without → with |
+| Key card | Game plan | Card with the highest synergy | Score | Win rate without → with |
 |---|---|---|---|---|
 | [Dominate](docs/DECKS.md#dominate) | Stack Vulnerable, then turn it into Strength | Offering | +2.8 | 49% → 54% |
 | [Barricade](docs/DECKS.md#barricade) | Keep adding Block that no longer expires | Cascade | +3.8 | 58% → 64% |
@@ -50,7 +52,7 @@ The synergy score is the win rate a card adds to this deck minus what it adds to
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/deck_dominate_dark.svg"><img src="docs/art/deck_dominate_light.svg" alt="Synergy scores of cards and relics in Dominate decks, and win rate by the number of Vulnerable cards" width="860"></picture>
 
-Training runs contain random moves, so the win rates in this section are lower than those under [Results](#results). The data is observational: the agent chose the cards itself, and a high score does not prove that a card caused the wins.
+These win rates cannot be compared with those under [Results](#results). They come from training runs with random moves and from earlier versions of the network, and they count only runs that reached the bosses of Act 3. The data is observational: the agent chose the cards itself, and a high score does not prove that a card caused the wins.
 
 ## Installation
 
@@ -70,7 +72,7 @@ py -3.12 -m venv .venv
 PYTHON=$PWD/.venv/Scripts/python.exe scripts/setup_sts2_cli.sh
 ```
 
-The last command clones sts2-cli next to this repository, applies the changes in `patches/`, copies the required libraries from the installed game and builds the engine. If the game is not in the default Steam folder, pass its location:
+The last command clones sts2-cli next to this repository, applies the changes in `patches/`, copies the required libraries from the installed game and builds the engine. It also downloads the .NET 9.0.7 runtime to `../.dotnet9` and writes `env.sh`. If the game is not in the default Steam folder, pass its location:
 
 ```bash
 PYTHON=$PWD/.venv/Scripts/python.exe scripts/setup_sts2_cli.sh ../sts2-cli \
@@ -97,7 +99,7 @@ To check the installation, run the tests, which takes a few minutes:
 .venv/Scripts/python scripts/battle_log.py --card Rupture --seed 1002160
 ```
 
-This plays one run and writes every decision to an HTML page in `output/logs`, with the probability of the chosen move and of the alternatives. An excerpt:
+This plays one run and writes every decision to an HTML page in `output/logs`, with the probability of the chosen move and of the next two alternatives. An excerpt:
 
 ```
 Seed 1002160: won on floor 49. Key card Rupture: taken on floor 7, 1 in the final deck.
@@ -121,7 +123,7 @@ Floor 36, act 3, Shop: HP 63/86, 572 gold, 31 cards
 | `--cards` | List the cards that can be used. |
 | `--seed SEED ...` | Seeds to play. Without it a random one. |
 
-Rare cards are not offered in every run, so some runs end without the key card.
+The key card is not offered in every run. In a test with eight cards, common ones were offered in almost 90% of the runs, uncommon ones in about 60% and rare ones in about 25%. In 59% of the 3,900 runs above, the final deck did not contain the key card.
 
 ### Evaluation
 
@@ -133,12 +135,15 @@ Rare cards are not offered in every run, so some runs end without the key card.
 .venv/Scripts/python scripts/paired.py \
   results/eval/p20_temp_mean8_640e6_v115_dev4800.json output/win_rate.json
 
-# 300 runs for each key card (the code calls a key card a promise)
+# 300 runs for each of 13 key cards (the code calls a key card a promise), about 5 minutes
 .venv/Scripts/python scripts/eval_promise.py models/ironclad_a10.pt output/key_cards.jsonl.gz \
-  --conds own --cards RUPTURE,DOMINATE --seeds 0:4800 --per-card 300
+  --conds own --seeds 0:4800 --per-card 300 --cards RUPTURE,BODY_SLAM,FEEL_NO_PAIN,DEMON_FORM,\
+PERFECTED_STRIKE,JUGGLING,VICIOUS,BARRICADE,CORRUPTION,SECOND_WIND,BURNING_PACT,OFFERING,DOMINATE
 ```
 
-On a fresh installation the first command gave 3,332 wins. One of the 4,800 runs ended differently from the recorded ones.
+On a fresh installation the first command gave 3,332 wins. One of the 4,800 runs ended differently from the recorded ones. The last command prints the win rate for each card. With a different list of cards, each card gets other seeds, so its result changes.
+
+Both evaluations run 44 copies of the engine at once. If memory is short, use fewer with `EVAL_GPU=16` in front of the first command and `--engines 16` for the key cards.
 
 ### Training
 
@@ -150,11 +155,11 @@ This continues from the published model for 25 million steps, which takes about 
 
 ## How it works
 
-Every card, enemy, relic, potion and map node becomes one token. A transformer with 11.5 million parameters reads the tokens and scores each legal action. Training mixes full runs with fights that restart from saved positions in front of bosses and elites.
+Every card, enemy, relic, potion and map node becomes one token. A transformer with 11.5 million parameters reads the tokens and scores each legal action. About half of the training runs start from saved positions in front of bosses and elites and are then played to the end.
 
 The agent only receives information that a player has. The order of the draw pile and the outcome of future rolls are hidden from it. The move patterns of the enemies are included, since players know them from experience.
 
-`scripts/eval_search.py` adds search at decision time. It plays the most promising moves ahead in copies of the game in which all hidden information is shuffled again. With the model at 440 million steps, search raised the win rate from 48.2% to 63.7% over 600 runs.
+`scripts/eval_search.py` adds search at decision time. It plays the most promising moves ahead in copies of the game in which all hidden information is shuffled again. With the model at 440 million steps, search raised the win rate from 48.2% to 63.7% over 600 runs (`--rooms Boss,Elite,Monster --k 3 --worlds 4 --tau 0.02`).
 
 ## Repository layout
 
