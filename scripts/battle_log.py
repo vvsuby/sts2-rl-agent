@@ -1,18 +1,22 @@
-"""Replay evaluation runs with a checkpoint and write each as a readable HTML log (Korean labels).
+"""Let the network play and write each run as a page to read (Korean labels; Korean names where setup_sts2_cli.sh left them).
 
-Greedy play on a seed gives the same run as `train_entity.py eval` (same seed, same moves), so
-a seed from an eval JSON can be looked at move by move: each floor, each combat round with HP,
-enemy intents and hand, every choice with the model's probability and its runner-up.
-
-    python scripts/battle_log.py --ckpt runs/long4/ppo_416844853.pt --seed 1000022 1000109
+    python scripts/battle_log.py --card 제압                 # a new run, the deck built around this card
+    python scripts/battle_log.py --card DOMINATE --seed 1000022 1000109
+    python scripts/battle_log.py --cards                    # the cards that can be promised
     python scripts/battle_log.py --ckpt X --eval results/eval/X.json --won   # every won seed
+
+The page shows each floor, each combat round with HP, enemy intents and hand, every choice with the model's probability and its
+runner-up. Greedy play on a seed gives the same run as eval_rules.py (same seed, same moves), so a seed from its results can be
+looked at move by move.
 """
 from __future__ import annotations
 
 import argparse
+import glob
 import html
 import json
 import logging
+import random
 import re
 import os
 import sys
@@ -27,10 +31,53 @@ from train_entity import collate, load, pool_seeds  # noqa: E402
 
 REST_HEAL = 0.3  # share of max HP a rest heals (assumed, as in the first game)
 
+
+def _table(lang: str, name: str) -> dict:
+    path = os.path.join(os.environ.get("STS2_CLI_DIR", ""), f"localization_{lang}", name + ".json")
+    return json.load(open(path, encoding="utf-8-sig")) if os.path.exists(path) else {}
+
+
+def korean_names() -> dict[str, str]:
+    """English text -> Korean text (names, descriptions), from the tables of the installed game (setup_sts2_cli.sh); without them it stays English."""
+    out = {}
+    for f in glob.glob(os.path.join(os.environ.get("STS2_CLI_DIR", ""), "localization_kor", "*.json")):
+        name = os.path.splitext(os.path.basename(f))[0]
+        ko, en = _table("kor", name), _table("eng", name)
+        out.update({re.sub(r"\[/?[^\]]*\]", "", en[k]): v for k, v in ko.items() if k.endswith((".title", ".name", ".description")) and en.get(k)})
+    out.update({k.replace(".title", "_POWER.title"): v for k, v in _table("kor", "cards").items() if k.endswith(".title")})  # a power without a name of its own
+    return {k: v.replace(" #C{Count}", "") for k, v in out.items()}
+
+
+KO = korean_names()
+
+
+def ko(x):
+    """A state with the Korean names, to show; the network and every comparison by name take the state as it is."""
+    if isinstance(x, dict):
+        return {k: KO.get(v, v) if k in ("name", "title", "event_name", "description") and isinstance(v, str) else ko(v) for k, v in x.items()}
+    return [ko(v) for v in x] if isinstance(x, list) else x
+
+
+def card_ids() -> dict[str, str]:
+    """The cards a run can promise: id -> the name to show."""
+    from sts2_env.game.rollout_worker import commit_pool
+    names = _table("kor", "cards") or _table("eng", "cards")
+    return {c: names.get(c + ".title", c) for c in commit_pool()}
+
+
+def find_card(text: str) -> str:
+    pool, en = card_ids(), _table("eng", "cards")
+    same = lambda a: re.sub(r"[\s'_]", "", a).lower()  # noqa: E731
+    hit = [c for c in pool if same(text) in (same(c), same(pool[c]), same(en.get(c + ".title", c)))]
+    if len(hit) != 1:
+        raise SystemExit(f"'{text}' 카드는 약속할 수 없습니다. 고를 수 있는 카드:\n" + ", ".join(f"{n} ({c})" for c, n in sorted(pool.items(), key=lambda x: x[1])))
+    return hit[0]
+
 ROOM = {"Monster": "일반 전투", "Elite": "엘리트", "Boss": "보스", "Event": "이벤트", "RestSite": "휴식처",
-        "Shop": "상점", "Treasure": "보물", "Map": "지도", "Unknown": "?"}
+        "Shop": "상점", "Treasure": "보물", "Map": "지도", "Ancient": "고대인", "Unknown": "?"}
 INTENT = {"Attack": "공격", "Defend": "방어", "Buff": "강화", "Debuff": "약화", "Sleep": "수면", "Stun": "기절",
-          "Escape": "도주", "Unknown": "?"}
+          "Escape": "도주", "Heal": "회복", "Summon": "소환", "StatusCard": "상태 카드", "CardDebuff": "카드 약화", "DebuffStrong": "큰 약화",
+          "DeathBlow": "죽음의 일격", "Unknown": "?"}
 
 
 def intents(e: dict) -> str:
@@ -77,7 +124,8 @@ def label(s: dict, cmd: dict) -> str:
         return f"{ROOM.get(c.get('type'), c.get('type'))} (열 {g['col']})"
     if a == "choose_option":
         o = find(s.get("options"), g["option_index"])
-        return o.get("title") or {"HEAL": "휴식(회복)", "SMITH": "강화"}.get(o.get("option_id"), o.get("option_id") or "?")
+        rest = {"HEAL": "휴식(회복)", "SMITH": "강화"}  # the other options of a rest site by the game's names
+        return o.get("title") or rest.get(o.get("option_id")) or _table("kor", "rest_site_ui").get(f"OPTION_{o.get('option_id')}.name") or o.get("option_id") or "?"
     if a == "select_cards":
         cards = s.get("cards") or []
         return "고름: " + ", ".join(cards[int(i)].get("name", "?") for i in str(g["indices"]).split(","))
@@ -87,6 +135,9 @@ def label(s: dict, cmd: dict) -> str:
         return f"구매 {it.get('name', '?')} ({it.get('cost')}골드)"
     if a == "remove_card":
         return f"카드 제거 ({s.get('card_removal_cost')}골드)"
+    if a in ("take_potion", "skip_potion"):  # a potion on offer and no slot free: give one up for it, or leave it
+        p = find((s.get("player") or {}).get("potions"), g.get("potion_index"))
+        return f"포션 {p.get('name', '?')} 버리고 받기" if a == "take_potion" else "포션 받지 않기"
     if a == "leave_room":
         return "나가기"
     return f"{a} {g}"
@@ -106,6 +157,7 @@ def _desc(x: dict) -> str:
     if isinstance(d, dict):
         d = d.get("en") or next(iter(d.values()), "")
     v = x.get("vars") or {}
+    d = re.sub(r"\{energyPrefix:energyIcons\((\d+)\)\}", r"에너지 \1", str(d))
     def fill(m):  # {Name}, {Name:diff()}, {Name:plural:card|cards}
         val, fmt = v.get(m.group(1)), m.group(2) or ""
         if fmt.startswith(":plural:"):
@@ -272,23 +324,31 @@ def boss_odds(model, s: dict, legal: dict, ascension: int) -> list[tuple[str, fl
     the same decision re-encoded with the card added, so only the deck differs."""
     from sts2_env.game.entities import encode_entities
     p = s.get("player") or {}
-    names = ["안 집음"] + [c.get("name", "?") + ("+" if c.get("upgraded") else "") for c in s.get("cards") or []]
+    names = ["안 집음"] + [c.get("name", "?") + ("+" if c.get("upgraded") else "") for c in ko(s.get("cards") or [])]
     decks = [p.get("deck") or []] + [(p.get("deck") or []) + [c] for c in s.get("cards") or []]
     obs = [encode_entities({**s, "player": {**p, "deck": d}}, legal, set(), ascension) for d in decks]
     prob = torch.sigmoid(model(collate(obs), aux=True)[2].float()).tolist()
     return list(zip(names, prob))
 
 
-def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
-    """HTML lines, final info, and one record per model decision (value, reward-to-go, waste, upgrades)."""
-    env.reset(options={"run_seed": seed})
+def replay(model, env, seed: str, commit=()) -> tuple[list[str], dict, list[dict]]:
+    """HTML lines, final info, and one record per model decision (value, reward-to-go, waste, upgrades). commit: the promised cards."""
+    env.reset(options={"run_seed": seed, "commit": list(commit)})
     out, last_floor, last_round, last_dec = [], None, None, None
     recs, rewards, smith, prev = [], [], False, None  # prev = (out index of the last move line, its value)
     style = StyleTracker()
     held = None  # relic and potion ids held after the last decision: what changes is shown where it happens
     moved = None  # (out index, state) of the last combat move: its effect is read from the next state
+    got_at = {}  # promised card -> the floor it came on
+
+    def offer(c: dict) -> str:
+        """A card or relic on offer, and what the promise makes of it."""
+        n = str(c.get("id") or "").split(".", 1)[-1]
+        return c.get("name", "?") + ("+" if c.get("upgraded") else "") + (
+            " [키카드]" if n in env.commit else " [시너지]" if n in env._partners or "R:" + n in env._partners else "")
     while True:
-        s = env._state or {}
+        raw = env._state or {}
+        s = ko(raw)  # to show
         e = env.entities()
         d, ctx, p = s.get("decision"), s.get("context") or {}, s.get("player") or {}
         now = (Counter(r.get("id") for r in p.get("relics") or []), Counter(x.get("id") for x in p.get("potions") or [] if x))
@@ -298,8 +358,13 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
                 if got:
                     out.append(f"<li class=ctx>새 {kind}: {items_html([x for x in xs or [] if x and x.get('id') in got])}</li>")
                 if kind == "유물" and old_ - cur:
-                    out.append(f"<li class=ctx>잃은 유물: {html.escape(', '.join(sorted(old_ - cur)))}</li>")
+                    relics = _table("kor", "relics")
+                    out.append(f"<li class=ctx>잃은 유물: {html.escape(', '.join(relics.get(str(r).split('.')[-1] + '.title', str(r)) for r in old_ - cur))}</li>")
         held = now
+        for c in p.get("deck") or []:
+            n = str(c.get("id") or "").split(".", 1)[-1]
+            if n in env.commit:
+                got_at.setdefault(n, env.total_floor)
         if moved is not None:  # what the last combat move changed, on its own line
             i, before = moved
             fx = effect(before, s)
@@ -311,7 +376,8 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             room = ROOM.get(ctx.get("room_type"), ctx.get("room_type"))
             if out:
                 out.append("</ul></details>")
-            boss = (ctx.get("boss") or {}).get("name")
+            boss = ctx.get("boss") or {}
+            boss = _table("kor", "encounters").get(f"{boss.get('id')}.title") or boss.get("name")
             out.append(f"<details open><summary><b>{env.total_floor}층</b> (막 {ctx.get('act')}) {room} — "
                        f"HP {p.get('hp')}/{p.get('max_hp')} · 골드 {p.get('gold')} · 덱 {p.get('deck_size')}장"
                        + (f" · 이번 막 보스: {html.escape(boss)}" if boss and ctx.get("room_type") == "Boss" else "")
@@ -339,10 +405,10 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             note = (f"→ <b>{html.escape(label(s, legal[action]) + now)}</b> <span class=p>{prob[order[0]]:.0%}</span>"
                     + (f" <span class=alt>(다른 후보: {', '.join(alts)})</span>" if alts else ""))
             if d == "card_reward" and s.get("cards"):  # why this card: the boss estimate with each choice
-                odds = boss_odds(model, s, legal, env.ascension_level)
+                odds = boss_odds(model, raw, legal, env.ascension_level)
                 note += " <span class=v>이번 막 보스 승리 예측: " + html.escape(
                     " · ".join(f"{n} {q:.0%}" for n, q in odds)) + "</span>"
-            w = waste(s, legal[action])
+            w = waste(raw, legal[action])
             if w.get("overheal"):
                 note += f" <span class=w>넘친 회복 {w['overheal']}</span>"
             if w.get("energy_left"):
@@ -382,7 +448,8 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
                        f" 방어 {p.get('block') or 0} 에너지 {s.get('energy')}{html.escape(powers(p))}<br>{foes}"
                        f"<br>&nbsp;&nbsp;손패: {html.escape(hand)}</li>")
         elif note and d != last_dec and d != "combat_play":
-            opts = {"card_reward": lambda: "보상 카드: " + ", ".join(c.get("name", "?") for c in s.get("cards") or []),
+            opts = {"card_reward": lambda: "보상 카드: " + ", ".join(map(offer, s.get("cards") or [])),
+                    "shop": lambda: "상점: " + ", ".join(f"{offer(c)} {c.get('cost')}골드" for k in ("cards", "relics", "potions") for c in s.get(k) or []),
                     "event_choice": lambda: f"이벤트 {s.get('event_name')}: "
                                             + " / ".join(o.get("title") or "?" for o in s.get("options") or []),
                     "map_select": lambda: "갈 곳: " + ", ".join(ROOM.get(c.get("type"), c.get("type")) for c in s.get("choices") or []),
@@ -395,7 +462,7 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             if d in ("combat_play", "card_select") and s.get("enemies"):
                 moved = (len(out) - 1, s)
         last_dec = d
-        style.see(s, env._legal().get(action), env.total_floor)
+        style.see(raw, env._legal().get(action), env.total_floor)
         _, r, term, trunc, info = env.step(action)
         rewards.append(r)
         if term or trunc:
@@ -403,8 +470,9 @@ def replay(model, env, seed: str) -> tuple[list[str], dict, list[dict]]:
             for rec in recs:
                 rec["G"], rec["won"] = float(togo[rec.pop("t")]), bool(info.get("player_won"))
             fs = env._state or {}
-            fp = fs.get("player") or p
-            end = "승리 🏆" if info.get("player_won") else ("시간 초과" if trunc else "사망")
+            fp = ko(fs.get("player")) or p
+            info["got_at"] = got_at
+            end = "승리" if info.get("player_won") else ("시간 초과" if trunc else "사망")
             out.append(f"</ul></details><h2>결과: {end} — {info.get('floor')}층, HP {fp.get('hp')}</h2>"
                        f"<p class=deck>최종 덱: {html.escape(deck_text(fp))}</p>")
             info["style"] = style.result(fs, bool(info.get("player_won")))
@@ -417,15 +485,16 @@ summary{{cursor:pointer;padding:4px;background:#eef}} ul{{margin:4px 0 10px}} li
 .round{{list-style:none;background:#f7f7f7;padding:4px;margin-top:6px}} .p{{color:#06c}} .alt{{color:#888;font-size:12px}}
 .ctx{{list-style:none;color:#555}} .deck{{list-style:none;color:#363;font-size:13px}}
 .v{{color:#a60;font-size:12px}} .fx{{color:#272;font-size:12px}} .w{{color:#c00;font-size:12px}}</style>
-<h1>{title}</h1><p>모델: {ckpt} · 승천 {asc} · 아이언클래드 · %는 모델이 그 행동을 고른 확률<br>
-평가 = 모델이 본 "이 상태에서 앞으로 받을 점수" (승리 +4 · 사망 −1 · 층마다 +0.02 · 막 보스 +0.5). 행동 뒤 평가가 오르면 모델은 그 행동이 판을 좋게 만들었다고 본 것.<br>
-빨간 글씨 = 조금 아까운 행동(진단용, 학습 보상에는 안 들어감)</p>{body}</html>"""
+<h1>{title}</h1><p>{about}</p>
+<p>%는 모델이 그 행동을 고를 확률이고, 평가는 모델이 예상하는 이 판의 남은 점수입니다. 행동한 뒤에 평가가 오르면 그 행동으로 판이 좋아졌다고 본 것입니다.
+빨간 글씨는 조금 아까운 행동입니다(확인용이고 학습에는 쓰지 않습니다).</p>{body}</html>"""
 
 
 def make_env(a):
     from sts2_env.game.env import STS2GameEnv
     rewards = json.load(open(a.rewards, encoding="utf-8")) if a.rewards else None
-    return STS2GameEnv(character_id="Ironclad", ascension_level=a.ascension, max_acts=3,
+    return STS2GameEnv(character_id="Ironclad", ascension_level=a.ascension, max_acts=3, flat_obs=False,
+                       stall_turns=int(os.environ.get("STS2_STALL", 0)),  # as eval_rules.py
                        reward_shaping=True, rewards=rewards)  # the training rewards: reward-to-go matches the value
 
 
@@ -560,18 +629,23 @@ def stats(recs: list[dict]) -> dict:
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--ckpt", required=True)
-    p.add_argument("--seed", nargs="*", default=[])
+    p.add_argument("--ckpt", default="models/ironclad_a10.pt")
+    p.add_argument("--card", nargs="*", default=[], help="promise this card (or two): a name in Korean or English, or an id")
+    p.add_argument("--cards", action="store_true", help="list the cards that can be promised")
+    p.add_argument("--seed", nargs="*", default=[], help="none: a random one")
     p.add_argument("--eval", help="eval JSON to take seeds from (with --won or --floor)")
     p.add_argument("--won", action="store_true", help="every won seed of --eval")
     p.add_argument("--floor", type=int, help="every seed of --eval that ended on this floor")
     p.add_argument("--ascension", type=int, default=10)
-    p.add_argument("--rewards", default="configs/rewards_alphadefect_like.json", help="as the checkpoint was trained with")
-    p.add_argument("--out-dir", default="results/logs")
+    p.add_argument("--rewards", default="configs/rewards_promise_clear.json", help="as the checkpoint was trained with")
+    p.add_argument("--out-dir", default="output/logs")
     p.add_argument("--stats", type=int, help="no logs: play this many dev seeds and write waste + value calibration")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--style", type=int, help="no logs: play this many dev seeds and write the fun measures")
     a = p.parse_args()
+    if a.cards:
+        print(", ".join(f"{n} ({c})" for c, n in sorted(card_ids().items(), key=lambda x: x[1])))
+        return
     if a.style:
         import multiprocessing as mp
         seeds = pool_seeds("dev", a.style)
@@ -597,20 +671,27 @@ def main() -> None:
     if a.eval:
         rs = json.load(open(a.eval, encoding="utf-8"))["results"]
         seeds += [r["seed"] for r in rs if (a.won and r["won"]) or (a.floor is not None and r["floor"] == a.floor)]
-    if not seeds:
-        p.error("no seeds: give --seed or --eval with --won / --floor")
+    if not seeds and a.eval:
+        p.error("no such seeds: --eval goes with --won or --floor")
+    for k in ("STS2_TOKENS", "STS2_LEAN"):  # they leave out the names and texts of a fight; the decisions are the same (check_tokens.py)
+        os.environ.pop(k, None)
+    seeds = seeds or [str(random.randrange(5_000_000, 10_000_000))]  # practice has the seeds from 10,000,000 on
+    commit = [find_card(c) for c in a.card]
     logging.disable(logging.WARNING)
     torch.set_num_threads(1)  # as the eval workers: other thread counts round differently and can flip a close choice
     model, env = load(a.ckpt).eval(), make_env(a)
     os.makedirs(a.out_dir, exist_ok=True)
     tag = os.path.splitext(os.path.basename(a.ckpt))[0]
     for seed in seeds:
-        body, info, _ = replay(model, env, seed)
-        title = f"시드 {seed} — {'승리' if info.get('player_won') else '사망'} {info.get('floor')}층"
-        path = os.path.join(a.out_dir, f"{tag}_seed{seed}.html")
+        body, info, _ = replay(model, env, seed, commit)
+        title = f"시드 {seed}, {info.get('floor')}층에서 {'승리' if info.get('player_won') else '사망'}"
+        names, last = card_ids() if commit else {}, [str(c.get("id")).split(".", 1)[-1] for c in ((env._state or {}).get("player") or {}).get("deck") or []]
+        told = " ".join(f"키카드 {names[c]}: " + (f"{info['got_at'][c]}층에서 얻었고 마지막 덱에 {last.count(c)}장 있습니다." if c in info["got_at"]
+                                                 else "이 판에서는 얻지 못했습니다.") for c in commit)
+        path = os.path.join(a.out_dir, "_".join([tag, *commit, f"seed{seed}"]) + ".html")
         with open(path, "w", encoding="utf-8") as f:
-            f.write(PAGE.format(title=title, ckpt=html.escape(a.ckpt), asc=a.ascension, body=chr(10).join(body)))
-        print(f"{seed}: {'win' if info.get('player_won') else 'loss'} floor {info.get('floor')} -> {os.path.abspath(path)}")
+            f.write(PAGE.format(title=title, about=html.escape(f"아이언클래드, 승천 {a.ascension}, 모델 {a.ckpt}. {told}"), body=chr(10).join(body)))
+        print(f"{title}. {told}\n  {os.path.abspath(path)}", flush=True)
     env.close()
 
 

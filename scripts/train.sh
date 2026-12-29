@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Trains with the settings of the main line as they are since 12-29 (what each is for: docs/ENTITY_PIPELINE.md, docs/EXPERIMENTS.md).
+# Trains with the settings of the main line as they are since 12-29 (what each is for: train_entity.py ppo --help, docs/EXPERIMENTS.md).
 #   source env.sh                                                   (written by scripts/setup_sts2_cli.sh)
 #   scripts/train.sh runs/mine 25e6 --init models/ironclad_a10.pt   go on from the published network, 25M steps
 #   scripts/train.sh runs/mine 50e6 --resume                        go on with that run, up to 50M steps
 #   scripts/train.sh runs/mine 25e6 --lr 3.5e-5 --muon 7e-5         from nothing. Never tried as a whole: our network first learned to copy an
-#                                                                   older one, and the settings changed on the way (docs/TRAINING.md)
+#                                                                   older one, and the settings changed on the way (docs/ENTITY_PIPELINE.md)
 # Whatever follows the first two goes to train_entity.py; of an option given twice the last one counts. 72 engines and the trainer take
 # about 25 GB of memory: --envs 32 on a smaller machine. Stop it with:  touch runs/mine/STOP   (it saves first).
 # Checkpoints: runs/mine/ppo_<steps>.pt every 20 updates. We measure the mean of eight of them: scripts/avg_ckpt.py OUT.pt A.pt B.pt ...

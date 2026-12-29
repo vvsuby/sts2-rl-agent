@@ -10,6 +10,7 @@ from gymnasium import spaces
 
 from sts2_env.cards.base import reset_instance_counter
 from sts2_env.cards.ironclad import create_ironclad_starter_deck
+from sts2_env.cards.reference_static_metadata import warn_if_missing
 from sts2_env.core.combat import CombatState
 from sts2_env.core.constants import ACTION_END_TURN, ACTION_SPACE_SIZE, IRONCLAD_STARTING_HP
 from sts2_env.encounters.act1 import ALL_ACT1_ENCOUNTERS, EncounterSetup
@@ -53,6 +54,7 @@ class STS2CombatEnv(gymnasium.Env):
         render_mode: str | None = None,
     ):
         super().__init__()
+        warn_if_missing()
         self.observation_space = spaces.Box(
             low=-1.0, high=10.0, shape=(OBS_SIZE,), dtype=np.float32
         )

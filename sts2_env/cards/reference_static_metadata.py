@@ -15,14 +15,20 @@ from sts2_env.core.enums import CardId, CardRarity, CardTag, CardType, OrbEvokeT
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REFERENCE_CARD_DIR = Path("decompiled/MegaCrit.Sts2.Core.Models.Cards")
-if not (REPO_ROOT / REFERENCE_CARD_DIR).is_dir():
-    warnings.warn(
-        f"{REFERENCE_CARD_DIR.as_posix()} not found: card metadata normally read from the "
-        "decompiled game source (card tags, end-of-turn-in-hand effects, multiplayer-only "
-        "flags) falls back to defaults, so some cards behave differently. "
-        "See 'Decompile the game' in README.md.",
-        stacklevel=1,
-    )
+
+
+def warn_if_missing() -> None:
+    """For the envs of the Python simulator; the real engine (sts2_env/game) has no use for these files."""
+    if not (REPO_ROOT / REFERENCE_CARD_DIR).is_dir():
+        warnings.warn(
+            f"{REFERENCE_CARD_DIR.as_posix()} not found: card metadata normally read from the "
+            "decompiled game source (card tags, end-of-turn-in-hand effects, multiplayer-only "
+            "flags) falls back to defaults, so some cards behave differently. "
+            "See 'Decompile the game' in docs/legacy/SIMULATOR_README.md.",
+            stacklevel=2,
+        )
+
+
 MULTIPLAYER_CONSTRAINT_NONE = "None"
 MULTIPLAYER_CONSTRAINT_MULTIPLAYER_ONLY = "MultiplayerOnly"
 MULTIPLAYER_CONSTRAINT_SINGLEPLAYER_ONLY = "SingleplayerOnly"

@@ -64,6 +64,7 @@ import gymnasium
 import numpy as np
 from gymnasium import spaces
 
+from sts2_env.cards.reference_static_metadata import warn_if_missing
 from sts2_env.core.constants import (
     ACTION_SPACE_SIZE as COMBAT_ACTION_SPACE_SIZE,
     MAX_ENEMIES,
@@ -663,6 +664,7 @@ class STS2RunEnv(gymnasium.Env):
         render_mode: str | None = None,
     ):
         super().__init__()
+        warn_if_missing()
 
         self.include_deck_features = include_deck_features
         self.include_map_options = include_map_options

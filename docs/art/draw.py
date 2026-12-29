@@ -54,12 +54,12 @@ def title(theme, hand, ko=True):
     a, b = ("카드 한 장만 골라 주세요", "그 카드로 깨 보겠습니다") if ko else ("Pick just one card", "I will try to win with it")
     w = p.text(60, 112, a, 104); p.stroke([(62, 132), (60 + w * .5, 126), (64 + w, 131)], "red", 5, curve=True); p.text(66, 192, b, 54); p.arrow([(66 + hand.width(b, 54) + 24, 178), (690, 172), (742, 196), (752, 226)], "red", 4, 17); return p
 
-LOOKS = [(3.65, 34.7), (3.9, 44.2), (4.15, 46.0), (4.4, 49.3), (4.65, 53.7), (4.9, 54.4), (5.15, 58.1), (5.3, 58.2), (5.4, 58.8), (5.51, 64.5), (5.9, 67.3), (6.15, 67.6)]  # 100 million decisions, % of the same 4,800 runs won (docs/EXPERIMENTS.md)
+LOOKS = [(3.65, 34.7), (3.9, 44.2), (4.15, 46.0), (4.4, 49.3), (4.65, 53.7), (4.9, 54.4), (5.15, 58.1), (5.3, 58.2), (5.4, 58.8), (5.51, 64.5), (5.9, 67.3), (6.15, 67.6), (6.4, 69.4), (6.65, 69.4), (6.9, 69.8)]  # 100 million decisions, % of the same 4,800 runs won (docs/EXPERIMENTS.md)
 def curve(theme, hand, ko=True):
-    p = Sheet(960, 440, theme, hand, 11, "학습 스텝과 승률: " + ", ".join(f"{a}억 {b}%" for a, b in LOOKS) if ko else "decisions learned from and win rate: " + ", ".join(f"{a * 100:.0f}M {b}%" for a, b in LOOKS)); X, Y, W, H = 84, 40, 820, 320; at = axis(p, X, Y, W, H, 30, 70, 10); x = lambda v: X + 26 + (v - 3.6) / 2.7 * (W - 50)
+    p = Sheet(960, 440, theme, hand, 11, "학습 스텝과 승률: " + ", ".join(f"{a}억 {b}%" for a, b in LOOKS) if ko else "decisions learned from and win rate: " + ", ".join(f"{a * 100:.0f}M {b}%" for a, b in LOOKS)); X, Y, W, H = 84, 40, 820, 320; at = axis(p, X, Y, W, H, 30, 70, 10); x = lambda v: X + 26 + (v - 3.6) / 3.4 * (W - 50)
     for v in (4, 5, 6): p.text(x(v), Y + H + 34, f"{v}억" if ko else f"{v}00M", 28, "grey", "middle"); p.line(x(v), Y + H - 4, x(v), Y + H + 6, "grey", 2)
     p.text(X + W, Y + H + 66, "학습 스텝" if ko else "decisions so far", 27, "grey", "end"); d = [(x(a), at(b)) for a, b in LOOKS]; p.stroke(d, "red", 3.6, shake=.5); [p.circle(*q, 4.6, "red", 3.4) for q in d]
-    for i, dx, dy in ((0, 14, 22), (3, -6, -18), (8, 10, 30), (11, 12, 38)): p.text(d[i][0] + dx, d[i][1] + dy, f"{LOOKS[i][1]}%", 31, "red", "middle" if i else "start")
+    for i, dx, dy in ((0, 14, 22), (3, -6, -18), (8, 10, 30), (-1, 8, 38)): p.text(d[i][0] + dx, d[i][1] + dy, f"{LOOKS[i][1]}%", 31, "red", "middle" if i else "start")
     for words, side, q, way in (((("패치로 카드 하나가", "바뀐 직후") if ko else ("right after a game", "update changed one card")), "start", (x(3.98), at(35.5)), [(x(3.95), at(36.2)), (x(3.85), at(37)), (x(3.70), at(35.4))]), ((("학습 방법을 바꾸고", "이벤트를 따로 학습") if ko else ("better training,", "plus lessons on events")), "end", (x(5.2), at(66.5)), [(x(5.23), at(65.6)), (x(5.36), at(65.8)), (x(5.47), at(64.9))])):
         for i, w in enumerate(words): p.text(q[0], q[1] + 28 * i, w, 28, anchor=side)
         p.arrow(way, width=2.4, head=10)
