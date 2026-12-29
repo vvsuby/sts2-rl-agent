@@ -1,0 +1,11 @@
+{
+  "id": "real_game",
+  "name": "Real game check",
+  "author": "sts2-rl-agent",
+  "description": "Lets scripts/real_game.py play the game on its own screens. Does nothing in a normal start.",
+  "version": "1.0.0",
+  "min_game_version": "0.115.0",
+  "has_dll": true,
+  "has_pck": false,
+  "affects_gameplay": false
+}

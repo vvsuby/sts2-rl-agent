@@ -1,0 +1,91 @@
+The whole state of a run as text lines, for scripts/real_game.py, which compares them with the real game's (12-29), on top of
+patches/sts2-cli-order.patch. Program.cs, RunSimulator.cs, Sts2Headless.csproj
+- {"cmd": "fingerprint"} answers with the lines that real_game/Fingerprint.cs makes, the same source as in the mod for the real game; it is
+  compiled in with -p:FingerprintSource=<this repository>/real_game/Fingerprint.cs. Without that the engine is as before.
+Checks: scripts/real_game.py --fake --seeds 777, tests/test_real_game.py.
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-fingerprint.patch   then build -c Release with that property.
+--- a/src/Sts2Headless/Program.cs
++++ b/src/Sts2Headless/Program.cs
+@@ -110,6 +110,7 @@
+ 
+             if (result != null)
+             {
++                if (result.GetValueOrDefault("decision") is string decision) sim.LastDecision = decision;
+                 WriteLine(result);
+                 if (result.TryGetValue("type", out var resultTypeObj) &&
+                     string.Equals(resultTypeObj as string, "quit_result", StringComparison.Ordinal))
+@@ -187,6 +188,11 @@
+             case "get_rng":
+                 return sim.GetRng();
+ 
++#if FINGERPRINT
++            case "fingerprint":  // the whole state as text lines, to compare with the real game's (sts2-rl-agent, scripts/real_game.py)
++                return sim.GetFingerprint();
++#endif
++
+             case "set_player":
+             {
+                 var args = new Dictionary<string, JsonElement>();
+--- a/src/Sts2Headless/RunSimulator.cs
++++ b/src/Sts2Headless/RunSimulator.cs
+@@ -668,6 +668,43 @@
+         return found;
+     }
+ 
++    /// <summary>The decision of the last answer that had one (Program).</summary>
++    public string LastDecision = "";
++
++#if FINGERPRINT
++    public Dictionary<string, object?> GetFingerprint()
++    {
++        if (_runState == null) return Error("No run in progress");
++        IEnumerable<CardModel>? cards = null;
++        string[] offer = [];
++        switch (LastDecision)
++        {
++            case "card_reward" when _cardSelector.HasPendingReward:
++                (cards, offer) = (_cardSelector.PendingRewardCards!.Select(c => c.Card), _cardSelector.PendingOtherOptions.ToArray());
++                break;
++            case "card_reward" when _cardSelector.Deferred.Count > 0:
++                cards = _cardSelector.Deferred.Peek().Select(c => c.Card);
++                break;
++            case "card_reward" when _pendingCardReward != null:
++                (cards, offer) = (_pendingCardReward.Cards, OtherOptions(CardRewardAlternative.Generate(_pendingCardReward)).ToArray());
++                break;
++            case "card_select":
++                (cards, offer) = (_cardSelector.PendingOptions, [$"select {_cardSelector.PendingMinSelect} to {_cardSelector.PendingMaxSelect}"]);
++                break;
++            case "bundle_select":
++                (cards, offer) = (_pendingBundles!.SelectMany(b => b), [$"bundles of {string.Join(",", _pendingBundles!.Select(b => b.Count))}"]);
++                break;
++            case "potion_reward" when _cardSelector.Unplaced.TryPeek(out var potion):
++                offer = [potion.Id.ToString()];
++                break;
++            case "crystal_sphere":
++                offer = RealGame.Fingerprint.Grid(HeadlessUi.CrystalSphere!);
++                break;
++        }
++        return new() { ["type"] = "fingerprint", ["fingerprint"] = RealGame.Fingerprint.Of(LastDecision, cards, offer) };
++    }
++#endif
++
+     // Replay check: RNG counters under the same keys as Spire Codex combat_start.rng_state.
+     public Dictionary<string, object?> GetRng()
+     {
+--- a/src/Sts2Headless/Sts2Headless.csproj
++++ b/src/Sts2Headless/Sts2Headless.csproj
+@@ -8,6 +8,14 @@
+   </PropertyGroup>
+ 
+   <ItemGroup>
++    <!-- The state as text lines, the same source as in the mod for the real game (sts2-rl-agent, real_game/) -->
++    <Compile Include="$(FingerprintSource)" Condition="'$(FingerprintSource)' != ''" />
++  </ItemGroup>
++  <PropertyGroup Condition="'$(FingerprintSource)' != ''">
++    <DefineConstants>$(DefineConstants);FINGERPRINT</DefineConstants>
++  </PropertyGroup>
++
++  <ItemGroup>
+     <!-- The game's own GodotSharp.dll; GodotShim.cs stands in for the native Godot runtime -->
+     <Reference Include="GodotSharp">
+       <HintPath>..\..\lib\GodotSharp.dll</HintPath>

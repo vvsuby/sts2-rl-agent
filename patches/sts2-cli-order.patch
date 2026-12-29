@@ -1,0 +1,79 @@
+A choice inside an effect waits its turn (12-29; found by the comparison with the Steam version, docs/GAME_BACKEND.md), on top of
+patches/sts2-cli-memory.patch. RunSimulator.cs only:
+- when an effect asks for cards (Gambling Chip, Toasty Mittens, Choices Paradox, Toolbox at the start of a turn; a card that Hellraiser or
+  Stampede plays), the game sets the effect aside, lets everything else of that moment happen and then asks. It leaves this out for the kind
+  of selector the host installs, so the agent was asked first: the energy of Lantern or Very Hot Cocoa and the cards of Crossbow or Big Hat
+  came only after its choice;
+- a question that opens during the last short wait of DetectDecisionPoint is not missed.
+Checks: scripts/check_screens.py, scripts/regress_engine.py 5, scripts/engine_regression.py, scripts/real_game.py.
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-order.patch   then build -c Release.
+--- a/src/Sts2Headless/RunSimulator.cs
++++ b/src/Sts2Headless/RunSimulator.cs
+@@ -16,6 +16,7 @@
+ using MegaCrit.Sts2.Core.CardSelection;
+ using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
+ using MegaCrit.Sts2.Core.Entities.Merchant;
++using MegaCrit.Sts2.Core.Entities.Multiplayer;
+ using MegaCrit.Sts2.Core.Entities.RestSite;
+ using MegaCrit.Sts2.Core.Rewards;
+ using MegaCrit.Sts2.Core.Rooms;
+@@ -2353,6 +2354,7 @@
+             {
+                 _syncCtx.Pump();
+                 Thread.Sleep(5);
++                if (_cardSelector.HasPending) goto checkCardSelect;
+                 if (IsPlayPhase()) return CombatPlayState(player);
+                 if (!CombatManager.Instance.IsInProgress) return DetectPostCombatState(player, combatRoom);
+             }
+@@ -4049,6 +4051,10 @@
+             finalizer: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.MustChooseFinalizer))));
+         foreach (var ask in typeof(CardSelectCmd).GetMethods().Where(m => m.Name.StartsWith("From")))
+             harmony.Patch(ask, prefix: new HarmonyMethod(typeof(RealGamePatches).GetMethod(nameof(RealGamePatches.PromptPrefix))));
++        foreach (var ask in typeof(CardSelectCmd).GetMethods().Where(m => m.GetParameters().FirstOrDefault()?.ParameterType == typeof(PlayerChoiceContext)
++                     && m.Name != "FromHandForDiscard"))  // that one asks by FromHand
++            harmony.Patch(ask, prefix: new HarmonyMethod(typeof(RealGamePatches).GetMethod(
++                ask.ReturnType == typeof(Task<CardModel?>) ? nameof(RealGamePatches.AskOnePrefix) : nameof(RealGamePatches.AskManyPrefix))));
+         Patch(typeof(PotionReward), "OnSelect", nameof(RealGamePatches.FullBeltPrefix), "prefix");
+         Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.CallingBell), "GenerateRewards", nameof(RealGamePatches.CallingBellPrefix), "prefix");
+         Patch(typeof(MegaCrit.Sts2.Core.Models.Relics.Cauldron), "GenerateRewards", nameof(RealGamePatches.CauldronPrefix), "prefix");
+@@ -4820,6 +4826,40 @@
+     public static void PromptPrefix(MethodBase __originalMethod, object[] __args) =>
+         Prompt = __args.OfType<CardSelectorPrefs>().FirstOrDefault().Prompt?.LocEntryKey ?? (__originalMethod.Name == "FromHandForUpgrade" ? "TO_UPGRADE" : null);
+ 
++    // A choice inside an effect (Gambling Chip, Toasty Mittens, Toolbox at the start of a turn; a card that a power plays): the game sets
++    // it aside, lets everything else of that moment happen and then asks (HookPlayerChoiceContext). It leaves this out for a test
++    // selector: until 12-29 the agent chose first, and got the energy of Very Hot Cocoa, for example, only afterwards.
++    [ThreadStatic] private static bool _asking;
++    private static readonly AccessTools.FieldRef<BranchingPlayerChoiceContext, PlayerChoiceContext> Within =
++        AccessTools.FieldRefAccess<BranchingPlayerChoiceContext, PlayerChoiceContext>("_originalContext");
++    public static bool AskOnePrefix(MethodBase __originalMethod, object[] __args, ref Task<CardModel?> __result) => AskInTurn(__originalMethod, __args, ref __result);
++    public static bool AskManyPrefix(MethodBase __originalMethod, object[] __args, ref Task<IEnumerable<CardModel>> __result) => AskInTurn(__originalMethod, __args, ref __result);
++
++    private static bool AskInTurn<T>(MethodBase ask, object[] args, ref Task<T> result)
++    {
++        var context = (PlayerChoiceContext)args[0];
++        var effect = context;
++        while (effect is BranchingPlayerChoiceContext inner) effect = Within(inner);  // a card or potion that the effect uses
++        if (_asking || effect is not HookPlayerChoiceContext) return true;
++        var player = args.OfType<Player>().First();
++        if (CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead  // nothing is asked then
++            || RunManager.Instance.CardSelectorStack.GetSelector(player) is not RunSimulator.HeadlessCardSelector) return true;  // Whispering Earring chooses by itself
++        result = Ask();
++        return false;
++
++        async Task<T> Ask()
++        {
++            await context.SignalPlayerChoiceBegun(player, ask.Name.StartsWith("FromHand") ? PlayerChoiceOptions.CancelPlayCardActions : PlayerChoiceOptions.None);
++            Task<T> choice;
++            _asking = true;
++            try { choice = (Task<T>)ask.Invoke(null, args)!; }
++            finally { _asking = false; }
++            var chosen = await choice;
++            await context.SignalPlayerChoiceEnded();
++            return chosen;
++        }
++    }
++
+     // One card a shop: in the game the shop's screen marks the service as used (NMerchantCardRemoval.OnCardRemovalUsed), and there is
+     // no screen here; until 12-24 a shop removed any number of cards at one price. (From v0.113 on the entry does it itself.)
+     public static void RemovalUsedPostfix(MerchantCardRemovalEntry __instance, ref Task<bool> __result)

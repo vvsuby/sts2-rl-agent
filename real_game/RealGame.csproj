@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The mod for the real game (v0.115.0). Build:  dotnet build real_game/RealGame.csproj -c Release -o <dir>
+       It references the installed game's own assemblies and needs nothing else. An Exe, so that
+       "dotnet real_game.dll <game's data folder>" can check the game's private members without starting it (SelfCheck.cs). -->
+  <PropertyGroup>
+    <AssemblyName>real_game</AssemblyName>
+    <RootNamespace>RealGame</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GameDir Condition="'$(GameDir)' == '' and '$(STS2_GAME_DIR)' != ''">$(STS2_GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2</GameDir>
+    <GameData>$(GameDir)\data_sts2_windows_x86_64</GameData>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="sts2" HintPath="$(GameData)\sts2.dll" Private="false" />
+    <Reference Include="GodotSharp" HintPath="$(GameData)\GodotSharp.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="real_game.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

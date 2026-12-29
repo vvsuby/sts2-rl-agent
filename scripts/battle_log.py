@@ -115,6 +115,10 @@ def label(s: dict, cmd: dict) -> str:
         return f"drop {p.get('name', '?')} for it" if a == "take_potion" else "leave the potion"
     if a == "leave_room":
         return "leave"
+    if a == "card_reward_option":  # the other buttons of a card reward
+        return str(g["option"]).lower()
+    if a == "crystal_sphere_click":
+        return f"look at ({g['x']}, {g['y']}), {g['tool']} tool"
     return f"{a} {g}"
 
 

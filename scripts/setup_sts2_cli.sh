@@ -10,7 +10,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dest=${1:-$repo/../sts2-cli}
 rt=${STS2_DOTNET_DIR:-$repo/../.dotnet9}
-PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115 memory}  # one on top of the other
+PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115 memory order fingerprint}  # one on top of the other
 
 [ -d "$dest/.git" ] || git clone -c core.autocrlf=true https://github.com/wuhao21/sts2-cli.git "$dest"  # the patches expect CRLF
 git -C "$dest" checkout -q fec723a
@@ -27,8 +27,10 @@ python3() { "${PYTHON:-python}" "$@"; }
 export -f python3
 # Its Mono.Cecil IL patcher targets net9.0; let it run on a newer runtime.
 (cd "$dest" && DOTNET_ROLL_FORWARD=Major ./setup.sh ${2:+"$2"})
+native() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 # setup.sh builds Debug; the faster Release build takes its place (the client starts the first build it finds).
-(cd "$dest" && dotnet build src/Sts2Headless/Sts2Headless.csproj -c Release -nologo -v q && rm -r src/Sts2Headless/bin/Debug)
+(cd "$dest" && dotnet build src/Sts2Headless/Sts2Headless.csproj -c Release -nologo -v q -p:FingerprintSource="$(native "$repo/real_game/Fingerprint.cs")" \
+  && rm -r src/Sts2Headless/bin/Debug)
 
 if [ ! -e "$rt/dotnet.exe" ] && [ ! -e "$rt/dotnet" ]; then
   case "$(uname -s)" in
@@ -40,7 +42,6 @@ if [ ! -e "$rt/dotnet.exe" ] && [ ! -e "$rt/dotnet" ]; then
 fi
 
 exe=$rt/dotnet; [ -e "$exe.exe" ] && exe=$exe.exe
-native() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 cat > "$repo/env.sh" <<EOF
 export STS2_CLI_DIR="$(native "$(cd "$dest" && pwd)")" STS2_DOTNET="$(native "$exe")" PYTHONUTF8=1
 # as the results in results/ were measured: a fight without progress for 20 turns is lost; the rest is speed

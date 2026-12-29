@@ -145,6 +145,17 @@ try:
             s = do("select_cards", indices="0")
         seen.append((options, n, len(s["player"]["relics"]), s.get("decision")))
     rule("Pael's Wing: every second sacrifice gives a relic", [x[0] for x in seen] == [["SACRIFICE"]] * 2 and seen[0][2] == seen[0][1] and seen[1][2] == seen[1][1] + 1, seen)
+
+    # A choice inside an effect waits for the rest of that moment
+    seen = []
+    for relics in (["GAMBLING_CHIP", "VERY_HOT_COCOA"], ["TOASTY_MITTENS", "CROSSBOW"]):
+        start()
+        for r in relics:
+            ask({"cmd": "obtain_relic", "relic": r})
+        s = ask({"cmd": "enter_room", "type": "combat", "encounter": "SHRINKER_BEETLE_WEAK"})
+        seen.append((s.get("decision"), s.get("energy"), len(s.get("cards") or [])))
+    rule("Gambling Chip asks after Very Hot Cocoa's energy came, Toasty Mittens after Crossbow's card",
+         seen == [("card_select", 7, 5), ("card_select", 3, 6)], seen)
 finally:
     c.close()
 print("ALL AS IN THE GAME" if not bad else f"NOT AS IN THE GAME: {bad}")
