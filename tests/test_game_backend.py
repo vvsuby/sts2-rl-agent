@@ -415,10 +415,12 @@ def test_bot_finishes_a_run(character):
 
 
 @needs_engine
-def test_next_moves_predict_the_next_roll():
+def test_next_moves_predict_the_next_roll(monkeypatch):
     """Moves the game rolls are told as "random" (the roll itself stays hidden): only the others are a promise (163 of 163 on v0.115.0)."""
     from sts2_env.game.env import STS2GameEnv
 
+    for k in ("STS2_TOKENS", "STS2_LEAN"):  # env.sh sets them; they leave the moves out of the state
+        monkeypatch.delenv(k, raising=False)
     env = STS2GameEnv(reward_shaping=True)
     bot = GameHeuristicBot()
     hits = total = 0

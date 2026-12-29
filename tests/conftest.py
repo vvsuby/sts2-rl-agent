@@ -1,5 +1,6 @@
 """Shared test fixtures."""
 
+import numpy as np
 import pytest
 
 # Ensure power registration happens
@@ -21,8 +22,9 @@ from sts2_env.monsters.act1_weak import create_shrinker_beetle
 
 @pytest.fixture(autouse=True)
 def reset_ids():
-    """Reset card instance counter before each test."""
+    """Reset the card instance counter and numpy's dice before each test (the order of samples in an update is drawn with them)."""
     reset_instance_counter()
+    np.random.seed(0)
     yield
 
 
