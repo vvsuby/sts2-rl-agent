@@ -185,16 +185,16 @@ def launch(game_dir: Path, appdata: Path, port: int, more: list[str]) -> subproc
 # ------------------------------------------------------------------ the run
 
 def caption(state: dict, legal: dict, actions, logits: list[float]) -> dict:
-    """What the agent does next and how sure it is, and what else it thought of (as on the page of scripts/battle_log.py, but
-    moves that read the same, such as two equal cards, are added together)."""
+    """What the agent does next and how sure it is, and what else it thought of (as on the page of scripts/battle_log.py, but of
+    moves that read the same, such as two equal cards, one is named: the agent chooses a single card, not a kind of card)."""
     from battle_log import label
     names = [label(state, legal[int(k)]).replace(" #C{Count}", "").replace("? (column", "unknown room (column") for k in actions]
     best = max(range(len(logits)), key=logits.__getitem__)  # of equal ones the first, as argmax
     weight = [math.exp(x - logits[best]) for x in logits]
-    share = Counter()
+    share = {}
     for name, w in zip(names, weight):
-        share[name] += w / sum(weight)
-    order = [names[best]] + [name for name, _ in share.most_common() if name != names[best]][:2]
+        share[name] = max(share.get(name, 0), w / sum(weight))
+    order = [names[best]] + sorted((name for name in share if name != names[best]), key=lambda name: -share[name])[:2]
     words = [f"{name} {share[name]:.0%}" for name in order]
     while len("".join(words)) > 100 and len(words) > 1:  # one line of the picture
         words.pop()

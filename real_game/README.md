@@ -29,7 +29,7 @@ The script starts the game, plays the seeds one after another (about three minut
 | Option | Meaning |
 |---|---|
 | `--seeds SEED[:CARD] ...` | Seeds to play, each with a key card if one is named, for example `1002160:RUPTURE`. |
-| `--pace SECONDS` | For watching: normal animations instead of the fastest ones, and a pause before every action (half as long in combat) with a caption that names the action and its probability. |
+| `--pace SECONDS` | For watching: normal animations instead of the fastest ones, and a pause before every action (half as long in combat) with a caption that names the action and its probability. Two equal cards are two actions, and the caption gives the probability of one. |
 | `--game-args="..."` | More arguments for the game, for example `--game-args="--gpu-index 1"`. The game can record itself: `--write-movie C:/run.avi --fixed-fps 30`. With `--pace`, the folder of the seed then gets `captions.txt`: the frame of the film, the floor and the text of every caption. |
 | `--fake` | A second engine in the place of the game, to test the script. |
 

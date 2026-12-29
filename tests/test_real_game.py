@@ -110,4 +110,4 @@ def test_a_caption_names_the_move_and_the_next_best(monkeypatch):
     say = lambda state: real_game.caption(state, {7: "a", 8: "b", 9: "c"}, [7, 8, 9], [0.0, 2.0, 0.0])  # noqa: E731
     assert say({"a": "skip", "b": "take Rupture", "c": "take Anger"}) == {"say": "take Rupture 79%", "others": "(skip 11%, take Anger 11%)"}
     assert say({"a": "x" * 90, "b": "take Rupture", "c": "skip"}) == {"say": "take Rupture 79%", "others": ""}
-    assert say({"a": "Strike", "b": "Strike", "c": "? (column 2)"}) == {"say": "Strike 89%", "others": "(unknown room (column 2) 11%)"}
+    assert say({"a": "Strike", "b": "Strike", "c": "? (column 2)"}) == {"say": "Strike 79%", "others": "(unknown room (column 2) 11%)"}
