@@ -16,8 +16,9 @@ PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115 memory order fin
 git -C "$dest" checkout -q fec723a
 on() { patch -s -f -R -p1 --binary --dry-run -d "$dest" < "$repo/patches/sts2-cli-$1.patch" >/dev/null 2>&1; }
 if ! on "${PATCHES##* }"; then  # the last one is not on yet
+  git -C "$dest" diff --quiet || { echo "$dest was made by another version of this script. Delete that folder, or name a new one as the first argument." >&2; exit 1; }
   for p in $PATCHES; do
-    if [ "$p" = fec723a ]; then on $p || git -C "$dest" apply "$repo/patches/sts2-cli-$p.patch"
+    if [ "$p" = fec723a ]; then git -C "$dest" apply "$repo/patches/sts2-cli-$p.patch"
     else patch -s -p1 --binary -d "$dest" < "$repo/patches/sts2-cli-$p.patch"; fi
   done
 fi
