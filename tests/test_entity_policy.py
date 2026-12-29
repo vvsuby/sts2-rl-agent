@@ -1465,6 +1465,21 @@ def test_a_promise_is_shown_at_offers_and_once_held_but_not_in_fights(tmp_path):
     assert shown(fight=True, cards=cards("ANGER")) == ((), ("RUPTURE",))  # what the deck holds is still known, for the payment
     assert shown("BASH", cards=cards("ANGER")) == (("ANGER",), ())  # given away
 
+    # Corruption is in no reward and no shop: an ancient's relic brings it, so the promise shows at that option
+    import sys
+    sys.path.insert(0, "scripts")
+    from eval_promise import takes
+    from sts2_env.game.entities import COMMIT, KEEP_ALIVE
+    env.commit = ("CORRUPTION",)
+    room = {"decision": "event_choice", "event_name": "Darv", "player": {"hp": 50, "max_hp": 80, "deck": cards("BASH")},
+            "options": [{"index": i, "text_key": "DARV.pages.INITIAL.options." + r} for i, r in enumerate(("ECTOPLASM", "DUSTY_TOME", "SOZU"))]}
+    assert shown("BASH", **{k: v for k, v in room.items() if k != "player"}) == (("CORRUPTION",), ())
+    legal = legal_actions(room)
+    e = encode_entities(room, legal, commit=("CORRUPTION",))
+    marked = [i for i in range(len(e["cand_src"])) if e["tok_num3"][e["cand_src"][i], COMMIT]]
+    assert marked == takes(room, [legal[int(a)] for a in e["cand_action"]], "CORRUPTION") and len(marked) == 1
+    assert e["cand_flag"][marked[0]] == 1 + KEEP_ALIVE.index("commit")
+
 
 def test_what_goes_with_the_promised_card_is_marked_on_offers(tmp_path):
     """env._partners -> the "partner" pair of an offered card or shop relic, its first; without a promise nothing changes."""

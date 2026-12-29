@@ -41,7 +41,7 @@ from sts2_env.core.constants import (
 from sts2_env.core.enums import PotionUsageType
 from sts2_env.core.rng import INT_MAX_EXCLUSIVE
 from sts2_env.game.client import GameClient, GameEngineError
-from sts2_env.game.entities import encode_entities, enemy_hp, from_engine, unpacked
+from sts2_env.game.entities import brings, encode_entities, enemy_hp, from_engine, unpacked
 from sts2_env.game.observation import UNMAPPED, encode_state, potion_id, relic_name
 from sts2_env.gym_env import run_env as R
 from sts2_env.potions.base import get_potion_model
@@ -934,7 +934,8 @@ class STS2GameEnv(gymnasium.Env):
         self._shown, self._partners = (), {}
         if not self._in_combat:
             bare = lambda cards: Counter(str(c.get("id") or "").split(".", 1)[-1] for c in cards or [])
-            deck, offered = bare((s.get("player") or {}).get("deck")), bare([*(s.get("cards") or []), *(c for b in s.get("bundles") or [] for c in b.get("cards") or [])])
+            deck, offered = bare((s.get("player") or {}).get("deck")), bare([*(s.get("cards") or []), *(c for b in s.get("bundles") or [] for c in b.get("cards") or []),
+                                                                                         *({"id": brings(o)} for o in s.get("options") or [] if brings(o))])
             self._held, self._shown = tuple(c for c in self.commit if c in deck), tuple(c for c in self.commit if c in deck or c in offered)
             if s.get("decision") in ("card_reward", "shop", "bundle_select") or s.get("decision") == "card_select" and offered.keys() - deck.keys() and s.get("select_purpose") not in ("upgrade", "remove", "transform", "enchant"):
                 for name in [*offered, *(("R:" + r for r in bare(s.get("relics"))) if s.get("decision") == "shop" else ())]:

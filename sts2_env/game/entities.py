@@ -545,6 +545,15 @@ def _keep(name: str, source, make):
     return last[1]
 
 
+# Two of the 82 cards a run can promise are of the Ancient rarity (game v0.115): no reward, shop or event has them among its cards. Only these relics of the ancients bring them.
+BRINGS = {"DUSTY_TOME": "CORRUPTION", "ARCHAIC_TOOTH": "BREAK"}
+
+
+def brings(o: dict) -> str | None:
+    """The card of the Ancient rarity that comes with an event's option *o*."""
+    return BRINGS.get(str(o.get("text_key") or "").rsplit(".", 1)[-1])
+
+
 def _is_pinned(c: dict, commit: tuple[str, ...]) -> bool:
     return bool(commit) and str(c.get("id") or "").split(".", 1)[-1] in commit
 
@@ -778,7 +787,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 amount = int(mx * REST_HEAL)
                 heal = [amount / mx, (mx - hp) / mx, max(0, amount - (mx - hp)) / mx]
             offer[("option", o.get("index"))] = tk.add("option", f"{d}:{key}", [
-                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")], v3=heal,
+                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")], v3=_pin(heal, brings(o) in commit),
                 stats=[("gives:" + o["gives"], 1.0)] if o.get("gives") else ())
             if o.get("names") and str(key).startswith(NAMED):
                 place = {same: deck_at + j for j, same in enumerate(deck)}
@@ -818,6 +827,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
     rest_offered = {rest_id.get((c.get("args") or {}).get("option_index")) for c in legal.values()}
     wanted = {c.get("index", k) for k, c in enumerate(state.get("cards") or []) if pinned(c)
               and str(c.get("id") or "").split(".", 1)[-1] not in held} if commit and d in ("card_reward", "shop") else ()
+    promised = {o.get("index") for o in state.get("options") or [] if brings(o) in commit} if commit and d == "event_choice" else ()
     forecast = _forecast(state, cards, enemies) if d == "combat_play" else None
     for a in sorted(legal):
         cmd = legal[a]
@@ -836,7 +846,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         elif d == "card_reward" and len(legal) > 1:
             alive = "card"
         elif d == "event_choice" and len(legal) > 1:
-            alive = "event"
+            alive = "commit" if args.get("option_index") in promised else "event"
         flag.append(1 + KEEP_ALIVE.index(alive) if alive else 0)
         if name == "play_card":
             s = hand.get(args.get("card_index"), -1)

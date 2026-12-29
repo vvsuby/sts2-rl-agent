@@ -33,7 +33,8 @@ bare = lambda c: str(c.get("id") or "").split(".", 1)[-1]
 
 
 def takes(s: dict, cmds: list[dict], card: str) -> list[int]:
-    """Which of the choices *cmds* outside a fight put *card* into the deck: a reward, a bundle, an event's cards, the shop."""
+    """Which of the choices *cmds* outside a fight put *card* into the deck: a reward, a bundle, an event's cards, the shop, an ancient's relic."""
+    from sts2_env.game.entities import brings
     d, cards, bundles = s.get("decision"), s.get("cards") or [], s.get("bundles") or []
     if d == "card_select":  # cards of the deck (to upgrade, to remove, ...) are no offer
         deck = {bare(c) for c in (s.get("player") or {}).get("deck") or []}
@@ -45,6 +46,8 @@ def takes(s: dict, cmds: list[dict], card: str) -> list[int]:
         a, g = cmd.get("action"), cmd.get("args") or {}
         if a in ("select_card_reward", "buy_card"):
             return g.get("card_index") in at
+        if a == "choose_option":
+            return any(brings(o) == card for o in s.get("options") or [] if o.get("index") == g.get("option_index"))
         if a == "select_bundle":
             return any(bare(c) == card for c in bundles[g["bundle_index"]].get("cards") or [])
         return cmd.get("toggle") in at or (a == "select_cards" and int(s.get("max_select") or 1) <= 1 and int(g["indices"]) in at)
