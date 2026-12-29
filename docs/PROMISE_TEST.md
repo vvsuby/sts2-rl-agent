@@ -120,3 +120,8 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
    If one of the three is missing, they do not start. Every run on a test seed is played once; a stop goes on where it ended.
 2. **B-test's three conditions**, not named here before: *own*, *on*, and of A-test's two steering settings the one whose use on A-dev is nearer to that of *own*. *none* is played again for it (4,800 runs, the same as A-test's), so that its table stands alone.
 3. **T4's "10M more, once"** (2026-12-28 13:50) is done by the same program: if after 10M decisions the trained cards gain less than half of what they gain in the final network, the pupil's lesson goes on to 20M, and T4 is read there.
+
+2026-12-29 10:10, before any run of A-dev, of the pupil or of a test seed:
+1. **B-test gets a 13th card, DOMINATE.** The front page planned for the repository shows six key cards; five of them are among the 12, the sixth is the owner's own example and shall have its +-1 point as well.
+   The other cards' runs stay as they are, and none of the tests T1 to T5 reads B-test. 7,200 runs more, about 10 minutes.
+2. Every run also writes down its relics by name (it was their number), for the table of what goes with what (`scripts/synergy.py`). No test reads it.

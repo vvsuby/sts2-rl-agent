@@ -113,7 +113,7 @@ def run(jobs, asc, rules, think):
         p = (env._state or {}).get("player") or {}
         yield {"seed": int(seed), "card": card, "cond": cond, "won": int(info["player_won"]), "floor": int(info["floor"]), "err": info["engine_error"] or None,
                "stalled": int(bool(info["stalled"])), "fights": fights, "plays": dict(plays), "offers": offers, "held_at": held,
-               "deck": [bare(c) + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []], "relics": len(p.get("relics") or []),
+               "deck": [bare(c) + ("+" if c.get("upgraded") else "") for c in p.get("deck") or []], "relics": len(p.get("relics") or []), "relic_names": [str(r.get("id")).split(".")[-1] for r in p.get("relics") or []],
                **({"paid": info["commit_paid"], "paid_of": info["commit_fights"]} if env.commit else {})}
         job = following
     env.close()
