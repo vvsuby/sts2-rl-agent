@@ -474,6 +474,11 @@ def _pin(v3, on: bool) -> list[float]:
     return (list(v3) + [0.0] * COMMIT)[:COMMIT] + [1.0] if on else v3
 
 
+def _partner(fit: float) -> tuple:
+    """How well an offered card or relic goes with the promised cards (env._show_promise): the first pair, so that it is never cut."""
+    return (("partner", fit),) if fit else ()
+
+
 def _same(c: dict) -> tuple:
     """Copies of one card share this."""
     return c.get("id"), bool(c.get("upgraded")), c.get("enchantment")
@@ -481,9 +486,10 @@ def _same(c: dict) -> tuple:
 
 # Below, *data* is marshal.dumps(what the engine sent, 2), a key that costs a tenth of the token (later versions also write which strings are shared).
 @lru_cache(maxsize=MEMORY)
-def _card(kind: str, data: bytes, pinned: bool, price: float = 0.0, selected: bool = False) -> tuple:
+def _card(kind: str, data: bytes, pinned: bool, price: float = 0.0, selected: bool = False, partner: float = 0.0) -> tuple:
     c = marshal.loads(data)
-    return _token(kind, c.get("id"), tuple(_card_feats(c, price=price, selected=selected)), tuple(_pin(_upgrade_feats(c), pinned)), tuple(_card_stats(c)))
+    return _token(kind, c.get("id"), tuple(_card_feats(c, price=price, selected=selected)), tuple(_pin(_upgrade_feats(c), pinned)),
+                  (*_partner(partner), *_card_stats(c)))
 
 
 @lru_cache(maxsize=MEMORY)
@@ -614,14 +620,16 @@ def _with_draw_order(state: dict, out: dict) -> dict:
 
 
 def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), ascension: int = 0,
-                    commit: tuple[str, ...] = (), packed: bool = False) -> dict:
+                    commit: tuple[str, ...] = (), packed: bool = False, partners: dict[str, float] = {}) -> dict:
     """Token arrays plus candidates (one per *legal* action, in sorted action order).
 
     *legal* is what :func:`legal_actions` returned for this state and *selected*; *commit* the run's
     committed cards (bare names such as "RUPTURE"). *packed*: the two wide arrays as rollout_worker.pack() leaves them.
+    *partners*: how well an offered card ("INFERNO") or relic ("R:VAJRA") goes with the committed cards (env.PARTNERS), up to 1.
     """
     tk = _Tokens()
     pinned = lambda c: _is_pinned(c, commit)
+    fits = lambda c, kind="": partners.get(kind + str(c.get("id") or "").split(".", 1)[-1], 0.0) if partners else 0.0
     d = state.get("decision") or ""
     p = state.get("player") or {}
     ctx = state.get("context") or {}
@@ -738,7 +746,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 v3=_route_feats(r), stats=_numbers({"here": r.get("here"), "most": most, "fewest": fewest}, "mark:"))
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
-            offer[("card", c.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), selected=c.get("index", k) in selected))
+            offer[("card", c.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), selected=c.get("index", k) in selected, partner=fits(c)))
         for o in state.get("other_options") or []:
             offer[("option", o)] = tk.add("option", f"card_reward:{o}", [0, 0, 0, 0])
     elif d == "potion_reward":
@@ -748,13 +756,13 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         for k, b in enumerate(state.get("bundles") or []):  # its cards share its slot; the choice points at the last one, the uncommon card
             offer[("bundle", b.get("index", k))] = tk.add("option", "bundle", [0, _n(k, 5), 0, 0], k + 1)
             for c in b.get("cards") or []:
-                offer[("bundle's card", b.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c)), k + 1)
+                offer[("bundle's card", b.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), partner=fits(c)), k + 1)
     elif d == "shop":
         for c in state.get("cards") or []:
-            offer[("buy_card", c.get("index"))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), price=c.get("cost") or 0))
+            offer[("buy_card", c.get("index"))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), price=c.get("cost") or 0, partner=fits(c)))
         for r in state.get("relics") or []:
             offer[("buy_relic", r.get("index"))] = tk.add("relic", r.get("id") or f"relic:{r.get('name')}",
-                                                          [_n(r.get("cost"), 300), 1.0], stats=_numbers(r.get("vars"), "var:"))
+                                                          [_n(r.get("cost"), 300), 1.0], stats=[*_partner(fits(r, "R:")), *_numbers(r.get("vars"), "var:")])
         for pot in state.get("potions") or []:
             offer[("buy_potion", pot.get("index"))] = tk.add("potion", pot.get("id") or f"potion:{pot.get('name')}",
                                                              [0, 0, 0, _n(pot.get("cost"), 300)], stats=_numbers(pot.get("vars"), "var:"))

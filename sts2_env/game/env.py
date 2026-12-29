@@ -108,6 +108,9 @@ def _cmd_key(cmd: dict) -> str:
 # Moves that cannot help, masked so no policy learns or keeps them (AlphaDefect masks resting at
 # full HP too, but its networks still drink heal potions at full HP).
 HEAL_ONLY_POTIONS = {"BloodPotion"}  # the game's only potion whose sole effect is a heal
+# What goes with a promised card, from our own practice runs (12-29): card -> {card or "R:relic": strength up to 1}, at most 6 cards and 4 relics each
+with open(os.path.join(os.path.dirname(__file__), "partners.json"), encoding="utf-8") as _f:
+    PARTNERS = json.load(_f)
 SAVE_ROOMS = {"Elite": (4, 3), "Monster": (7, 12)}  # room of a map choice: its save group is act + the first; one choice in the second is kept
 REST_REWARD_RELICS = {"DREAM_CATCHER", "TINY_MAILBOX", "STONE_HUMIDIFIER"}  # resting gives more than HP
 
@@ -419,6 +422,7 @@ class STS2GameEnv(gymnasium.Env):
         self._episode_ended = False
         self.commit: tuple[str, ...] = ()  # the run's committed cards (reset option "commit")
         self._shown: tuple[str, ...] = ()  # those of them the network sees now (_show_promise)
+        self._partners: dict[str, float] = {}  # what on offer goes with them, and how well (PARTNERS)
         self.practice = False  # the run is one fight, judged on its own (reset option "practice", _practice_reward)
 
     # ------------------------------------------------------------------ API
@@ -476,6 +480,7 @@ class STS2GameEnv(gymnasium.Env):
         # matters (_show_promise) and each fight that plays one pays SHAPING_COMMIT_BONUS once per card.
         self.commit = tuple(opts.get("commit") or ())
         self._shown = self._held = ()
+        self._partners = {}
         if os.environ.get("STS2_TOKENS") == "1":  # the engine makes the observation of a fight (entities.from_engine)
             self._tell({"cmd": "observe", "commit": [], "ascension": self.ascension_level})
         self._commit_start = set(self.commit) <= set(opts.get("start_cards") or ()) and not loaded  # (partners may be given without them)
@@ -801,7 +806,7 @@ class STS2GameEnv(gymnasium.Env):
         if self._state and "tokens" in self._state:  # never from the text: the engine left out what it gave as numbers
             e = from_engine(self._state)
             return e if packed else unpacked(e)
-        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self._shown, packed)
+        return encode_entities(self._state or {}, self._legal(), self._selected, self.ascension_level, self._shown, packed, self._partners)
 
     def action_masks(self) -> np.ndarray:
         mask = np.zeros(R.TOTAL_ACTIONS, dtype=np.int8)
@@ -922,12 +927,20 @@ class STS2GameEnv(gymnasium.Env):
         """Which committed cards the network is told of (entities.COMMIT): outside fights those the deck holds and those on
         offer, in a fight none. Until 12-28 it was told of all of them all the time. Measured on the 440M network (8 cards x
         300 runs): in 1,002 runs in which the card never came the bare promise cost 3.2 +-1.4 points of wins, and shown in
-        fights it had the card played in 28 instead of 20% of them for 1.8 +-0.9 points."""
-        self._shown = ()
+        fights it had the card played in 28 instead of 20% of them for 1.8 +-0.9 points.
+        And what on offer goes with them (12-29, PARTNERS): a promise fetched the card, but its partners came no more often than
+        without one. A first copy counts in full, a second one half; as long as the deck does not hold the promised card, times the chance
+        that it still comes."""
+        self._shown, self._partners = (), {}
         if not self._in_combat:
-            bare = lambda cards: {str(c.get("id") or "").split(".", 1)[-1] for c in cards or []}
-            held, offered = bare((s.get("player") or {}).get("deck")), bare([*(s.get("cards") or []), *(c for b in s.get("bundles") or [] for c in b.get("cards") or [])])
-            self._held, self._shown = tuple(c for c in self.commit if c in held), tuple(c for c in self.commit if c in held | offered)
+            bare = lambda cards: Counter(str(c.get("id") or "").split(".", 1)[-1] for c in cards or [])
+            deck, offered = bare((s.get("player") or {}).get("deck")), bare([*(s.get("cards") or []), *(c for b in s.get("bundles") or [] for c in b.get("cards") or [])])
+            self._held, self._shown = tuple(c for c in self.commit if c in deck), tuple(c for c in self.commit if c in deck or c in offered)
+            if s.get("decision") in ("card_reward", "shop", "bundle_select") or s.get("decision") == "card_select" and offered.keys() - deck.keys() and s.get("select_purpose") not in ("upgrade", "remove", "transform", "enchant"):
+                for name in [*offered, *(("R:" + r for r in bare(s.get("relics"))) if s.get("decision") == "shop" else ())]:
+                    fit = max(PARTNERS.get(c, {}).get(name, 0.0) * (1.0 if c in deck else 0.6 * max(0.0, 1 - self.total_floor / 48)) for c in self.commit) * {0: 1.0, 1: 0.5}.get(deck[name], 0.0)
+                    if fit:
+                        self._partners[name] = round(fit, 2)
 
     def _attach_v3(self, s: dict) -> None:
         """Observation v3 extras on the state: card selection purpose, route summaries (entities.py)."""
