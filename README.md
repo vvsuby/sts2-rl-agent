@@ -18,6 +18,12 @@ The agent plays complete Ironclad runs at Ascension 10. One transformer makes ev
 
 Before a run you can name a *key card*, for example Dominate or Barricade. The agent then looks for that card in rewards and shops, decides when to take it, and takes cards that have synergy with it somewhat more often. The card is never added to the deck for free. Without a key card the agent simply plays to win.
 
+<p align="center">
+  <a href="docs/video/rupture_1002160.mp4"><img src="docs/video/rupture_1002160.webp" alt="The agent in the Steam version of the game: it takes Rupture as a card reward, buys Crimson Mantle in a shop and defeats the last boss" width="720"></a>
+</p>
+
+*Scenes from a won run with Rupture as the key card, played by the agent in the Steam version of the game. The caption shows the chosen action with its probability, followed by the next two alternatives. The [full recording](docs/video/rupture_1002160.mp4) is 45 minutes long (57 MB download).*
+
 ## Results
 
 Ironclad, Ascension 10, game version 0.115.0. A win is a run that clears all three acts.
@@ -187,6 +193,7 @@ The agent only receives information that a player has. The order of the draw pil
 | `docs/ENTITY_PIPELINE.md` | Observations, network and training pipeline |
 | `docs/GAME_BACKEND.md` | The engine and how it was checked against the game |
 | `docs/EXPERIMENTS.md` | Log of all experiments |
+| `docs/video/` | Recording of a run in the Steam version |
 | `docs/legacy/` | Documentation of the earlier Python simulator |
 
 ## Acknowledgements
