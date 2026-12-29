@@ -125,3 +125,12 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
 1. **B-test gets a 13th card, DOMINATE.** The front page planned for the repository shows six key cards; five of them are among the 12, the sixth is the owner's own example and shall have its +-1 point as well.
    The other cards' runs stay as they are, and none of the tests T1 to T5 reads B-test. 7,200 runs more, about 10 minutes.
 2. Every run also writes down its relics by name (it was their number), for the table of what goes with what (`scripts/synergy.py`). No test reads it.
+
+2026-12-29 12:50, before any run of A-dev, of the pupil or of a test seed: a promise now also asks for what goes with the card.
+1. **Why.** A promise fetched the card, and the deck around it held no more of its partners than without one (*2026-12-28 14:21* above, and 434,108 practice runs since). Building the deck around the chosen card is what the promise is for.
+2. **What.** Offered cards and shop relics that go with a promised card carry a mark (`env._partners`; `sts2_env/game/partners.json`: at most 6 cards and 4 relics a card, 71 of the 82 cards have some, made from our own practice runs by the synergy score of `scripts/synergy.py`
+   and a joint model of whole decks). A first copy counts in full, a second one half. Once, at 653M decisions, the network was taught to follow the mark (`scripts/teach_partners.py`: two rows of one table, nothing else); from there on practice decides. No reward is paid for a partner, no card is given.
+   On 3,900 dev runs of 13 cards, the same seeds before and after the lesson: decks around the promised card with at least one partner 68 -> 81%, partners a deck 1.01 -> 1.33, wins -0.13 (+-0.35) points.
+3. **What it changes below.** While the promised card is still to come its partners are marked, too, at up to 0.6 of their strength, so the *Waiting* row no longer holds by construction: it is a test again. *none*, *off* and *steer* see no mark; *loud* makes only the mark of the card itself
+   louder. The pupil's 16 held-out cards bring no marks in its practice, and T4 reads use and share of the promised card, not of its partners. T1 to T5 and their limits stay as they are.
+4. **One table more, whatever it shows** (`promise_table.py --partners`, on A-test): in the decks that hold the promised card at the end, the share with at least one partner, partners a deck and wins, *own* against the same card without a promise, all cards together and card by card.

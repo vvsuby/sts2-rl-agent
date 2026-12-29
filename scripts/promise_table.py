@@ -15,6 +15,7 @@ T1     what "own" costs less what steering costs at the same use (straight line 
 --hold-out  test T4: what the mark of a promise does for cards never promised in training, against the other cards of their group;
        --against: each side as a share of what the final network gains on the same cards, for cards differ in what a promise can do for them
 --tests  T1 to T5 with their errors shared by Holm, and the cards that surely cost wins (after A-test; RUNS there, the pupil's runs here)
+--partners  do the decks around a promised card hold what goes with it (sts2_env/game/partners.json)? against the decks that hold the card without a promise
 --check only the stop rules of docs/PROMISE_TEST.md: engine errors, "own" = "on" where the card never came, "none" = the look of the same network
 """
 import argparse
@@ -98,6 +99,26 @@ def hold_out(runs, none, path, draws, final=None):
     return out
 
 
+def partners(runs, none, goes, least=10):
+    """What the decks around a promised card hold of its partners, against the decks of the runs without a promise that hold the card. Every card counts as often as it has decks of its own; cards with fewer
+    than *least* decks on a side are left out. {card: (decks, share with a partner, partners a deck, wins) of both sides}, printed with the pooled difference (95%, runs as independent)."""
+    out, off, err = {}, [], []
+    for k, v in goes.items():
+        mine = [p for p in v if not p.startswith("R:")]
+        own = [r for (_, c, cond), r in runs.items() if (c, cond) == (k, "own")]
+        x, y = (np.array([(sum(p in d for p in mine), r["won"]) for r in side if k in (d := set(map(name, r["deck"])))], float) for side in (own, none.values()))
+        if mine and min(len(x), len(y)) >= least:
+            out[k] = [(len(z), 100 * (z[:, 0] > 0).mean(), z[:, 0].mean(), 100 * z[:, 1].mean()) for z in (x, y)]
+            off.append(len(x) * (x[:, 0].mean() - y[:, 0].mean()))
+            err.append(len(x) ** 2 * (x[:, 0].var() / len(x) + y[:, 0].var() / len(y)))
+    if out:
+        n = np.array([a[0] for a, _ in out.values()])
+        a, b = (n @ np.array([z[side][1:] for z in out.values()]) / n.sum() for side in (0, 1))
+        d, e = sum(off) / n.sum(), 1.96 * sum(err) ** 0.5 / n.sum()
+        print(f"partners in {n.sum()} decks around {len(out)} promised cards (the same cards without a promise): at least one in {a[0]:.0f}% ({b[0]:.0f}%), {a[1]:.2f} ({b[1]:.2f}) a deck: {d:+.2f} [{d - e:+.2f}, {d + e:+.2f}]; won {a[2]:.0f}% ({b[2]:.0f}%)")
+    return out
+
+
 def line(m, lo, hi):
     """Wins of steering at the use of "own": the point on the straight line between two settings, in every draw."""
     w = (m["own"]["use"] - m[lo]["use"]) / (m[hi]["use"] - m[lo]["use"])
@@ -173,7 +194,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs"), ap.add_argument("look", nargs="?")
     ap.add_argument("--cards", action="store_true"), ap.add_argument("--curve"), ap.add_argument("--draws", type=int, default=4000), ap.add_argument("--check", action="store_true")
-    ap.add_argument("--hold-out"), ap.add_argument("--against"), ap.add_argument("--tests")
+    ap.add_argument("--hold-out"), ap.add_argument("--against"), ap.add_argument("--tests"), ap.add_argument("--partners", action="store_true")
     a = ap.parse_args()
     if a.check:
         return check(a.runs, a.look)
@@ -203,6 +224,9 @@ def main():
                   show(line(m, *two) - m["own"]["wins"]), "(below 0: the promise is cheaper)")
         else:
             print("T1: no two steering settings lie around the use of own: play a weaker or a stronger one")
+    if a.partners:
+        for k, (x, y) in partners(runs, none, json.load(open("sts2_env/game/partners.json", encoding="utf-8"))).items():
+            print(f"    {k:22s} {x[0]:4d} decks: at least one in {x[1]:3.0f}% ({y[1]:3.0f}%), {x[2]:.2f} ({y[2]:.2f}) a deck, won {x[3]:3.0f}% ({y[3]:3.0f}%)")
     final = load(a.against) if a.against else None
     if a.hold_out and not a.tests:
         hold_out(runs, none, a.hold_out, a.draws, final)

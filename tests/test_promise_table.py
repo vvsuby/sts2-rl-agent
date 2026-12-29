@@ -55,6 +55,15 @@ def test_new_cards_that_a_promise_helps_more_by_themselves(capsys):
     assert "by use: not known" in capsys.readouterr().out
 
 
+def test_decks_that_hold_what_goes_with_the_promised_card(capsys):
+    deck = lambda s, share: ["CARD.A+", *(["CARD.B"] if s % 10 < share else []), "CARD.C"]
+    runs = {(s, "A", "own"): {"won": 1, "deck": deck(s, 8)} for s in range(100)} | {(s, "D", "own"): {"won": 1, "deck": ["CARD.D"]} for s in range(100)}
+    none = {s: {"won": 0, "deck": deck(s, 2)} for s in range(200)}
+    out = table.partners(runs, none, {"A": {"B": 0.5, "R:C": 1.0}, "D": {"B": 1.0}})  # D is in no deck without a promise
+    assert list(out) == ["A"] and np.allclose(out["A"], [(100, 80, 0.8, 100), (200, 20, 0.2, 0)])
+    assert "+0.60 [+0.50, +0.70]" in capsys.readouterr().out
+
+
 def test_shared_errors_and_sure_costs():
     assert table.holm({"a": 0.01, "b": 0.04, "c": 0.03, "d": 0.005}) == {"d": 0.02, "a": 0.03, "c": 0.06, "b": 0.06}
     shrunk, sure = table.costly({"DEAR": (-8.0, 1.0), "FREE": (0.0, 1.0), "LUCK": (-1.5, 1.0), "GOOD": (3.0, 1.0), "NEVER": (0.0, 0.0)})
