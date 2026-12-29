@@ -92,7 +92,7 @@ py -3.12 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-tr
 PYTHON=$PWD/.venv/Scripts/python.exe scripts/setup_sts2_cli.sh   # engine + .NET 9.0.7
 ```
 
-`setup_sts2_cli.sh` clones sts2-cli next to this repo, checks out fec723a, applies the eight patches of `patches/` that it lists, copies the
+`setup_sts2_cli.sh` clones sts2-cli next to this repo, checks out fec723a, applies the patches of `patches/` that it lists, copies the
 DLLs of the installed game (Steam, v0.115.0), builds, installs the .NET 9.0.7 runtime and writes `env.sh`:
 
 ```bash
@@ -113,9 +113,9 @@ plays as the mean of the eight does. The code and the older notes call a key car
 
 | Measured | Result | To repeat it |
 |---|---|---|
-| 4,800 dev runs (seeds 1,000,000 to 1,004,799), best move each time, no look-ahead, no promise | 3,333 wins (69.4%), `results/eval/p20_temp_mean8_640e6_v115_dev4800.json` | `scripts/eval_rules.py models/ironclad_a10.pt 4800 16 OUT.json none` |
-| the same in a fresh clone, with the engine `setup_sts2_cli.sh` built | 3,332 wins; 4,799 of the 4,800 runs ended the same way (result, floor, final deck, relics) | then `scripts/paired.py results/eval/p20_temp_mean8_640e6_v115_dev4800.json OUT.json` |
-| 13 key cards, 300 runs each | 2,649 of 3,900 won (67.9%), 68.1% without the synergy mark (-0.13 ±0.35 points); of the decks with their key card 81% instead of 68% hold a card that goes with it, `results/eval/key_cards_13x300_v115.jsonl.gz` | the command at the end of [DECKS.md](DECKS.md#results-by-key-card) |
+| 4,800 dev runs (seeds 1,000,000 to 1,004,799), best move each time, no look-ahead, no promise, in a fresh clone with the engine `setup_sts2_cli.sh` built | 3,340 wins (69.6%), `results/eval/published_model_dev4800.json` | `scripts/eval_rules.py models/ironclad_a10.pt 4800 16 OUT.json none`, then `scripts/paired.py results/eval/published_model_dev4800.json OUT.json` |
+| the same before the engine's last correction (`patches/sts2-cli-order.patch`) | 3,333 wins (69.4%), `results/eval/p20_temp_mean8_640e6_v115_dev4800.json`; again in a fresh clone 3,332 wins, 4,799 of the 4,800 runs ended the same way (result, floor, final deck, relics) | |
+| 13 key cards, 300 runs each | 2,648 of 3,900 won (67.9%), 68.1% without the synergy mark (-0.23 ±0.35 points); of the decks with their key card 81% instead of 68% hold a card that goes with it, `results/eval/key_cards_13x300_v115.jsonl.gz` | the command at the end of [DECKS.md](DECKS.md#results-by-key-card) |
 
 `scripts/train.sh` trains with the settings of the last stretch. The network itself cannot be made again with one command, for the settings changed on the
 way. `runs/p20_temp`, the main line, stretch by stretch; the commit is the code of that stretch, and what is not named stayed as it was:

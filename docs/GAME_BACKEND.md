@@ -229,6 +229,37 @@ card selection, the changed numbers of single cards inside the piles.
 `env.py` asks for the map again when Golden Compass or Fur Coat is taken: they change the map of the act they are found in, and the
 network saw the routes of the old one for all of act 2.
 
+### Side by side with the Steam version (12-29)
+
+The rules above were found by reading. `scripts/real_game.py` checks them on the game itself: it plays a run in the engine and sends
+every command to the installed game as well, where the mod in `real_game/` presses the game's own buttons. After each command both
+sides write down their state as text and the script compares the lines: about 630 at the start of a run, up to 900 in a fight. Among
+them are the run as the game would save it, every random number generator with its inner state, all piles in their order, the next
+moves of the enemies and whatever is on offer. [real_game/README.md](../real_game/README.md) says what is left out. The engine answers
+to the command `fingerprint` for this (`patches/sts2-cli-fingerprint.patch`).
+
+| Runs of the published network, best move each time | Won | Actions | Differences |
+|---|---|---|---|
+| seeds 1000000 to 1000013 | 11 of 14 | 8,146 | 1, corrected |
+| the six runs of the [deck guide](DECKS.md) with their key cards | 6 of 6 | 4,254 | 0 |
+
+The difference was the order of a choice inside an effect. In run 1000008, at the 330th action, Gambling Chip asks which cards to
+replace. In the game the energy of Very Hot Cocoa has already come by then (7), in the engine it had not (3). The game sets an effect
+that asks the player aside, carries out the rest of that moment and then asks, but it skips this for the kind of card selector that a
+headless host installs. This concerns every choice inside an effect that is not a card the player plays: Gambling Chip, Toasty
+Mittens, Choices Paradox and Toolbox, and cards that Hellraiser or Stampede play. `patches/sts2-cli-order.patch` lets these effects
+wait as in the game, and `scripts/check_screens.py` has a rule for it. The run was played again, to the end and without a difference.
+Two of the recorded human runs had stopped for the same reason; with the same change in the engine of their version, v0.111.1, both
+can be replayed to the end.
+
+Three runs stopped at first at the event Doll Room, whose options the game names by the printed title of a relic and the engine by the
+title's key. The comparison uses the key there; no rule was involved.
+
+The runs came across 77 of the 88 encounters, 50 of the 62 events and all 8 Ancients. The agent played 124 different cards
+(7,951 times), held 153 different relics and used 48 different potions. A rule that did not come up in these runs is not
+checked by them, nor is anything the agent cannot do. 11 wins in 14 runs say little about the win rate, and the runs of the deck
+guide were chosen because they were won.
+
 ## Action mapping
 
 | Decision | Slots | Sends |

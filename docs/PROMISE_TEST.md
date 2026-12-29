@@ -137,3 +137,8 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
 5. **Two of the 82 cards cannot be offered at all**: in game v0.115 CORRUPTION and BREAK are of the Ancient rarity, in no reward and no shop. CORRUPTION comes with the relic Dusty Tome (Darv), BREAK with Archaic Tooth (Orobas): 465 and 6,824 of 88,315 practice decks held them.
    A promised CORRUPTION was in none of 300 dev runs, and nothing told the network that this relic is the way to it. Now the promise shows at that option as it does at a card (`entities.BRINGS`; 12:58, before any run of A-dev; in the training from its next start on),
    and the test programs count it as an offer. The two stay in the tests; CORRUPTION will hardly ever come, so its row says little.
+
+2026-12-29 18:18, before any run of A-dev, of the pupil or of a test seed: two things changed under the training at 765M decisions, and the tests are played with both.
+1. **The engine asks for cards inside an effect at the moment the game does** (`patches/sts2-cli-order.patch`), found by playing 20 runs in the Steam version at the same time. It concerns a few relics and powers at the start of a turn; 69 of 4,800 dev runs of the 640M network end differently, 3,333 wins before and 3,340 after.
+2. **A stricter table of what goes with a promised card** (352 marks for 383: a mark only where decks with the promised card also win more with the partner than without it): +0.60 (+-0.29) points on the 25 cards whose marks differ, 120 dev runs each.
+   T1 to T5, their limits and the 16 held-out cards stay as they are.

@@ -24,8 +24,8 @@ Ironclad, Ascension 10, game version 0.115.0. A win is a run that clears all thr
 
 | Key card | Runs | Wins | Win rate |
 |---|---|---|---|
-| None | 4,800 | 3,333 | 69.4% |
-| 13 cards, 300 runs each | 3,900 | 2,649 | 67.9% |
+| None | 4,800 | 3,340 | 69.6% |
+| 13 cards, 300 runs each | 3,900 | 2,648 | 67.9% |
 
 Both rows use the model in `models/` on fixed seeds, with greedy play (always the move with the highest probability) and without search. The commands are under [Evaluation](#evaluation). Results for the individual cards are in the [deck guide](docs/DECKS.md#results-by-key-card).
 
@@ -33,7 +33,15 @@ With a key card, that card was in the final deck in 41% of the runs, compared wi
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/curve_dark.svg"><img src="docs/art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 49.3% at 440 million, 69.4% at 640 million" width="860"></picture>
 
-*Win rate without a key card during training, on the same 4,800 seeds.*
+*Win rate without a key card during training, on the same 4,800 seeds, before the correction of the engine described below.*
+
+### Comparison with the Steam version
+
+The results come from a headless engine that runs the game's own code without its graphics. To check that it follows the same rules as the game, 20 complete runs were played in both at the same time. A [mod](real_game/README.md) repeats every action of the agent on the screens of the Steam version. After each action, a script compares the state of both games: deck, piles, relics, enemies, map, rewards, shops and all random number generators.
+
+The comparison found one difference. If a relic asks the player to choose cards at the start of a turn, the game first carries out the other effects of that moment, for example extra energy. The engine asked too early. After this was corrected, all 20 runs were identical from the first to the last of their 12,400 actions.
+
+The runs are the first 14 evaluation seeds and the six decks shown in the deck guide. They came across 77 of the 88 encounters and 50 of the 62 events. What did not come up in them is only covered by [other checks](docs/GAME_BACKEND.md).
 
 ## Key cards
 
@@ -78,6 +86,8 @@ The last command clones sts2-cli next to this repository, applies the changes in
 PYTHON=$PWD/.venv/Scripts/python.exe scripts/setup_sts2_cli.sh ../sts2-cli \
   "D:/Steam/steamapps/common/Slay the Spire 2"
 ```
+
+The script does not update an engine that was built by an earlier version of this repository. Delete that folder first, or pass a new one.
 
 The installation takes about 10 minutes and 3.5 GB of disk space. Afterwards, load the settings in every new shell:
 
@@ -133,7 +143,7 @@ The key card is not offered in every run. In a test with eight cards, common one
 
 # compare with the recorded results, run by run
 .venv/Scripts/python scripts/paired.py \
-  results/eval/p20_temp_mean8_640e6_v115_dev4800.json output/win_rate.json
+  results/eval/published_model_dev4800.json output/win_rate.json
 
 # 300 runs for each of 13 key cards (the code calls a key card a promise), about 5 minutes
 .venv/Scripts/python scripts/eval_promise.py models/ironclad_a10.pt output/key_cards.jsonl.gz \
@@ -141,7 +151,7 @@ The key card is not offered in every run. In a test with eight cards, common one
 PERFECTED_STRIKE,JUGGLING,VICIOUS,BARRICADE,CORRUPTION,SECOND_WIND,BURNING_PACT,OFFERING,DOMINATE
 ```
 
-On a fresh installation the first command gave 3,332 wins. One of the 4,800 runs ended differently from the recorded ones. The last command prints the win rate for each card. With a different list of cards, each card gets other seeds, so its result changes.
+The recorded results come from a fresh installation. A repetition can differ in single runs, because the network processes several runs at once and its rounding depends on which ones. In one check, one of the 4,800 runs ended differently. The last command prints the win rate for each card. With a different list of cards, each card gets other seeds, so its result changes.
 
 Both evaluations run 44 copies of the engine at once. If memory is short, use fewer with `EVAL_GPU=16` in front of the first command and `--engines 16` for the key cards.
 
@@ -170,6 +180,7 @@ The agent only receives information that a player has. The order of the draw pil
 | `scripts/` | Running, evaluating and training the agent |
 | `patches/` | Changes to sts2-cli |
 | `configs/` | Reward settings |
+| `real_game/` | Mod that plays the agent's runs in the Steam version for the comparison |
 | `results/` | Raw evaluation results |
 | `docs/DECKS.md` | Deck guide with synergy scores |
 | `docs/REPORT.md` | Training notes: what helped and what did not |

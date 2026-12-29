@@ -345,22 +345,22 @@ The published model was run with 13 different key cards, on 300 seeds each. The 
 
 | Key card | Win rate | Without a key card | Key card in the final deck | Of these, with a synergy card |
 |---|---|---|---|---|
-| Barricade | 66% | 68% | 22% | 82% |
+| Barricade | 67% | 68% | 22% | 82% |
 | Body Slam | 67% | 72% | 83% | 95% |
 | Burning Pact | 67% | 69% | 22% | – |
-| Corruption | 70% | 70% | 0% | – |
+| Corruption | 69% | 70% | 1% | – |
 | Demon Form | 69% | 68% | 28% | 88% |
-| Dominate | 66% | 67% | 30% | 70% |
+| Dominate | 68% | 68% | 30% | 70% |
 | Feel No Pain | 67% | 70% | 56% | 78% |
 | Juggling | 66% | 68% | 51% | – |
-| Offering | 72% | 71% | 24% | 53% |
+| Offering | 71% | 71% | 24% | 54% |
 | Perfected Strike | 68% | 69% | 85% | 87% |
 | Rupture | 66% | 70% | 50% | 50% |
-| Second Wind | 69% | 69% | 31% | – |
+| Second Wind | 69% | 70% | 31% | – |
 | Vicious | 69% | 72% | 49% | 98% |
-| All 13 | 67.9% | 69.5% | 41% | 81% |
+| All 13 | 67.9% | 69.6% | 41% | 81% |
 
-Playing with a key card costs 1.5 points on average (±0.5). For a single card the standard error is up to 2.7 points, so most of the differences between cards are within the noise.
+Playing with a key card costs 1.7 points on average (±0.5). For a single card the standard error is up to 2.7 points, so most of the differences between cards are within the noise.
 
 - Rare cards such as Barricade and Demon Form are not offered in most runs.
 - Corruption is an Ancient card. It does not appear in rewards or shops and only comes from the relic Dusty Tome, which Darv offers. Break is similar and comes from Archaic Tooth, which Orobas offers.
