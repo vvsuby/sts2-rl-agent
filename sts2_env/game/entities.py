@@ -151,6 +151,9 @@ def stat_rows(name: str) -> tuple[int, int]:
             1 + zlib.crc32(("t|" + name).encode("utf-8")) % (STAT_VOCAB - 1))
 
 
+PARTNER = stat_rows("partner")  # how well what is on offer goes with a promised card (_partner)
+
+
 @lru_cache(maxsize=1 << 16)
 def _symlog(v) -> float:
     return float(np.sign(v) * np.log1p(abs(v)) / 3.0)
@@ -476,7 +479,7 @@ def _pin(v3, on: bool) -> list[float]:
 
 def _partner(fit: float) -> tuple:
     """How well an offered card or relic goes with the promised cards (env._show_promise): the first pair, so that it is never cut."""
-    return (("partner", fit),) if fit else ()
+    return (("partner", fit),) if fit else ()  # (its rows: PARTNER)
 
 
 def _same(c: dict) -> tuple:

@@ -1478,6 +1478,12 @@ def test_what_goes_with_the_promised_card_is_marked_on_offers(tmp_path):
     assert all(np.array_equal(x[k], y[k]) for k in x if not k.startswith("tok_stat")) and x["stat_cut"] == y["stat_cut"]
     shop = {"decision": "shop", "player": {}, "relics": [{"id": "RELIC.VAJRA", "index": 0, "cost": 150}, {"id": "RELIC.ANCHOR", "index": 1, "cost": 150}]}
     (i,) = rows(encode_entities(shop, legal_actions(shop), partners={"R:VAJRA": 0.5}))
+    import sys
+    sys.path.insert(0, "scripts")
+    from teach_partners import pushed  # what the lesson raises: of a bundle the best card, not only the one its option points at
+    packs = {"decision": "bundle_select", "player": {}, "bundles": [{"index": k, "cards": [{"id": "CARD." + c} for c in b]} for k, b in enumerate((("INFERNO", "BASH"), ("ANGER", "CLASH")))]}
+    assert [pushed(encode_entities(s, legal_actions(s), partners=p)).max() for s, p in ((packs, {"INFERNO": 0.5}), (packs, {}), (offer, {"IRON_WAVE": 0.6}))] == pytest.approx([0.5, 0, 0.6])
+    assert sorted(pushed(encode_entities(packs, legal_actions(packs), partners={"INFERNO": 0.5})).tolist())[-2:] == [0.0, 0.5]
 
     dll = tmp_path / "src/Sts2Headless/bin/Debug/net9.0/Sts2Headless.dll"
     dll.parent.mkdir(parents=True)
@@ -1511,7 +1517,8 @@ def test_a_promise_stays_out_of_the_credit_of_fights():
     from sts2_env.game.rollout_worker import is_combat
     torch.manual_seed(0)
     model = EntityPolicy(**SIZES["student"])
-    torch.nn.init.normal_(model.num3.weight, std=1.0)  # a network that reacts to the mark
+    for w in (model.num3.weight, model.stat_emb.weight):
+        torch.nn.init.normal_(w, std=1.0)  # a network that reacts to the marks
     fight = next(e for e in (encode_entities(s, legal_actions(s)) for s in STATES.values()) if is_combat(e))
     state = next(s for s in STATES.values() if not is_combat(encode_entities(s, legal_actions(s))))
     plain, marked = (encode_entities(state, legal_actions(state), commit=c) for c in ((), ("RUPTURE",)))
@@ -1524,10 +1531,13 @@ def test_a_promise_stays_out_of_the_credit_of_fights():
         tr = {0: [{"obs": o, "combat": o is fight, "reward": 0.1, "done": False, "value": x} for o, x in zip(obs, v)]}
         n = _promise_free_ends(model, tr, flat(obs, torch.device("cpu")), nullcontext())
         return n, v, _gae(copy.deepcopy(tr), {0: 0.0}, 1.0, 0.95, cut=True)
-    (n0, v0, a), (n1, v1, b) = run(plain), run(marked)
-    assert (n0, n1) == (0, 1) and abs(v0[2] - v1[2]) > 1e-3
-    assert [t["adv"] for t in a[:2]] == pytest.approx([t["adv"] for t in b[:2]], abs=1e-4)  # the fight does not see it
-    assert a[2]["adv"] != pytest.approx(b[2]["adv"], abs=1e-3)  # the decision behind it does
+    offer = STATES["card_reward"]  # and the mark of what goes with the promised card
+    goes = [encode_entities(offer, legal_actions(offer), partners=p) for p in ({}, {"IRON_WAVE": 0.6})]
+    for x, y in ((plain, marked), goes):
+        (n0, v0, a), (n1, v1, b) = run(x), run(y)
+        assert (n0, n1) == (0, 1) and abs(v0[2] - v1[2]) > 1e-3
+        assert [t["adv"] for t in a[:2]] == pytest.approx([t["adv"] for t in b[:2]], abs=1e-4)  # the fight does not see it
+        assert a[2]["adv"] != pytest.approx(b[2]["adv"], abs=1e-3)  # the decision behind it does
 
 
 def test_adam_and_muon_are_one_optimizer_to_the_trainer(tmp_path):

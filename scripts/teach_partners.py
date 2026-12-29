@@ -1,12 +1,13 @@
 """Teach the network what the mark "goes with the promised card" (entities._partner, env.PARTNERS) means: take it more readily (12-29).
 
-    python scripts/teach_partners.py collect CKPT OUT.pkl [--runs 12] [--push 4] [--cpu]   the network plays --runs promised runs for each card, its choices pushed; the screens with a mark are kept
-    python scripts/teach_partners.py fit CKPT SCREENS.pkl OUT.pt [--push 4]                OUT.pt = CKPT with the two rows of the mark taught, nothing else
-    python scripts/teach_partners.py apply OUT.pt STATE.pt [STATE.pt ...]                  the two rows into the states a training goes on from
+    python scripts/teach_partners.py collect CKPT OUT.pkl [--runs 12] [--push 8] [--cpu]   the network plays --runs promised runs for each card, its choices pushed; the screens with a mark are kept
+    python scripts/teach_partners.py fit CKPT SCREENS.pkl OUT.pt [--push 8]                OUT.pt = CKPT with the two rows of the mark taught, nothing else
+    python scripts/teach_partners.py apply OUT.pt STATE.pt [STATE.pt ...]                  the two rows into the states a training goes on from (while it is stopped)
 
 A promise fetched the card, but what goes with it came no more often than without one (pilot of 12-28, 58,200 runs). The mark's rows are 0 in every checkpoint, so nothing changes until this lesson:
-the network with the rows shall choose like the network without them whose score of an option is raised by --push x the mark. Only these rows learn (they add one direction to the marked card's
-token), so every choice without a mark, all fights and all runs without a promise stay exactly as they are. How far to follow the mark is then left to practice.
+the network with the rows shall choose like the network without them whose score of an option is raised by --push x the mark, and think a run worth as much as before (--hold). Only these rows
+learn (they add one direction to the marked card's token), so every choice without a mark, all fights and all runs without a promise stay exactly as they are. How far to follow the mark is then left
+to practice. The runs have seeds of the training (10,000,000 and up): never those of an evaluation.
 """
 import argparse
 import os
@@ -17,22 +18,23 @@ import time
 import numpy as np
 
 sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), "scripts")]
-from sts2_env.game.entities import stat_rows
-
-ROWS = stat_rows("partner")
-PUSH = float(os.environ.get("PARTNER_PUSH", 4))  # an environment variable, for the workers of collect
+from sts2_env.game.entities import KINDS, PARTNER as ROWS
 
 
 def pushed(e: dict) -> np.ndarray:
-    """The mark of what each option takes (0: none)."""
+    """The mark of what each option takes (0: none); of a bundle, whose option points at one of its cards only, the best one."""
     mark = np.where(e["tok_stat"][:, 0] == ROWS[0], e["tok_stat_val"][:, 0], 0.0)
     of = lambda at: np.where(at >= 0, mark[at], 0.0)
-    return np.maximum(of(e["cand_src"]), of(e["cand_tgt"]))
+    out = np.maximum(of(e["cand_src"]), of(e["cand_tgt"]))
+    for i in np.flatnonzero(e["cand_kind"] == KINDS.index("select_bundle")):
+        out[i] = mark[e["tok_slot"] == e["tok_slot"][e["cand_tgt"][i]]].max()
+    return out
 
 
 def run(jobs, asc, rules, think):
     from sts2_env.game.env import STS2GameEnv
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False, stall_turns=int(os.environ.get("STS2_STALL", 0)))
+    strength = float(os.environ["PARTNER_PUSH"])
     job = next(jobs, None)
     while job is not None:
         following = next(jobs, None)
@@ -49,7 +51,7 @@ def run(jobs, asc, rules, think):
                     push = pushed(e)
                     if push.any():
                         kept.append(e)
-                        scores += PUSH * push
+                        scores += strength * push
                 action = int(e["cand_action"][int(np.argmax(scores))])
             _, _, term, trunc, info = env.step(action)
             if term or trunc:
@@ -62,9 +64,10 @@ def run(jobs, asc, rules, think):
 def collect(a) -> None:
     import eval_rules as er
     from sts2_env.game.env import PARTNERS
+    from train_entity import TRAIN_SEED_MIN
     os.environ["OPENBLAS_NUM_THREADS"], os.environ["PARTNER_PUSH"] = "1", str(a.push)
     er.at_home(os.getcwd())
-    jobs, t0 = [f"{2_000_000 + 1000 * i + j}|{c}" for j in range(a.runs) for i, c in enumerate(a.cards.split(",") if a.cards else PARTNERS)], time.time()  # no seeds of an evaluation
+    jobs, t0 = [f"{TRAIN_SEED_MIN + 1000 * i + j}|{c}" for j in range(a.runs) for i, c in enumerate(a.cards.split(",") if a.cards else PARTNERS)], time.time()
     res = list(run(iter(jobs), 10, set(), er.own_model(a.ckpt))) if a.cpu else er.on_gpu(a.ckpt, jobs, 10, set(), 44, run)
     pickle.dump(res, open(a.out, "wb"), 4)
     print(f"{len(res)} runs, {sum(r['won'] for r in res)} won, {sum(bool(r['error']) for r in res)} errors, {sum(len(r['screens']) for r in res)} screens with a mark, {time.time() - t0:.0f} s", flush=True)
@@ -84,6 +87,7 @@ def fit(a) -> None:
     for r in pickle.load(open(a.screens, "rb")):
         es += r["screens"]
         part += [int(r["seed"]) % 1000 % 5 == 0] * len(r["screens"])  # every fifth run only judges
+    assert 0 < sum(part) < len(part), "screens to learn from and screens to judge are needed: more --runs"
     for p in model.parameters():
         p.requires_grad_(p is table)
 
@@ -99,25 +103,27 @@ def fit(a) -> None:
     judge = [torch.tensor([part[i] for i in order[k:k + 128]], device=dev) for k in range(0, len(order), 128)]
     with torch.no_grad():
         want = [torch.log_softmax(model(b)[0].float() + a.push * push, -1) for b, push in made]
-        plain = [torch.log_softmax(model(b)[0].float(), -1) for b, _ in made]
+        plain = [(torch.log_softmax(x[0].float(), -1), x[1].float()) for x in (model(b) for b, _ in made)]
 
     def judged(got):
-        """On the screens kept apart: KL from what is wanted, first choices as wanted, a marked option chosen first."""
-        kl = same = mark = n = 0.0
-        for (_, push), w, g, j in zip(made, want, got, judge):
+        """On the screens kept apart: KL from what is wanted, first choices as wanted, a marked option chosen first, how far the value moved."""
+        kl = same = mark = n = off = far = 0.0
+        for (_, push), w, (g, v), (_, v0), j in zip(made, want, got, plain, judge):
+            off, far = off + (v - v0)[j].sum(), far + ((v - v0)[j] ** 2).sum()
             kl += (w.exp() * (w - g))[j].clamp(min=-50).sum()
             same += (w.argmax(-1) == g.argmax(-1))[j].sum()
             mark += (push.gather(1, g.argmax(-1, keepdim=True)) > 0)[j].sum()
             n += j.sum()
-        return f"KL {kl / n:.3f}, first choice as wanted {100 * same / n:.1f}%, takes a marked one {100 * mark / n:.1f}%"
-    print(f"{len(es)} screens, {sum(part)} to judge. Before: {judged(plain)}; wanted: {judged(want)}", flush=True)
+        return f"KL {kl / n:.3f}, first choice as wanted {100 * same / n:.1f}%, takes a marked one {100 * mark / n:.1f}%, value {off / n:+.3f} (root mean square {(far / n) ** .5:.3f})"
+    print(f"{len(es)} screens, {sum(part)} to judge. Before: {judged(plain)}; wanted: {judged([(w, v) for w, (_, v) in zip(want, plain)])}", flush=True)
     with torch.no_grad():
         table[rows] = model.num3.weight[:, COMMIT] / 2  # the mark of the promised card itself is a start: it says "take me", too
     opt, best = torch.optim.Adam([table], lr=a.lr), None
     for step in range(a.steps):
         i = int(torch.randint(len(made), (1,)))
         (b, _), w, learn = made[i], want[i], ~judge[i]
-        loss = (w.exp() * (w - torch.log_softmax(model(b)[0].float(), -1)))[learn].sum(-1).mean()
+        x = model(b)
+        loss = (w.exp() * (w - torch.log_softmax(x[0].float(), -1)))[learn].sum(-1).mean() + a.hold * ((x[1].float() - plain[i][1])[learn] ** 2).mean()
         opt.zero_grad()
         loss.backward()
         g = torch.zeros_like(table)
@@ -128,7 +134,7 @@ def fit(a) -> None:
         opt.step()
         if step % max(1, a.steps // 5) == 0 or step == a.steps - 1:
             with torch.no_grad():
-                print(f"step {step}: {judged([torch.log_softmax(model(b)[0].float(), -1) for b, _ in made])}, {time.time() - t0:.0f} s", flush=True)
+                print(f"step {step}: {judged([(torch.log_softmax(x[0].float(), -1), x[1].float()) for x in (model(b) for b, _ in made)])}, {time.time() - t0:.0f} s", flush=True)
     before = load(a.ckpt, dev).stat_emb.weight
     assert set(torch.nonzero((table != before).any(-1)).ravel().tolist()) <= set(ROWS)  # nothing else moved
     save(model, a.out, taught="partner")
@@ -156,8 +162,9 @@ if __name__ == "__main__":
     c.add_argument("ckpt"), c.add_argument("out"), c.add_argument("--runs", type=int, default=12), c.add_argument("--cards", default=""), c.add_argument("--cpu", action="store_true")
     f = sub.add_parser("fit")
     f.add_argument("ckpt"), f.add_argument("screens"), f.add_argument("out"), f.add_argument("--steps", type=int, default=600), f.add_argument("--lr", type=float, default=3e-3)
+    f.add_argument("--hold", type=float, default=10.0, help="weight of the squared change of the value: the lesson is about choices, not about what a run is worth")
     for x in (c, f):
-        x.add_argument("--push", type=float, default=4.0, help="how much a mark of 1 raises an option's score (logits)")
+        x.add_argument("--push", type=float, default=8.0, help="how much a mark of 1 raises an option's score (logits)")
     s = sub.add_parser("apply")
     s.add_argument("taught"), s.add_argument("states", nargs="+")
     a = ap.parse_args()

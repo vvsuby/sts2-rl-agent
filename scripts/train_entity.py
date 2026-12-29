@@ -36,7 +36,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from sts2_env.game.entities import COMMIT, KEEP_ALIVE, NUMS, TYPES
+from sts2_env.game.entities import COMMIT, KEEP_ALIVE, NUMS, PARTNER, TYPES
 from sts2_env.game.entity_model import (EntityPolicy, Flat, GraphedPolicy, SIZES, collate, hl_loss, in_fight, mixed_log_softmax,
                                         n_params, raised, to_card)
 from sts2_env.game.rollout_worker import OPTION, OPTIONS, flatten, is_combat
@@ -680,8 +680,8 @@ def _priv_values(model, trajs, obs: Flat, amp, n: int = 1024) -> dict:
 
 def _promise_free_ends(model, trajs, obs: Flat, amp, n: int = 1024) -> int:
     """A promise stays out of the fights (env._show_promise), so the value in which a fight's credit ends (_gae with *cut*),
-    that of the first decision behind it, is taken without the promise's mark: t["plain"]. Else the promised card among the
-    rewards (+0.63 on average, 440M network, 150 offers) would count for the last moves of the fight before it.
+    that of the first decision behind it, is taken without the promise's marks (the card itself, what goes with it): t["plain"].
+    Else the promised card among the rewards (+0.63 on average, 440M network, 150 offers) would count for the last moves of the fight before it.
     ponytail: where a rollout is cut right behind a fight the end value keeps the mark, about one fight in 32,768 steps."""
     steps, first = [], []
     for tr in trajs.values():
@@ -693,11 +693,14 @@ def _promise_free_ends(model, trajs, obs: Flat, amp, n: int = 1024) -> int:
         for i in range(0, len(first), n):
             part = np.array(first[i:i + n])
             b = obs.batch(part)
-            mark = b["tok_num3"][..., COMMIT] != 0
-            on = mark.any(1).cpu().numpy()
+            mark, goes = b["tok_num3"][..., COMMIT] != 0, torch.isin(b["stat_id"], torch.tensor(PARTNER, device=b["stat_id"].device))
+            on = mark.any(1)
+            on[b["stat_at"][goes] // mark.shape[1]] = True
+            on = on.cpu().numpy()
             if on.any():  # without the mark, and without the token of a promised card the deck does not hold (count 0)
                 b["tok_mask"] = b["tok_mask"] & ~(mark & (b["tok_type"] == TYPES.index("deck")) & (b["tok_num"] == 0).all(-1))
                 b["tok_num3"] = b["tok_num3"].masked_fill(torch.arange(b["tok_num3"].shape[-1], device=mark.device) == COMMIT, 0.0)
+                b["stat_val"] = b["stat_val"].masked_fill(goes, 0.0)
                 for j, v in zip(part[on], model(b)[1].float().cpu().numpy()[on]):
                     steps[j]["plain"] = float(v)
                 marked += int(on.sum())
