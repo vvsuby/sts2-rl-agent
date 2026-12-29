@@ -156,6 +156,19 @@ try:
         seen.append((s.get("decision"), s.get("energy"), len(s.get("cards") or [])))
     rule("Gambling Chip asks after Very Hot Cocoa's energy came, Toasty Mittens after Crossbow's card",
          seen == [("card_select", 7, 5), ("card_select", 3, 6)], seen)
+
+    # A card reward is over once its card is taken
+    start()
+    s, taken = None, 0
+    for _ in range(2):
+        s = fight(s)
+        while s.get("decision") in ("potion_reward", "card_reward"):
+            taken += s["decision"] == "card_reward"
+            s = do("select_card_reward", card_index=0) if s["decision"] == "card_reward" else do("skip_potion")
+    before = ask({"cmd": "get_rng"})["player_rewards"]
+    ask({"cmd": "obtain_relic", "relic": "WING_CHARM"})
+    after = ask({"cmd": "get_rng"})["player_rewards"]
+    rule("Wing Charm rolls no dice for cards taken before it", taken == 2 and after == before, f"{taken} taken, {before} -> {after}")
 finally:
     c.close()
 print("ALL AS IN THE GAME" if not bad else f"NOT AS IN THE GAME: {bad}")

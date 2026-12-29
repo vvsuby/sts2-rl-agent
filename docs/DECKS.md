@@ -353,8 +353,8 @@ The published model was run with 13 different key cards, on 300 seeds each. The 
 | Dominate | 68% | 68% | 30% | 70% |
 | Feel No Pain | 67% | 70% | 56% | 78% |
 | Juggling | 66% | 68% | 51% | – |
-| Offering | 71% | 71% | 24% | 54% |
-| Perfected Strike | 68% | 69% | 85% | 87% |
+| Offering | 72% | 71% | 24% | 54% |
+| Perfected Strike | 67% | 69% | 85% | 87% |
 | Rupture | 66% | 70% | 50% | 50% |
 | Second Wind | 69% | 70% | 31% | – |
 | Vicious | 69% | 72% | 49% | 98% |

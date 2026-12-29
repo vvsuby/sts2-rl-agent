@@ -242,8 +242,9 @@ to the command `fingerprint` for this (`patches/sts2-cli-fingerprint.patch`).
 |---|---|---|---|
 | seeds 1000000 to 1000013 | 11 of 14 | 8,146 | 1, corrected |
 | the six runs of the [deck guide](DECKS.md) with their key cards | 6 of 6 | 4,254 | 0 |
+| seven more: a first trial (seed 5000777) and six for rare relics | 5 of 7 | 4,397 | 1, corrected |
 
-The difference was the order of a choice inside an effect. In run 1000008, at the 330th action, Gambling Chip asks which cards to
+The first difference was the order of a choice inside an effect. In run 1000008, at the 330th action, Gambling Chip asks which cards to
 replace. In the game the energy of Very Hot Cocoa has already come by then (7), in the engine it had not (3). The game sets an effect
 that asks the player aside, carries out the rest of that moment and then asks, but it skips this for the kind of card selector that a
 headless host installs. This concerns every choice inside an effect that is not a card the player plays: Gambling Chip, Toasty
@@ -252,13 +253,32 @@ wait as in the game, and `scripts/check_screens.py` has a rule for it. The run w
 Two of the recorded human runs had stopped for the same reason; with the same change in the engine of their version, v0.111.1, both
 can be replayed to the end.
 
+The second difference was first found by reading. The host takes the cards of a reward itself, and in the game a reward listens for new
+relics until its card is taken, because Wing Charm puts an enchantment on a card of an open reward. In the engine the rewards of all
+earlier fights went on listening, and buying Wing Charm drew one more random number for each of them. In run 1002296 with Corruption
+as the key card the relic is bought on floor 39, after 17 cards were taken. There the two sides went apart, at the 472nd action: the
+dice of the rewards had been rolled 282 times in the engine and 265 times in the game. `patches/sts2-cli-rewards.patch` ends a reward
+when the game does, `scripts/check_screens.py` has a rule for it, and the run was played again to the end (618 actions) without a
+difference. The odds of the rewards were right before, and only 7 of the 3,900 runs with a key card end differently through it.
+
+The engine with both corrections was then put beside the versions that the earlier runs had been compared with. It gives the same state
+after every action of all 27 runs.
+
 Three runs stopped at first at the event Doll Room, whose options the game names by the printed title of a relic and the engine by the
 title's key. The comparison uses the key there; no rule was involved.
 
-The runs came across 77 of the 88 encounters, 50 of the 62 events and all 8 Ancients. The agent played 124 different cards
-(7,951 times), held 153 different relics and used 48 different potions. A rule that did not come up in these runs is not
+The runs came across 79 of the 88 encounters, 52 of the 62 events and all 8 Ancients. The agent played 133 different cards
+(10,725 times), held 183 different relics and used 49 different potions. A rule that did not come up in these runs is not
 checked by them, nor is anything the agent cannot do. 11 wins in 14 runs say little about the win rate, and the runs of the deck
 guide were chosen because they were won.
+
+Not met: the events Abyssal Baths, Doors of Light and Dark, Endless Conveyor, Fake Merchant, Sapphire Seed, Tablet of Truth, Thermae
+Nonupeipe, Unrest Site, Waterlogged Scriptorium and Whispering Hollow, and the encounters Cubex Construct, Flyconid, Fossil Stalker,
+Gremlin Merc, Overgrowth Crawlers, Tunneler, the Fake Merchant and two of the three Battleworn Dummies.
+
+Known from reading only: for Gnarled Hammer and Kifuda the engine also accepts a choice of no card, the game asks
+for one at least. Rolling Boulder hits several enemies at once, in the game one after the other from left to right. The choice of a
+card to upgrade at a rest site or to remove in a shop can be left again in the game, not in the engine.
 
 ## Action mapping
 

@@ -142,3 +142,5 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
 1. **The engine asks for cards inside an effect at the moment the game does** (`patches/sts2-cli-order.patch`), found by playing 20 runs in the Steam version at the same time. It concerns a few relics and powers at the start of a turn; 69 of 4,800 dev runs of the 640M network end differently, 3,333 wins before and 3,340 after.
 2. **A stricter table of what goes with a promised card** (352 marks for 383: a mark only where decks with the promised card also win more with the partner than without it): +0.60 (+-0.29) points on the 25 cards whose marks differ, 120 dev runs each.
    T1 to T5, their limits and the 16 held-out cards stay as they are.
+
+2026-12-29 20:03, before any run of A-dev, of the pupil or of a test seed: one more correction from the same comparison under the training at 790M decisions, and the tests are played with it. **A card reward ends when its card is taken** (`patches/sts2-cli-rewards.patch`): Wing Charm drew dice for rewards already taken. 7 of 3,900 runs with a promised card end differently, 2,648 wins before and 2,649 after; the odds were the same.

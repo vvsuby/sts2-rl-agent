@@ -1947,7 +1947,7 @@
    "engine_error": null,
    "stalled": false,
    "deck": 30,
-   "upgraded": 15,
+   "upgraded": 13,
    "relics": 26,
    "cards": [
     "CARD.STRIKE_IRONCLAD",
@@ -1967,7 +1967,7 @@
     "CARD.HAVOC+",
     "CARD.UPPERCUT+",
     "CARD.STONE_ARMOR+",
-    "CARD.POMMEL_STRIKE+",
+    "CARD.POMMEL_STRIKE",
     "CARD.CASCADE+",
     "CARD.SHRUG_IT_OFF+",
     "CARD.STONE_ARMOR+",
@@ -1977,7 +1977,7 @@
     "CARD.BULLY",
     "CARD.IMPERVIOUS",
     "CARD.CRIMSON_MANTLE+",
-    "CARD.CRUELTY+",
+    "CARD.CRUELTY",
     "CARD.TEAR_ASUNDER",
     "CARD.BATTLE_TRANCE+"
    ],
@@ -3454,7 +3454,7 @@
    "engine_error": null,
    "stalled": false,
    "deck": 26,
-   "upgraded": 11,
+   "upgraded": 13,
    "relics": 17,
    "cards": [
     "CARD.STRIKE_IRONCLAD",
@@ -3479,8 +3479,8 @@
     "CARD.STOKE+",
     "CARD.SHRUG_IT_OFF+",
     "CARD.STOMP+",
-    "CARD.HELLRAISER",
-    "CARD.BATTLE_TRANCE",
+    "CARD.HELLRAISER+",
+    "CARD.BATTLE_TRANCE+",
     "CARD.MANGLE",
     "CARD.TAUNT+"
    ],
@@ -110373,15 +110373,15 @@
   {
    "seed": "1001875",
    "floor": 49,
-   "won": false,
+   "won": true,
    "used": {
     "reward": 22,
-    "reward_taken": 16
+    "reward_taken": 15
    },
    "engine_error": null,
    "stalled": false,
-   "deck": 40,
-   "upgraded": 11,
+   "deck": 39,
+   "upgraded": 8,
    "relics": 22,
    "cards": [
     "CARD.STRIKE_IRONCLAD",
@@ -110411,19 +110411,18 @@
     "CARD.MOLTEN_FIST+",
     "CARD.SHRUG_IT_OFF",
     "CARD.INFERNAL_BLADE",
-    "CARD.RUPTURE+",
+    "CARD.RUPTURE",
     "CARD.PANIC_BUTTON",
     "CARD.SECRET_WEAPON",
-    "CARD.COLOSSUS+",
-    "CARD.BATTLE_TRANCE",
+    "CARD.POMMEL_STRIKE",
     "CARD.SHRUG_IT_OFF",
     "CARD.BULLY",
     "CARD.BODY_SLAM",
     "CARD.HAVOC",
     "CARD.COLOSSUS",
-    "CARD.FEEL_NO_PAIN+",
-    "CARD.PROWESS+",
-    "CARD.COLOSSUS"
+    "CARD.FEEL_NO_PAIN",
+    "CARD.PROWESS",
+    "CARD.RUPTURE+"
    ],
    "bosses": {
     "1": [
@@ -110437,9 +110436,7 @@
      "TEST_SUBJECT_BOSS"
     ]
    },
-   "lost_to": [
-    "Test Subject #C{Count}"
-   ]
+   "lost_to": null
   },
   {
    "seed": "1001876",
@@ -126193,7 +126190,7 @@
    "engine_error": null,
    "stalled": false,
    "deck": 43,
-   "upgraded": 11,
+   "upgraded": 10,
    "relics": 23,
    "cards": [
     "CARD.STRIKE_IRONCLAD",
@@ -126235,9 +126232,9 @@
     "CARD.INFERNO",
     "CARD.PREP_TIME",
     "CARD.SECRET_WEAPON",
-    "CARD.VICIOUS+",
+    "CARD.STAMPEDE",
     "CARD.CLUMSY",
-    "CARD.BODY_SLAM+",
+    "CARD.PERFECTED_STRIKE+",
     "CARD.MAD_SCIENCE"
    ],
    "bosses": {
@@ -132326,14 +132323,14 @@
    "floor": 49,
    "won": true,
    "used": {
-    "reward": 31,
-    "reward_taken": 23
+    "reward": 32,
+    "reward_taken": 26
    },
    "engine_error": null,
    "stalled": false,
-   "deck": 73,
-   "upgraded": 46,
-   "relics": 27,
+   "deck": 79,
+   "upgraded": 54,
+   "relics": 28,
    "cards": [
     "CARD.STRIKE_IRONCLAD",
     "CARD.STRIKE_IRONCLAD",
@@ -132399,15 +132396,21 @@
     "CARD.TRUE_GRIT+",
     "CARD.TREMBLE+",
     "CARD.TREMBLE+",
-    "CARD.RUPTURE",
-    "CARD.RUPTURE",
+    "CARD.RUPTURE+",
+    "CARD.RUPTURE+",
     "CARD.SHOCKWAVE+",
     "CARD.SHOCKWAVE+",
     "CARD.HAND_OF_GREED",
-    "CARD.UPPERCUT+",
-    "CARD.UPPERCUT+",
-    "CARD.FEEL_NO_PAIN",
-    "CARD.FEEL_NO_PAIN"
+    "CARD.TAUNT+",
+    "CARD.TAUNT+",
+    "CARD.BATTLE_TRANCE+",
+    "CARD.BATTLE_TRANCE+",
+    "CARD.DOMINATE+",
+    "CARD.DOMINATE+",
+    "CARD.BATTLE_TRANCE+",
+    "CARD.BATTLE_TRANCE+",
+    "CARD.STONE_ARMOR",
+    "CARD.STONE_ARMOR"
    ],
    "bosses": {
     "1": [
@@ -135414,7 +135417,7 @@
    "engine_error": null,
    "stalled": false,
    "deck": 39,
-   "upgraded": 9,
+   "upgraded": 10,
    "relics": 24,
    "cards": [
     "CARD.STRIKE_IRONCLAD+",
@@ -135449,13 +135452,13 @@
     "CARD.AGGRESSION",
     "CARD.COLOSSUS",
     "CARD.RUPTURE",
-    "CARD.HAVOC+",
-    "CARD.MANGLE",
-    "CARD.SHRUG_IT_OFF",
-    "CARD.IMPERVIOUS",
+    "CARD.PERFECTED_STRIKE+",
+    "CARD.UNMOVABLE",
+    "CARD.POMMEL_STRIKE",
+    "CARD.STOKE+",
     "CARD.CLUMSY",
-    "CARD.EXPECT_A_FIGHT",
-    "CARD.CRIMSON_MANTLE"
+    "CARD.STONE_ARMOR",
+    "CARD.DEMON_FORM"
    ],
    "bosses": {
     "1": [
@@ -136013,13 +136016,13 @@
    "floor": 49,
    "won": true,
    "used": {
-    "reward": 24,
-    "reward_taken": 17
+    "reward": 22,
+    "reward_taken": 16
    },
    "engine_error": null,
    "stalled": false,
-   "deck": 45,
-   "upgraded": 15,
+   "deck": 44,
+   "upgraded": 14,
    "relics": 27,
    "cards": [
     "CARD.STRIKE_IRONCLAD+",
@@ -136032,7 +136035,7 @@
     "CARD.SETUP_STRIKE",
     "CARD.FISTICUFFS+",
     "CARD.POMMEL_STRIKE",
-    "CARD.UPPERCUT+",
+    "CARD.UPPERCUT",
     "CARD.SPITE",
     "CARD.UPPERCUT",
     "CARD.DOMINATE",
@@ -136051,17 +136054,16 @@
     "CARD.ARMAMENTS",
     "CARD.VICIOUS",
     "CARD.ETERNAL_ARMOR+",
-    "CARD.SWORD_BOOMERANG",
+    "CARD.SWORD_BOOMERANG+",
     "CARD.SETUP_STRIKE",
     "CARD.TREMBLE",
     "CARD.RAGE+",
     "CARD.STAMPEDE",
     "CARD.FINESSE",
     "CARD.MAYHEM",
-    "CARD.STOKE+",
-    "CARD.BLOOD_WALL+",
+    "CARD.TAUNT+",
     "CARD.BLUDGEON",
-    "CARD.BODY_SLAM",
+    "CARD.BULLY",
     "CARD.PRIMAL_FORCE",
     "CARD.INFERNAL_BLADE",
     "CARD.FEEL_NO_PAIN",
@@ -152124,16 +152126,16 @@
   },
   {
    "seed": "1002580",
-   "floor": 48,
+   "floor": 49,
    "won": false,
    "used": {
     "reward": 22,
-    "reward_taken": 17
+    "reward_taken": 18
    },
    "engine_error": null,
    "stalled": false,
-   "deck": 50,
-   "upgraded": 10,
+   "deck": 51,
+   "upgraded": 11,
    "relics": 31,
    "cards": [
     "CARD.STRIKE_IRONCLAD",
@@ -152185,7 +152187,8 @@
     "CARD.BLOOD_WALL",
     "CARD.VICIOUS",
     "CARD.THE_BOMB",
-    "CARD.MAYHEM"
+    "CARD.MAYHEM",
+    "CARD.SPITE+"
    ],
    "bosses": {
     "1": [
@@ -152200,7 +152203,7 @@
     ]
    },
    "lost_to": [
-    "Queen"
+    "Aeonglass"
    ]
   },
   {
@@ -191973,14 +191976,14 @@
    "floor": 49,
    "won": true,
    "used": {
-    "reward": 20,
-    "reward_taken": 18
+    "reward": 21,
+    "reward_taken": 19
    },
    "engine_error": null,
    "stalled": false,
-   "deck": 36,
-   "upgraded": 14,
-   "relics": 25,
+   "deck": 37,
+   "upgraded": 15,
+   "relics": 26,
    "cards": [
     "CARD.STRIKE_IRONCLAD",
     "CARD.STRIKE_IRONCLAD",
@@ -192011,13 +192014,14 @@
     "CARD.BATTLE_TRANCE",
     "CARD.MAYHEM",
     "CARD.PRODUCTION",
-    "CARD.STAMPEDE",
-    "CARD.SHRUG_IT_OFF+",
-    "CARD.SPITE+",
-    "CARD.SHRUG_IT_OFF",
+    "CARD.FLAME_BARRIER+",
+    "CARD.SWORD_BOOMERANG+",
+    "CARD.UPPERCUT+",
+    "CARD.INFLAME",
     "CARD.CRUELTY+",
+    "CARD.ANGER+",
     "CARD.IRON_WAVE+",
-    "CARD.ANGER+"
+    "CARD.COLOSSUS"
    ],
    "bosses": {
     "1": [

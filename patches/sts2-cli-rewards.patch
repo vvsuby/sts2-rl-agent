@@ -1,0 +1,81 @@
+A card reward ends as in the game (12-29; found by reading the game's code, then seen in the comparison with the Steam version,
+docs/GAME_BACKEND.md), on top of patches/sts2-cli-fingerprint.patch. RunSimulator.cs only:
+- the host takes the cards of a fight's reward itself. In the game such a reward listens for new relics until its card is taken; here it went
+  on listening, so Wing Charm drew one more random number for every card taken before it, and the later card rewards of the run were other
+  ones than the game's with the same seed. The odds were the same;
+- what was taken and what was left goes into the run's history, as in the game.
+Checks: scripts/check_screens.py, scripts/regress_engine.py 5, scripts/engine_regression.py, scripts/real_game.py.
+Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-rewards.patch   then build -c Release.
+--- a/src/Sts2Headless/RunSimulator.cs
++++ b/src/Sts2Headless/RunSimulator.cs
+@@ -1326,9 +1326,8 @@
+ 
+         // Reset tracking for new room
+         _rewardsProcessed = false;
+-        _pendingCardReward = null;
++        do EndCardReward(); while (_queuedCardRewards.TryDequeue(out _pendingCardReward));  // walking on leaves them
+         _pendingRewards = null;
+-        _queuedCardRewards.Clear();
+         _extraRewards.Clear();
+         _lastKnownHp = player.Creature?.CurrentHp ?? 0;
+ 
+@@ -1565,17 +1564,35 @@
+         Log($"Selected card reward: {card.GetType().Name}");
+ 
+         // Add card to deck
++        CardModel? added = null;
+         try
+         {
+-            Await(MegaCrit.Sts2.Core.Commands.CardPileCmd.Add(card, MegaCrit.Sts2.Core.Entities.Cards.PileType.Deck));
++            var add = MegaCrit.Sts2.Core.Commands.CardPileCmd.Add(card, MegaCrit.Sts2.Core.Entities.Cards.PileType.Deck);
++            Await(add);
+             _syncCtx.Pump();
++            if (add.IsCompletedSuccessfully && add.Result.success) added = add.Result.cardAdded;
+             RunManager.Instance.RewardSynchronizer.SyncLocalObtainedCard(card);
+         }
+         catch (Exception ex) { Log($"Add card to deck: {ex.Message}"); }
+ 
+-        _pendingCardReward = null;
++        EndCardReward(added);
+         // Check if more rewards pending
+         return DetectDecisionPoint();
++    }
++
++    // The end of the game's CardReward.OnSelect, which the host replaces for a fight's rewards: what was taken and what was left goes
++    // into the run's history, and the reward stops listening to Player.RelicObtained. Until 12-29 only a skipped reward stopped, so
++    // Wing Charm rolled once more for every card taken before it, and all later card rewards of the run were other ones than the game's.
++    private void EndCardReward(CardModel? taken = null)
++    {
++        if (_pendingCardReward is not { } reward) return;
++        if (taken != null)
++        {
++            GetBackingList<CardCreationResult>(reward, "_cards")!.RemoveAll(c => c.Card == taken);
++            _runState!.CurrentMapPointHistoryEntry!.GetEntry(reward.Player.NetId).CardChoices.Add(new(taken, wasPicked: true));
++        }
++        reward.OnSkipped();  // the cards left over
++        _pendingCardReward = null;
+     }
+ 
+     private Dictionary<string, object?> DoSkipCardReward(Player player)
+@@ -1598,8 +1615,7 @@
+         if (_pendingCardReward != null)
+         {
+             Log("Skipping card reward");
+-            _pendingCardReward.OnSkipped();
+-            _pendingCardReward = null;
++            EndCardReward();
+         }
+         return DetectDecisionPoint();
+     }
+@@ -1623,8 +1639,9 @@
+             : CardRewardAlternative.Generate(_pendingCardReward).FirstOrDefault(a => a.OptionId == id);
+         if (option == null) return Error($"No card reward option '{id}'");
+         Log($"Card reward: {id}");
+-        if (option.AfterSelected == MegaCrit.Sts2.Core.Entities.Rewards.PostAlternateCardRewardAction.EndSelectionAndCompleteReward) _pendingCardReward = null;
+-        if (AsksForCards(option.OnSelect) || _pendingCardReward == null) return DetectDecisionPoint();
++        bool asks = AsksForCards(option.OnSelect);
++        if (option.AfterSelected == MegaCrit.Sts2.Core.Entities.Rewards.PostAlternateCardRewardAction.EndSelectionAndCompleteReward) EndCardReward();
++        if (asks || _pendingCardReward == null) return DetectDecisionPoint();
+         return CardRewardState(player, null);
+     }
+ 

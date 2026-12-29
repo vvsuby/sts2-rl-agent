@@ -30,8 +30,8 @@ Ironclad, Ascension 10, game version 0.115.0. A win is a run that clears all thr
 
 | Key card | Runs | Wins | Win rate |
 |---|---|---|---|
-| None | 4,800 | 3,340 | 69.6% |
-| 13 cards, 300 runs each | 3,900 | 2,648 | 67.9% |
+| None | 4,800 | 3,341 | 69.6% |
+| 13 cards, 300 runs each | 3,900 | 2,649 | 67.9% |
 
 Both rows use the model in `models/` on fixed seeds, with greedy play (always the move with the highest probability) and without search. The commands are under [Evaluation](#evaluation). Results for the individual cards are in the [deck guide](docs/DECKS.md#results-by-key-card).
 
@@ -39,15 +39,15 @@ With a key card, that card was in the final deck in 41% of the runs, compared wi
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/curve_dark.svg"><img src="docs/art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 49.3% at 440 million, 69.4% at 640 million" width="860"></picture>
 
-*Win rate without a key card during training, on the same 4,800 seeds, before the correction of the engine described below.*
+*Win rate without a key card during training, on the same 4,800 seeds, before the corrections of the engine described below.*
 
 ### Comparison with the Steam version
 
-The results come from a headless engine that runs the game's own code without its graphics. To check that it follows the same rules as the game, 20 complete runs were played in both at the same time. A [mod](real_game/README.md) repeats every action of the agent on the screens of the Steam version. After each action, a script compares the state of both games: deck, piles, relics, enemies, map, rewards, shops and all random number generators.
+The results come from a headless engine that runs the game's own code without its graphics. To check that it follows the same rules as the game, 27 complete runs were played in both at the same time. A [mod](real_game/README.md) repeats every action of the agent on the screens of the Steam version. After each action, a script compares the state of both games: deck, piles, relics, enemies, map, rewards, shops and all random number generators.
 
-The comparison found one difference. If a relic asks the player to choose cards at the start of a turn, the game first carries out the other effects of that moment, for example extra energy. The engine asked too early. After this was corrected, all 20 runs were identical from the first to the last of their 12,400 actions.
+Two errors in the engine were found and corrected. If a relic asks the player to choose cards at the start of a turn, the game first carries out the other effects of that moment, for example extra energy. The engine asked too early. And after the shop relic Wing Charm was bought, later card rewards were not those of the game. With the corrected engine, all 27 runs are identical from the first to the last of their 16,797 actions.
 
-The runs are the first 14 evaluation seeds and the six decks shown in the deck guide. They came across 77 of the 88 encounters and 50 of the 62 events. What did not come up in them is only covered by [other checks](docs/GAME_BACKEND.md).
+The runs are the first 14 evaluation seeds, the six decks shown in the deck guide and seven others, six of them chosen for rare relics. They came across 79 of the 88 encounters and 52 of the 62 events. What did not come up in them is only covered by [other checks](docs/GAME_BACKEND.md).
 
 ## Key cards
 

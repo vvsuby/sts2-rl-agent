@@ -10,7 +10,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dest=${1:-$repo/../sts2-cli}
 rt=${STS2_DOTNET_DIR:-$repo/../.dotnet9}
-PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115 memory order fingerprint}  # one on top of the other
+PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115 memory order fingerprint rewards}  # one on top of the other
 
 [ -d "$dest/.git" ] || git clone -c core.autocrlf=true https://github.com/wuhao21/sts2-cli.git "$dest"  # the patches expect CRLF
 git -C "$dest" checkout -q fec723a

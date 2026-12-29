@@ -8,5 +8,6 @@ patches/sts2-cli-v115.patch -text
 patches/sts2-cli-memory.patch -text
 patches/sts2-cli-order.patch -text
 patches/sts2-cli-fingerprint.patch -text
+patches/sts2-cli-rewards.patch -text
 *.sh text eol=lf
 *.pt binary
