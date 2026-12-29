@@ -379,14 +379,14 @@ INTENT_BLOCK_SIZE = INTENT_SLOT_FEATURES
 EXTRA_ENEMY_POWERS = [
     PowerId.FRAIL,
     PowerId.ARTIFACT,
-    PowerId.RITUAL,        # Cultist 류 — 매 턴 Strength 누적
-    PowerId.VIGOR,         # 다음 공격 +N (Akabeko, Rage 등)
-    PowerId.SLOW,          # Time Eater 류
-    PowerId.PLATING,       # 매 턴 block
-    PowerId.METALLICIZE,   # 매 턴 block (Defect 패시브)
-    PowerId.ENRAGE,        # 공격 시 Strength 획득
-    PowerId.THORNS,        # 받은 공격에 반사 damage
-    PowerId.INTANGIBLE,    # 받는 모든 데미지 1로
+    PowerId.RITUAL,        # Strength every turn (cultists)
+    PowerId.VIGOR,         # next attack +N (Akabeko, Rage, ...)
+    PowerId.SLOW,          # as Time Eater
+    PowerId.PLATING,       # block every turn
+    PowerId.METALLICIZE,   # block every turn (Defect passive)
+    PowerId.ENRAGE,        # Strength when attacked
+    PowerId.THORNS,        # damage back when hit
+    PowerId.INTANGIBLE,    # all damage taken becomes 1
 ]
 NUM_EXTRA_ENEMY_POWERS = len(EXTRA_ENEMY_POWERS)
 

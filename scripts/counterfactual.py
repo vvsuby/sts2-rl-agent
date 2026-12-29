@@ -44,7 +44,7 @@ def branch(model, env, seed: str, k: int, want: str, sample: int | None) -> dict
             else:
                 a = int(e["cand_action"][int(logits[0].argmax())])
             if i == k + 1 and want == "SMITH" and s.get("decision") == "card_select":
-                upgraded = label(s, legal[a]).removeprefix("고름: ")
+                upgraded = label(s, legal[a]).removeprefix("choose ")
             i += 1
         _, _, term, trunc, info = env.step(a)
         if term or trunc:
@@ -62,9 +62,9 @@ def _scan(job) -> list[dict]:
         _, info, recs = replay(model, env, seed)
         for k, r in enumerate(recs):
             opts = set(r.get("rest_p") or {})
-            if "rest" in r and {"휴식(회복)", "강화"} <= opts and a.lo <= r["hp_ratio"] < a.hi:
+            if "rest" in r and {"Rest", "Smith"} <= opts and a.lo <= r["hp_ratio"] < a.hi:
                 sites.append({"seed": seed, "k": k, "hp_ratio": r["hp_ratio"], "floor": r["floor"],
-                              "chosen": r["rest"], "p_smith": r["rest_p"]["강화"], "eval_floor": int(info["floor"])})
+                              "chosen": r["rest"], "p_smith": r["rest_p"]["Smith"], "eval_floor": int(info["floor"])})
     env.close()
     return sites
 

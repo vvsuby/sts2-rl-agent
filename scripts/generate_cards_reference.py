@@ -180,7 +180,7 @@ def main() -> None:
         "Auto-generated from the decompiled game source by\n"
         "`scripts/generate_cards_reference.py`. Do not edit by hand;\n"
         "re-run the script after every game update.\n\n"
-        f"Game version: see GAME_VERSIONS.md.\n\n"
+        f"Game version: see docs/legacy/GAME_VERSIONS.md.\n\n"
     )
     Path(args.out).write_text(header + "\n\n".join(entries) + "\n", encoding="utf-8")
     print(f"wrote {len(entries)} entries to {args.out}")

@@ -4,7 +4,7 @@ Auto-generated from the decompiled game source by
 `scripts/generate_cards_reference.py`. Do not edit by hand;
 re-run the script after every game update.
 
-Game version: see GAME_VERSIONS.md.
+Game version: see docs/legacy/GAME_VERSIONS.md.
 
 ### Abrasive
 - **ID:** ABRASIVE

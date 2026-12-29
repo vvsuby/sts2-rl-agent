@@ -101,7 +101,7 @@ class EntityPolicy(nn.Module):
         # train_entity --floor steers it so the option's mean probability does not sink under the floor.
         # A buffer: it travels with the weights, no optimizer moves it, and it is 0 unless --floor was used.
         self.register_buffer("alive_bias", torch.zeros(1 + len(KEEP_ALIVE)))
-        # Privileged critic (train_entity --priv-critic; the user's go-ahead 12-21): in a fight the value heads also
+        # Privileged critic (train_entity --priv-critic): in a fight the value heads also
         # read the next cards of the draw pile in draw order (the p_ tokens, entities.PRIV_MAX) through one attention
         # from the global token; the policy reads the plain global token and never sees them. Registered last, so a
         # fork keeps every other parameter's Adam moments (fork_run.py --priv). The residual starts at zero: the

@@ -5,8 +5,8 @@ game code instead of the Python simulator. It drives
 [sts2-cli](https://github.com/wuhao21/sts2-cli) (MIT, by wuhao21), which runs
 Slay the Spire 2's own `sts2.dll` headless and talks JSON over stdin/stdout.
 sts2-cli is an external dependency: nothing of the game is copied into this
-repository, and of sts2-cli only a patch against it
-(`patches/sts2-cli-fec723a.patch`, MIT, by wuhao21).
+repository, and of sts2-cli only patches against it (`patches/`; sts2-cli is
+MIT, by wuhao21).
 
 The env exposes the same observation `Dict` (built by
 `_build_observation_space` from the same `include_*` flags), the same
@@ -23,10 +23,11 @@ Needs Slay the Spire 2 installed through Steam (sts2-cli copies its DLLs), a
 PYTHON=$PWD/.venv/Scripts/python.exe scripts/setup_sts2_cli.sh [dest_dir] [game_dir]
 ```
 
-It clones sts2-cli next to this repo, checks out fec723a, applies
-`patches/sts2-cli-fec723a.patch`, runs sts2-cli's `setup.sh` (copies the game
-DLLs into lib/, patches them, builds), installs the .NET 9.0.7 runtime and
-prints `STS2_CLI_DIR` and `STS2_DOTNET` to set.
+It clones sts2-cli next to this repo, checks out fec723a, applies the patches
+it lists from `patches/`, runs sts2-cli's `setup.sh` (copies the game DLLs into
+lib/, patches them, builds), makes a Release build, installs the .NET 9.0.7
+runtime and writes `env.sh`, which sets `STS2_CLI_DIR`, `STS2_DOTNET` and the
+settings the results were measured with: `source env.sh` in every new shell.
 On Windows run it from Git Bash. The client starts
 `dotnet <STS2_CLI_DIR>/src/Sts2Headless/bin/<config>/<tfm>/Sts2Headless.dll`
 directly (not `dotnet run`), with `$STS2_DOTNET` when set. The build targets

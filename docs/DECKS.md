@@ -1,353 +1,368 @@
-# 아이언클래드 덱 가이드
+# Deck guide
 
-많이 쓰이는 아이언클래드 덱 여섯 가지를 키카드별로 정리했습니다. 덱 종류는 [Spire Codex의 덱 분류](https://spire-codex.com/archetypes)와 [finalboss.io 공략](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad)을 참고해서 골랐고, 승률과 점수는 전부 이 저장소의 AI가 플레이한 기록에서 뽑았습니다.
+Six common Ironclad decks, their key cards, and the cards and relics that have synergy with them. The selection of decks follows the [archetypes on Spire Codex](https://spire-codex.com/archetypes) and the [Ironclad guide on finalboss.io](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad). All win rates and scores come from runs of the agent in this repository.
 
-| 키카드 | 운영 방법 | 승률 | 시너지가 가장 좋은 카드 | 키카드가 들어간 덱 |
+| Key card | Game plan | Win rate | Highest synergy | Share of decks |
 |---|---|---|---|---|
-| [제압](#제압) | 취약을 최대한 쌓고 나서 쓰기 | 50% | 제물 +2.8 | 18% |
-| [바리케이드](#바리케이드) | 깔고 나서 방어도 계속 쌓기 | 59% | 연쇄 +3.8 | 9% |
-| [무감각](#무감각) | 카드를 소멸시키면서 방어하기 | 51% | 화력 증폭 +7.9 | 9% |
-| [악마의 형상](#악마의-형상) | 깔고 나서 오래 버티기 | 57% | 요지부동 +3.6 | 26% |
-| [파열](#파열) | 핏빛 망토 깔고 매 턴 힘 쌓기 | 54% | 핏빛 망토 +10.4 | 10% |
-| [완벽한 타격](#완벽한-타격) | 초반에 강하게 밀기, 타격은 적당히만 | 48% | 지옥검무 +7.5 | 48% |
+| [Dominate](#dominate) | Stack Vulnerable, then turn it into Strength | 50% | Offering +2.8 | 18% |
+| [Barricade](#barricade) | Keep adding Block that no longer expires | 59% | Cascade +3.8 | 9% |
+| [Feel No Pain](#feel-no-pain) | Gain Block by exhausting cards | 51% | Stoke +7.9 | 9% |
+| [Demon Form](#demon-form) | Survive while Strength grows every turn | 57% | Unmovable +3.6 | 26% |
+| [Rupture](#rupture) | Gain Strength from losing HP | 54% | Crimson Mantle +10.4 | 10% |
+| [Perfected Strike](#perfected-strike) | High damage early, a moderate number of Strikes | 48% | Hellraiser +7.5 | 48% |
 
-학습 중에 3막 보스까지 간 판만 집계했습니다. 이 판들의 평균 승률은 50.6%입니다.
+The table covers training runs that reached the bosses of Act 3. Their average win rate is 50.6%.
 
-## 시너지 점수
+## Synergy score
 
-핏빛 망토는 어느 덱에 넣어도 승률이 5%p 정도 오르는 좋은 카드입니다. 그런데 파열 덱에 넣으면 16%p가 오릅니다. 다른 덱보다 10점 정도 더 오르는 건데, 이 차이를 시너지 점수로 썼습니다. 원래 좋은 카드라서 오르는 부분은 빼고, 그 덱과 잘 맞아서 오르는 부분만 보려는 점수입니다.
+The synergy score is the win rate a card adds to a deck with the key card minus what it adds to other decks, in percentage points. Crimson Mantle, for example, raises the win rate of most decks by about 5 points and that of Rupture decks by 16. The difference, reduced a little for sampling noise, is its synergy score with Rupture (+10.4). A card that is simply good everywhere gets a score near zero.
 
-학습 중에 3막 보스까지 간 43만 판으로 계산했습니다. 학습 시기, 덱 장수, 유물 개수가 비슷한 판끼리 비교했고, 표본이 적은 조합은 우연일 수 있어서 점수를 0에 가깝게 낮췄습니다. 400판이 안 되는 조합은 뺐습니다.
+The scores are computed from 434,000 training runs that reached the bosses of Act 3. Runs are compared with runs from the same phase of training and with a similar number of cards and relics. Scores of rare combinations are shrunk towards zero, and combinations with fewer than 400 runs are left out. The code is in [scripts/synergy.py](../scripts/synergy.py).
 
-우연히 나온 점수인지 보려고 판을 반으로 나눠서 따로 계산해 봤습니다. 한쪽에서 점수가 가장 높은 카드 조합 30개가 평균 4.3점이었는데, 나머지 절반에서도 4.6점이 나왔습니다. 반대로 해도 3.8점과 3.8점으로 같았습니다. Spire Codex에 나오는 유저들의 카드 조합별 승률과도 비슷하게 움직입니다. 조합 23개를 비교했을 때 상관계수가 승률끼리는 0.83, 시너지 점수와는 0.66이었습니다.
+As a check, the runs were split into two halves. The 30 card pairs with the highest scores in one half averaged 4.3 points there and 4.6 points in the other half; the other way round it was 3.8 and 3.8. The results also agree with human runs on Spire Codex: over 23 pairs, the correlation is 0.83 for win rates and 0.66 for synergy scores.
 
-다만 두 가지는 감안하고 봐 주세요.
+Two limitations apply to all numbers on this page except the [last section](#results-by-key-card):
 
-1. 학습 중에는 일부러 엉뚱한 선택도 섞어서 플레이합니다. 그래서 여기 나온 승률은 AI의 실제 실력보다 낮습니다. 카드끼리 비교하는 용도로만 봐 주세요.
-2. 실험을 따로 한 게 아니라 플레이 기록을 집계한 결과입니다. 그 카드 덕분에 이긴 게 아니라, 잘 풀린 판에 그 카드가 있었던 것일 수도 있습니다.
+- Training runs contain random moves, so the win rates are lower than the actual strength of the agent. They are meant for comparing cards with each other.
+- The data is observational. A card can look good because it was picked in runs that were already going well.
 
-그림의 빨간 막대는 이 덱의 승률을 실제로 올렸고 시너지 점수도 1점이 넘는 것들이고, 파란 막대는 다른 덱에서만큼 효과가 없었던 것들입니다. 계산 코드는 [scripts/synergy.py](../scripts/synergy.py)에 있습니다.
+In the figures, red bars are cards and relics that raise the win rate of the deck and have a synergy score of at least 1. Blue bars are those that help less than they do in other decks.
 
-## 제압
+## Dominate
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_dominate_dark.svg"><img src="art/card_dominate_light.svg" alt="제압 카드 그림" align="right" width="180"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_dominate_dark.svg"><img src="art/card_dominate_light.svg" alt="Dominate card" align="right" width="180"></picture>
 
-적에게 취약을 1 걸고, 그 적에게 걸린 취약만큼 힘을 얻는 카드입니다. 취약이 3 걸린 적에게 쓰면 한 번에 힘 4가 들어오고, 이 힘은 전투가 끝날 때까지 유지됩니다. 대신 쓰면 소멸되기 때문에, 강타나 어퍼컷으로 취약을 먼저 쌓아 두고 가장 많이 쌓였을 때 쓰는 게 좋습니다.
+Dominate applies 1 Vulnerable and then gives Strength equal to the Vulnerable on the target. Against an enemy with 3 Vulnerable it gives 4 Strength for the rest of the fight. It exhausts when played, so it is best saved until Bash, Uppercut or similar cards have stacked as much Vulnerable as possible.
 
-취약 카드가 부족하면 오히려 손해입니다. 강타를 빼고 취약 카드가 한 장도 없는 제압 덱은 승률이 40%로, 제압이 없는 덱(45%)보다 낮았습니다. 서너 장은 있어야 52%로 비슷해지고, 그보다 더 넣어도 별로 오르지 않았습니다. 취약 카드 중에서는 어퍼컷이 좋았고(46% → 54%), 떨림은 넣은 덱의 승률이 오히려 낮았습니다(51% → 47%).
+The deck needs enough sources of Vulnerable. Without any besides Bash, decks with Dominate win 40%, less than decks without it (45%). With three or four they reach 52%, and more than that adds little. Among these cards Uppercut does well (46% → 54%), while decks with Tremble win less often than those without (51% → 47%).
 
-시너지가 좋은 카드는 제물, 난도질, 무적인데, 의외로 셋 다 취약과는 상관이 없습니다. 제물은 에너지 2와 카드 3장을 주기 때문에 취약을 건 턴에 바로 제압까지 이어서 쓸 수 있습니다. 난도질은 그 턴 동안 적의 힘을 10 낮추고, 무적은 방어도 30을 줍니다. 공격에 치우친 덱이라 부족한 방어를 채워 주는 것 같습니다. [공략](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad)에서도 방어 없이 공격만 챙기는 걸 이 덱의 약점으로 꼽습니다. 적 전체에 취약을 거는 충격파를 넣은 덱은 승률이 56%였습니다.
+The cards with the highest synergy, Offering, Mangle and Impervious, have nothing to do with Vulnerable. Offering provides 2 Energy and 3 cards, which allows applying Vulnerable and playing Dominate in the same turn. Mangle lowers the enemy's Strength by 10 for a turn and Impervious gives 30 Block. Both probably make up for the lack of defense, which [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) also name as the weakness of this deck. Decks with Shockwave, which makes all enemies Vulnerable, win 56%.
 
-유물은 섬뜩한 램프가 재미있습니다. 전투마다 처음 쓰는 디버프 카드의 효과를 두 배로 만들어 줘서, 강타로 시작하면 취약이 2가 아니라 4가 걸립니다. 그만큼 제압으로 얻는 힘도 커집니다.
+Unsettling Lamp doubles the effect of the first debuff card in each fight. If that card is Bash, it applies 4 Vulnerable instead of 2, and Dominate gives more Strength.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_dominate_dark.svg"><img src="art/deck_dominate_light.svg" alt="제압과 시너지가 좋은 카드와 유물, 취약 카드 수에 따른 승률" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_dominate_dark.svg"><img src="art/deck_dominate_light.svg" alt="Synergy scores for Dominate and win rate by the number of Vulnerable cards" width="860"></picture>
 
 <details>
-<summary>표로 보기</summary>
+<summary>Table</summary>
 
 <!-- DOMINATE -->
 
-| 카드, 유물 | 시너지 점수 | 승률 (없을 때 → 있을 때) | 다른 덱에서의 변화 | 판 수 |
+| Card or relic | Synergy | Win rate without → with | Change in other decks | Runs with both |
 |---|---|---|---|---|
-| 제물 | +2.8 | 49% → 54% | +2.0%p | 15,614 |
-| 난도질 | +2.7 | 49% → 53% | +1.1%p | 9,962 |
-| 조약의 끝 | +2.5 | 50% → 51% | −3.2%p | 1,448 |
-| 대화재 | +2.3 | 50% → 51% | −1.7%p | 7,864 |
-| 무적 | +2.2 | 49% → 53% | +1.1%p | 9,591 |
-| 충격파 | +2.2 | 49% → 56% | +4.3%p | 8,925 |
-| 섬뜩한 램프 (유물) | +3.3 | 50% → 51% | −2.1%p | 4,463 |
-| 유독성 알 (유물) | +3.0 | 49% → 58% | +5.4%p | 4,257 |
-| 반짝이 (유물) | +1.7 | 49% → 55% | +2.7%p | 6,012 |
-| 크로스보우 (유물) | +1.5 | 48% → 69% | +18.4%p | 6,714 |
-| 오로바스의 손 (유물) | −1.3 | 50% → 39% | −6.9%p | 1,500 |
-| 우아한 잎사귀 (유물) | −1.2 | 50% → 39% | −6.1%p | 1,275 |
+| Offering | +2.8 | 49% → 54% | +2.0 | 15,614 |
+| Mangle | +2.7 | 49% → 53% | +1.1 | 9,962 |
+| Pact's End | +2.5 | 50% → 51% | −3.2 | 1,448 |
+| Conflagration | +2.3 | 50% → 51% | −1.7 | 7,864 |
+| Impervious | +2.2 | 49% → 53% | +1.1 | 9,591 |
+| Shockwave | +2.2 | 49% → 56% | +4.3 | 8,925 |
+| Unsettling Lamp (relic) | +3.3 | 50% → 51% | −2.1 | 4,463 |
+| Toxic Egg (relic) | +3.0 | 49% → 58% | +5.4 | 4,257 |
+| Glitter (relic) | +1.7 | 49% → 55% | +2.7 | 6,012 |
+| Crossbow (relic) | +1.5 | 48% → 69% | +18.4 | 6,714 |
+| Touch of Orobas (relic) | −1.3 | 50% → 39% | −6.9 | 1,500 |
+| Delicate Frond (relic) | −1.2 | 50% → 39% | −6.1 | 1,275 |
 
 <!-- end -->
 
 </details>
 
 <details>
-<summary>실제로 깬 덱 예시</summary>
+<summary>Example of a winning deck</summary>
 
-덱 35장, 유물 20개. 마지막 보스는 여왕, 실험체 순서로 나왔습니다. (시드 1002890)
+35 cards, 20 relics. Final bosses: Queen, then Test Subject. Seed 1002890.
 
-- 공격 19장: 타격 4장, 타격+, 지옥불, 짓밟기, 완벽한 타격, 분노+, 어퍼컷+, 무자비, 박살+, 천둥+, 박멸, 강철의 섬광, 부메랑 칼날+, 폼멜 타격+, 철의 파동, 갈취+
-- 스킬 11장: 수비 3장, 제압+, 흘려보내기, 충격파+, 격노, 제물, 흘려보내기+, 무적, 도발+
-- 파워 3장: 발화+, 불의 심장+, 악랄함+
-- 기타 2장: 등반자의 골칫거리, 서투름
+- Attacks (19): 4 Strike, Strike+, Fiend Fire, Stomp, Perfected Strike, Anger+, Uppercut+, Unrelenting, Break+, Thunderclap+, Exterminate, Flash of Steel, Sword Boomerang+, Pommel Strike+, Iron Wave, Pillage+
+- Skills (11): 3 Defend, Dominate+, Shrug It Off, Shockwave+, Rage, Offering, Shrug It Off+, Impervious, Taunt+
+- Powers (3): Inflame+, Pyre+, Cruelty+
+- Other (2): Ascender's Bane, Clumsy
 
 </details>
 
-## 바리케이드
+## Barricade
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_barricade_dark.svg"><img src="art/card_barricade_light.svg" alt="바리케이드 카드 그림" align="right" width="180"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_barricade_dark.svg"><img src="art/card_barricade_light.svg" alt="Barricade card" align="right" width="180"></picture>
 
-턴이 끝나도 방어도가 사라지지 않게 해 주는 카드입니다. 비용이 3이라 까는 턴이 위험하지만, 한번 깔고 나면 남은 방어도가 계속 쌓입니다. 보통은 이렇게 쌓은 방어도로 몸통 박치기를 써서 마무리하는 덱으로 알려져 있습니다.
+With Barricade, Block no longer expires between turns. It costs 3 Energy, so the turn it is played is risky, but from then on unused Block accumulates. The deck is best known for finishing fights with Body Slam.
 
-방어 카드가 많을수록 승률이 꾸준히 올랐습니다. 수비를 빼고 방어 카드가 두 장이면 54%, 여섯 장이면 61%, 아홉 장 이상이면 63%입니다. 바리케이드가 없는 덱도 방어 카드가 많으면 승률이 오르지만, 바리케이드 덱에서 더 크게 올랐습니다.
+The win rate rises steadily with the number of Block cards besides Defend: 54% with two, 61% with six and 63% with nine or more. Decks without Barricade also gain from Block cards, but less.
 
-핏빛 망토를 넣은 덱은 승률이 56%에서 66%로 올랐습니다. 매 턴 체력 1을 내고 방어도 7을 받는 카드라, 바리케이드가 있으면 가만히 있어도 방어도가 쌓입니다. 매 턴 첫 방어 카드의 효과를 두 배로 만드는 요지부동도 57%에서 65%로 올랐습니다. 반면 가장 유명한 조합인 몸통 박치기는 59%에서 60%로 생각보다 차이가 작았습니다. AI가 만든 바리케이드 덱 중에서도 몸통 박치기가 들어간 덱은 20%뿐입니다.
+Crimson Mantle raises the win rate from 56% to 66%. It costs 1 HP per turn and gives 7 Block, which adds up with Barricade in play. Unmovable, which doubles the first Block card of each turn, raises it from 57% to 65%. Body Slam makes a smaller difference than its reputation suggests (59% → 60%), and only 20% of the agent's Barricade decks contain it.
 
-시너지 점수가 가장 높은 카드는 의외로 연쇄였습니다(58% → 64%). 쓴 에너지만큼 뽑을 카드 더미 맨 위의 카드를 자동으로 써 주는 카드인데, 방어 카드가 한꺼번에 나가도 남는 방어도가 사라지지 않아서 잘 맞는 것 같습니다. 비상 단추도 비슷합니다. 방어도 30을 받는 대신 두 턴 동안 카드로 방어도를 얻지 못하는데, 받은 30이 그대로 남아 있으니 페널티가 덜합니다.
+Cascade has the highest synergy score (58% → 64%). It plays cards from the top of the draw pile, one for each Energy spent. Several Block cards at once are no waste when the Block stays. The same is true for Panic Button, which gives 30 Block but blocks further Block from cards for two turns.
 
-튼튼한 조임쇠는 굳이 집을 필요가 없습니다. 방어도를 10까지 남겨 주는 유물이라 다른 덱에서는 승률이 11%p나 오르지만, 바리케이드는 이미 방어도를 전부 남겨 주기 때문에 승률이 거의 그대로입니다.
+Sturdy Clamp is not worth taking here. It keeps up to 10 Block between turns and raises the win rate of other decks by 11 points, but Barricade already keeps all of it.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_barricade_dark.svg"><img src="art/deck_barricade_light.svg" alt="바리케이드와 시너지가 좋은 카드와 유물, 방어 카드 수에 따른 승률" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_barricade_dark.svg"><img src="art/deck_barricade_light.svg" alt="Synergy scores for Barricade and win rate by the number of Block cards" width="860"></picture>
 
 <details>
-<summary>표로 보기</summary>
+<summary>Table</summary>
 
 <!-- BARRICADE -->
 
-| 카드, 유물 | 시너지 점수 | 승률 (없을 때 → 있을 때) | 다른 덱에서의 변화 | 판 수 |
+| Card or relic | Synergy | Win rate without → with | Change in other decks | Runs with both |
 |---|---|---|---|---|
-| 연쇄 | +3.8 | 58% → 64% | +2.2%p | 5,661 |
-| 핏빛 망토 | +3.3 | 56% → 66% | +6.5%p | 11,016 |
-| 제물 | +2.9 | 58% → 63% | +2.4%p | 7,940 |
-| 비상 단추 | +2.7 | 58% → 64% | +2.1%p | 3,645 |
-| 무적 | +2.6 | 58% → 63% | +1.3%p | 5,142 |
-| 요지부동 | +2.3 | 57% → 65% | +4.8%p | 7,889 |
-| 사이 (유물) | +1.6 | 57% → 76% | +15.5%p | 2,897 |
-| 하얀 별 (유물) | +1.5 | 58% → 69% | +8.6%p | 4,100 |
-| 튼튼한 조임쇠 (유물) | −9.5 | 59% → 60% | +11.0%p | 2,601 |
-| 유황 (유물) | −3.5 | 59% → 58% | +3.5%p | 1,852 |
-| 엄선된 치즈 (유물) | −1.9 | 59% → 58% | +2.3%p | 3,906 |
-| 카론의 유골 (유물) | −1.8 | 59% → 54% | −1.2%p | 1,677 |
+| Cascade | +3.8 | 58% → 64% | +2.2 | 5,661 |
+| Crimson Mantle | +3.3 | 56% → 66% | +6.5 | 11,016 |
+| Offering | +2.9 | 58% → 63% | +2.4 | 7,940 |
+| Panic Button | +2.7 | 58% → 64% | +2.1 | 3,645 |
+| Impervious | +2.6 | 58% → 63% | +1.3 | 5,142 |
+| Unmovable | +2.3 | 57% → 65% | +4.8 | 7,889 |
+| Sai (relic) | +1.6 | 57% → 76% | +15.5 | 2,897 |
+| White Star (relic) | +1.5 | 58% → 69% | +8.6 | 4,100 |
+| Sturdy Clamp (relic) | −9.5 | 59% → 60% | +11.0 | 2,601 |
+| Brimstone (relic) | −3.5 | 59% → 58% | +3.5 | 1,852 |
+| The Chosen Cheese (relic) | −1.9 | 59% → 58% | +2.3 | 3,906 |
+| Charon's Ashes (relic) | −1.8 | 59% → 54% | −1.2 | 1,677 |
 
 <!-- end -->
 
 </details>
 
 <details>
-<summary>실제로 깬 덱 예시</summary>
+<summary>Example of a winning deck</summary>
 
-덱 36장, 유물 16개. 마지막 보스는 실험체, 영겁의 모래시계 순서로 나왔습니다. (시드 1002381)
+36 cards, 16 relics. Final bosses: Test Subject, then Aeonglass. Seed 1002381.
 
-- 공격 15장: 타격 4장, 타격+, 강타, 박치기+, 완벽한 타격+, 폼멜 타격+, 극적인 입장, 난도질 2장, 철의 파동+, 주먹다짐, 몸통 박치기+
-- 스킬 14장: 수비, 도발+ 3장, 전투의 북소리, 격노+, 흘려보내기, 비상 단추, 제압+, 전투 최면+, 화력 증폭+, 도발, 기사회생+, 악마의 눈
-- 파워 6장: 악마의 형상+, 돌 갑옷+, 바리케이드, 요지부동, 공격성+, 핏빛 망토+
-- 기타 1장: 등반자의 골칫거리
+- Attacks (15): 4 Strike, Strike+, Bash, Headbutt+, Perfected Strike+, Pommel Strike+, Dramatic Entrance, 2 Mangle, Iron Wave+, Fisticuffs, Body Slam+
+- Skills (14): Defend, 3 Taunt+, Drum of Battle, Rage+, Shrug It Off, Panic Button, Dominate+, Battle Trance+, Stoke+, Taunt, Second Wind+, Evil Eye
+- Powers (6): Demon Form+, Stone Armor+, Barricade, Unmovable, Aggression+, Crimson Mantle+
+- Other (1): Ascender's Bane
 
 </details>
 
-## 무감각
+## Feel No Pain
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_feel_no_pain_dark.svg"><img src="art/card_feel_no_pain_light.svg" alt="무감각 카드 그림" align="right" width="180"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_feel_no_pain_dark.svg"><img src="art/card_feel_no_pain_light.svg" alt="Feel No Pain card" align="right" width="180"></picture>
 
-카드가 소멸될 때마다 방어도 3을 얻습니다. 그래서 다른 카드를 소멸시켜 주는 카드가 같이 있어야 제대로 돌아갑니다.
+Feel No Pain gives 3 Block whenever a card is exhausted. It needs other cards that do the exhausting.
 
-화력 증폭과의 시너지가 확실합니다. 손패를 전부 소멸시키고 그 수만큼 무작위 카드를 새로 받는 카드라서, 손에 네 장이 있었다면 방어도 12와 새 카드 네 장이 한 번에 들어옵니다. 이 카드가 있는 덱은 승률이 49%에서 61%로 올랐습니다. 뽑을 카드 더미 맨 위의 카드를 쓰고 소멸시키는 파괴도 괜찮습니다.
+Stoke fits it best. It exhausts the whole hand and replaces it with the same number of random cards. With four cards in hand, that is 12 Block and four new cards at once. Decks with Stoke win 61% instead of 49%. Havoc, which plays the top card of the draw pile and exhausts it, also helps.
 
-유물은 파워 카드를 쓸 때마다 카드를 한 장 뽑는 게임용 말과, 손패 한 장을 공짜로 만들어 주는 미라의 손이 좋았습니다. 미라의 손이 있는 덱은 승률이 63%입니다.
+The best relics are Game Piece, which draws a card whenever a Power is played, and Mummified Hand, which makes a card in hand free whenever a Power is played. Decks with Mummified Hand win 63%.
 
-다른 카드를 소멸시키는 카드가 한 장도 없으면 무감각이 없는 덱보다 나을 게 없습니다(49%와 51%). 세 장이면 56%까지 올라갑니다. 다만 [공략](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad)에도 나오듯이 이길 때 필요한 카드까지 소멸시키지 않게 조심해야 합니다.
+Without any card that exhausts others, Feel No Pain brings nothing (49%, compared with 51% without it). With three such cards the win rate is 56%. As [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) point out, the cards needed to win the fight must not be exhausted along the way.
 
-공략에 항상 같이 나오는 어둠의 포옹은 660판 정도밖에 없어서 좋은지 나쁜지 판단하기 어렵습니다. AI가 거의 집지 않는 카드입니다.
+Dark Embrace, which guides usually list with this card, appears in only about 660 runs because the agent rarely takes it. That is too few to judge it.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_feel_no_pain_dark.svg"><img src="art/deck_feel_no_pain_light.svg" alt="무감각과 시너지가 좋은 카드와 유물, 소멸시키는 카드 수에 따른 승률" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_feel_no_pain_dark.svg"><img src="art/deck_feel_no_pain_light.svg" alt="Synergy scores for Feel No Pain and win rate by the number of cards that exhaust other cards" width="860"></picture>
 
 <details>
-<summary>표로 보기</summary>
+<summary>Table</summary>
 
 <!-- FEEL_NO_PAIN -->
 
-| 카드, 유물 | 시너지 점수 | 승률 (없을 때 → 있을 때) | 다른 덱에서의 변화 | 판 수 |
+| Card or relic | Synergy | Win rate without → with | Change in other decks | Runs with both |
 |---|---|---|---|---|
-| 화력 증폭 | +7.9 | 49% → 61% | +3.5%p | 7,173 |
-| 파괴 | +1.8 | 51% → 53% | +0.4%p | 11,083 |
-| 게임용 말 (유물) | +4.4 | 51% → 59% | +3.3%p | 2,535 |
-| 미라의 손 (유물) | +4.0 | 51% → 63% | +7.5%p | 2,803 |
-| 오르골 (유물) | +1.2 | 51% → 57% | +2.4%p | 2,148 |
-| 호화로운 베개 (유물) | −1.2 | 53% → 48% | −2.5%p | 9,565 |
-| 영양만점 수프 (유물) | −1.1 | 51% → 52% | +3.5%p | 3,485 |
+| Stoke | +7.9 | 49% → 61% | +3.5 | 7,173 |
+| Havoc | +1.8 | 51% → 53% | +0.4 | 11,083 |
+| Game Piece (relic) | +4.4 | 51% → 59% | +3.3 | 2,535 |
+| Mummified Hand (relic) | +4.0 | 51% → 63% | +7.5 | 2,803 |
+| Music Box (relic) | +1.2 | 51% → 57% | +2.4 | 2,148 |
+| Regal Pillow (relic) | −1.2 | 53% → 48% | −2.5 | 9,565 |
+| Nutritious Soup (relic) | −1.1 | 51% → 52% | +3.5 | 3,485 |
 
 <!-- end -->
 
 </details>
 
 <details>
-<summary>실제로 깬 덱 예시</summary>
+<summary>Example of a winning deck</summary>
 
-덱 35장, 유물 18개. 마지막 보스는 영겁의 모래시계, 여왕 순서로 나왔습니다. (시드 1000423)
+35 cards, 18 relics. Final bosses: Aeonglass, then Queen. Seed 1000423.
 
-- 공격 13장: 타격+ 2장, 타격 3장, 강타, 이중 타격+, 철의 파동+, 박치기, 덤벼라!+, 폼멜 타격+ 2장, 사냥돌
-- 스킬 17장: 수비+ 2장, 수비, 도발+ 2장, 지옥검+ 2장, 격노+, 무적, 어둠의 족쇄+, 충격파+, 파괴+ 2장, 화력 증폭+, 전투 최면+, 흘려보내기+, 거상+
-- 파워 3장: 발화+, 돌 갑옷+, 무감각+
-- 기타 2장: 등반자의 골칫거리, 탐욕
+- Attacks (13): 2 Strike+, 3 Strike, Bash, Twin Strike+, Iron Wave+, Headbutt, Fight Me!+, 2 Pommel Strike+, Bolas
+- Skills (17): 2 Defend+, Defend, 2 Taunt+, 2 Infernal Blade+, Rage+, Impervious, Dark Shackles+, Shockwave+, 2 Havoc+, Stoke+, Battle Trance+, Shrug It Off+, Colossus+
+- Powers (3): Inflame+, Stone Armor+, Feel No Pain+
+- Other (2): Ascender's Bane, Greed
 
 </details>
 
-## 악마의 형상
+## Demon Form
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_demon_form_dark.svg"><img src="art/card_demon_form_light.svg" alt="악마의 형상 카드 그림" align="right" width="180"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_demon_form_dark.svg"><img src="art/card_demon_form_light.svg" alt="Demon Form card" align="right" width="180"></picture>
 
-턴이 시작될 때마다 힘 3을 얻습니다. 비용이 3이라 까는 턴에는 다른 걸 거의 못 하지만, 그 턴만 넘기고 오래 버티면 이깁니다. 그래서 힘 덱인데도 버티게 해 주는 카드와 시너지가 좋습니다. 요지부동(56% → 64%), 무적, 불굴이 그런 카드이고, 준 피해만큼 방어도를 얻는 주먹다짐(56% → 64%)은 힘이 오를수록 방어도 함께 좋아집니다. 네 번 때리는 대화재는 힘이 네 번 적용됩니다.
+Demon Form gives 3 Strength at the start of every turn. It costs 3 Energy, so the turn it is played leaves little room for anything else. After that, the deck wins by lasting long enough. The cards with synergy are therefore mostly ones that keep you alive: Unmovable (56% → 64%), Impervious and Not Yet. Fisticuffs (56% → 64%) gives Block equal to the damage dealt, so it improves with Strength. Conflagration hits four times and applies Strength to each hit.
 
-방어 카드가 많을수록 승률이 오르긴 하지만, 이 덱만의 특징은 아닙니다. 수비를 뺀 방어 카드가 한 장에서 아홉 장 이상으로 늘면 승률이 51%에서 60%로 오르는데, 악마의 형상이 없는 덱도 43%에서 52%로 똑같이 오릅니다.
+More Block cards help, but no more than in other decks. From one to nine or more besides Defend, the win rate goes from 51% to 60% with Demon Form and from 43% to 52% without it.
 
-보석 박힌 가면이 있으면 노려 볼 만합니다. 전투 첫 턴에 덱에 있는 파워 카드 한 장을 무작위로 골라 공짜로 손에 넣어 주는 유물이라, 악마의 형상이 걸리면 에너지 3을 아끼고 첫 턴부터 힘을 쌓을 수 있습니다. 다른 덱에서는 승률이 4%p 떨어지는 유물인데 여기서는 57%에서 62%로 오릅니다.
+Jeweled Mask puts a random Power from the deck into the hand on the first turn and makes it free. If it finds Demon Form, it saves 3 Energy and Strength grows from the first turn. The relic lowers the win rate of other decks by 4 points but raises it from 57% to 62% here.
 
-힘을 주는 다른 카드나 유물과는 역할이 겹칩니다. 나와 적이 모두 힘을 얻는 유황은 다른 덱에서는 6%p 이득인데 여기서는 5%p 손해입니다. 파열도 힘이 겹쳐서 시너지 점수가 −3.6입니다.
+Other sources of Strength overlap with Demon Form. Brimstone, which gives Strength to the player and the enemies, adds 6 points to other decks and costs 5 points here. Rupture has a synergy score of −3.6.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_demon_form_dark.svg"><img src="art/deck_demon_form_light.svg" alt="악마의 형상과 시너지가 좋은 카드와 유물, 방어 카드 수에 따른 승률" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_demon_form_dark.svg"><img src="art/deck_demon_form_light.svg" alt="Synergy scores for Demon Form and win rate by the number of Block cards" width="860"></picture>
 
 <details>
-<summary>표로 보기</summary>
+<summary>Table</summary>
 
 <!-- DEMON_FORM -->
 
-| 카드, 유물 | 시너지 점수 | 승률 (없을 때 → 있을 때) | 다른 덱에서의 변화 | 판 수 |
+| Card or relic | Synergy | Win rate without → with | Change in other decks | Runs with both |
 |---|---|---|---|---|
-| 요지부동 | +3.6 | 56% → 64% | +4.6%p | 18,573 |
-| 대화재 | +2.9 | 57% → 59% | −2.0%p | 11,673 |
-| 난도질 | +2.7 | 57% → 61% | +1.3%p | 14,367 |
-| 주먹다짐 | +2.5 | 56% → 64% | +5.2%p | 13,322 |
-| 무적 | +2.2 | 57% → 61% | +1.1%p | 14,386 |
-| 불굴 | +2.2 | 57% → 59% | −0.9%p | 5,837 |
-| 보석 박힌 가면 (유물) | +8.3 | 57% → 62% | −3.7%p | 5,879 |
-| 벨벳 초커 (유물) | +3.5 | 57% → 59% | −3.8%p | 2,047 |
-| 사이 (유물) | +3.2 | 56% → 75% | +14.9%p | 7,838 |
-| 텅스텐 막대 (유물) | +2.5 | 57% → 63% | +2.8%p | 7,167 |
-| 유황 (유물) | −10.0 | 58% → 53% | +5.6%p | 4,352 |
-| 표창 (유물) | −5.3 | 57% → 57% | +5.0%p | 6,878 |
-| 할퀴기 | −4.2 | 58% → 52% | −1.0%p | 3,999 |
-| 귀족 양산 (유물) | −3.8 | 58% → 44% | −10.0%p | 5,361 |
+| Unmovable | +3.6 | 56% → 64% | +4.6 | 18,573 |
+| Conflagration | +2.9 | 57% → 59% | −2.0 | 11,673 |
+| Mangle | +2.7 | 57% → 61% | +1.3 | 14,367 |
+| Fisticuffs | +2.5 | 56% → 64% | +5.2 | 13,322 |
+| Impervious | +2.2 | 57% → 61% | +1.1 | 14,386 |
+| Not Yet | +2.2 | 57% → 59% | −0.9 | 5,837 |
+| Jeweled Mask (relic) | +8.3 | 57% → 62% | −3.7 | 5,879 |
+| Velvet Choker (relic) | +3.5 | 57% → 59% | −3.8 | 2,047 |
+| Sai (relic) | +3.2 | 56% → 75% | +14.9 | 7,838 |
+| Tungsten Rod (relic) | +2.5 | 57% → 63% | +2.8 | 7,167 |
+| Brimstone (relic) | −10.0 | 58% → 53% | +5.6 | 4,352 |
+| Shuriken (relic) | −5.3 | 57% → 57% | +5.0 | 6,878 |
+| Maul | −4.2 | 58% → 52% | −1.0 | 3,999 |
+| Lord's Parasol (relic) | −3.8 | 58% → 44% | −10.0 | 5,361 |
 
 <!-- end -->
 
 </details>
 
 <details>
-<summary>실제로 깬 덱 예시</summary>
+<summary>Example of a winning deck</summary>
 
-덱 31장, 유물 20개. 마지막 보스는 영겁의 모래시계, 여왕 순서로 나왔습니다. (시드 1002146)
+31 cards, 20 relics. Final bosses: Aeonglass, then Queen. Seed 1002146.
 
-- 공격 17장: 타격 5장, 강타, 몽둥이질, 강철의 섬광, 어퍼컷+ 2장, 분노, 폼멜 타격, 무자비, 갈가리 찢기, 난도질, 괴짜 과학, 폼멜 타격+
-- 스킬 7장: 수비 3장, 파괴+, 거상 2장, 격노+
-- 파워 4장: 악마의 형상+, 돌 갑옷+ 2장, 요지부동+
-- 기타 3장: 등반자의 골칫거리, 탐욕, 서투름
+- Attacks (17): 5 Strike, Bash, Bludgeon, Flash of Steel, 2 Uppercut+, Anger, Pommel Strike, Unrelenting, Tear Asunder, Mangle, Mad Science, Pommel Strike+
+- Skills (7): 3 Defend, Havoc+, 2 Colossus, Rage+
+- Powers (4): Demon Form+, 2 Stone Armor+, Unmovable+
+- Other (3): Ascender's Bane, Greed, Clumsy
 
 </details>
 
-## 파열
+## Rupture
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_rupture_dark.svg"><img src="art/card_rupture_light.svg" alt="파열 카드 그림" align="right" width="180"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_rupture_dark.svg"><img src="art/card_rupture_light.svg" alt="Rupture card" align="right" width="180"></picture>
 
-내 턴에 체력을 잃을 때마다 힘 1을 얻습니다. 혼자서는 아무 효과가 없어서, 체력을 깎는 카드가 한 장도 없는 파열 덱은 승률이 43%로 파열이 없는 덱(49%)보다 낮습니다. 한 장이면 54%, 두 장이면 58%까지 올라갑니다.
+Rupture gives 1 Strength whenever you lose HP on your turn. It does nothing alone: decks with Rupture and no card that costs HP win 43%, less than decks without Rupture (49%). With one such card the win rate is 54%, with two 58%.
 
-사실상 핏빛 망토가 핵심입니다. 매 턴 체력 1을 내고 방어도 7을 받는데, 파열이 있으면 매 턴 힘도 1씩 오릅니다. 망토가 있는 덱은 승률이 45%에서 61%로 올랐고, 이 페이지에 나온 조합 중에 시너지 점수가 가장 높습니다.
+Crimson Mantle is the most important partner. It costs 1 HP and gives 7 Block every turn, and with Rupture it also gives 1 Strength every turn. It raises the win rate from 45% to 61%, the highest synergy score on this page.
 
-AI는 이 조합을 반만 알고 있습니다. 핏빛 망토가 있으면 파열을 잘 집습니다. 망토가 있는 덱은 20%가 파열을 갖고 있는데, 망토가 없는 덱은 6%입니다. 그런데 파열을 먼저 집었을 때는 망토를 따로 노리지 않습니다. 파열을 먼저 집은 덱 중에 나중에 망토까지 구한 덱은 8%로, 같은 희귀도의 다른 카드를 먼저 집은 덱(보통 15%)보다도 적습니다.
+Inferno lowers the win rate of other decks by 7 points and that of Rupture decks by only 1. There is some synergy, but not enough to make it a good pick.
 
-불바다는 애매합니다. 보통 덱에서는 승률이 7%p 떨어지는데 파열 덱에서는 1%p만 떨어집니다. 시너지는 있지만 일부러 넣을 정도는 아니었습니다.
+Tungsten Rod does not work with this deck. It reduces every loss of HP by 1, so Crimson Mantle no longer costs HP and Rupture does not trigger. The relic adds 4 points to other decks and costs 4 points here.
 
-텅스텐 막대는 같이 쓰지 마세요. 잃는 체력을 1 줄여 주는 유물이라 핏빛 망토로 잃는 체력 1이 0이 되고, 파열이 발동하지 않습니다. 다른 덱에서는 4%p 이득인데 여기서는 4%p 손해입니다.
-
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_rupture_dark.svg"><img src="art/deck_rupture_light.svg" alt="파열과 시너지가 좋은 카드와 유물, 체력을 깎는 카드 수에 따른 승률" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_rupture_dark.svg"><img src="art/deck_rupture_light.svg" alt="Synergy scores for Rupture and win rate by the number of cards that cost HP" width="860"></picture>
 
 <details>
-<summary>표로 보기</summary>
+<summary>Table</summary>
 
 <!-- RUPTURE -->
 
-| 카드, 유물 | 시너지 점수 | 승률 (없을 때 → 있을 때) | 다른 덱에서의 변화 | 판 수 |
+| Card or relic | Synergy | Win rate without → with | Change in other decks | Runs with both |
 |---|---|---|---|---|
-| 핏빛 망토 | +10.4 | 45% → 61% | +5.3%p | 23,130 |
-| 악마의 혓바닥 (유물) | +1.0 | 54% → 58% | +0.4%p | 1,864 |
-| 텅스텐 막대 (유물) | −7.7 | 54% → 50% | +4.3%p | 2,968 |
-| 유황 (유물) | −2.9 | 54% → 53% | +3.4%p | 1,576 |
-| 비상 단추 | −1.6 | 54% → 54% | +2.7%p | 4,285 |
-| 싸움 준비 | −1.4 | 54% → 54% | +2.1%p | 13,495 |
+| Crimson Mantle | +10.4 | 45% → 61% | +5.3 | 23,130 |
+| Demon Tongue (relic) | +1.0 | 54% → 58% | +0.4 | 1,864 |
+| Tungsten Rod (relic) | −7.7 | 54% → 50% | +4.3 | 2,968 |
+| Brimstone (relic) | −2.9 | 54% → 53% | +3.4 | 1,576 |
+| Panic Button | −1.6 | 54% → 54% | +2.7 | 4,285 |
+| Expect a Fight | −1.4 | 54% → 54% | +2.1 | 13,495 |
 
 <!-- end -->
 
 </details>
 
 <details>
-<summary>실제로 깬 덱 예시</summary>
+<summary>Example of a winning deck</summary>
 
-덱 32장, 유물 24개. 마지막 보스는 실험체, 영겁의 모래시계 순서로 나왔습니다. (시드 1003310)
+32 cards, 24 relics. Final bosses: Test Subject, then Aeonglass. Seed 1003310.
 
-- 공격 10장: 타격+ 2장, 타격 4장, 강타+, 폼멜 타격+, 이중 타격, 폼멜 타격
-- 스킬 15장: 수비+ 3장, 전투 최면+ 2장, 파괴+ 2장, 도발+ 4장, 화염 장벽, 제물+, 화력 증폭+, 흘려보내기+
-- 파워 5장: 발화+, 핏빛 망토+, 파열+, 돌 갑옷+, 불바다
-- 기타 2장: 등반자의 골칫거리, 서투름
+- Attacks (10): 2 Strike+, 4 Strike, Bash+, Pommel Strike+, Twin Strike, Pommel Strike
+- Skills (15): 3 Defend+, 2 Battle Trance+, 2 Havoc+, 4 Taunt+, Flame Barrier, Offering+, Stoke+, Shrug It Off+
+- Powers (5): Inflame+, Crimson Mantle+, Rupture+, Stone Armor+, Inferno
+- Other (2): Ascender's Bane, Clumsy
 
 </details>
 
-## 완벽한 타격
+## Perfected Strike
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_perfected_strike_dark.svg"><img src="art/card_perfected_strike_light.svg" alt="완벽한 타격 카드 그림" align="right" width="180"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/card_perfected_strike_dark.svg"><img src="art/card_perfected_strike_light.svg" alt="Perfected Strike card" align="right" width="180"></picture>
 
-이름에 "타격"이 들어간 카드가 덱에 많을수록 강해지는 공격입니다. 구하기 쉽고 1막부터 강해서 여섯 덱 중에 AI가 가장 많이 고르는데, 최종 승률은 가장 낮습니다.
+Perfected Strike deals more damage for every card in the deck with "Strike" in its name. It is easy to find and strong from Act 1 on. The agent takes it more often than any other key card in this guide, but these decks have the lowest win rate.
 
-시너지가 가장 좋은 카드는 지옥검무입니다. 타격 카드를 뽑을 때마다 공짜로 자동 사용해 주는 파워 카드입니다. 다른 덱에서는 승률이 3%p 떨어지는데 여기서는 48%에서 52%로 오릅니다. AI도 이 조합은 알고 있어서, 완벽한 타격을 집은 뒤에는 다른 일반 카드를 집었을 때보다 두 배쯤 자주 지옥검무를 구합니다. 유물은 스네코의 눈, 강력한 날개, 타격용 인형 순으로 좋았습니다.
+Hellraiser has the highest synergy. It is a Power that plays every Strike for free as soon as it is drawn. It lowers the win rate of other decks by 3 points but raises it from 48% to 52% here. The best relics are Snecko Eye, Mighty Wings and Strike Dummy.
 
-의외로 타격을 많이 모은다고 승률이 오르지는 않았습니다. 시작 덱의 타격을 빼고 세면, 완벽한 타격 한 장뿐인 덱이 52%, 세 장이면 49%, 여섯 장이면 46%입니다. 아홉 장은 돼야 다시 50%로 올라옵니다. 완벽한 타격이 없는 덱은 더 빨리 떨어집니다(한 장 54%, 여섯 장 42%). 시작 덱의 타격을 몇 장 지웠는지는 승률과 별 상관이 없었습니다.
+Collecting more Strikes does not raise the win rate. Not counting the starting Strikes, decks with Perfected Strike as the only Strike win 52%, with three Strikes 49% and with six 46%. Only at nine or more does it recover to 50%. Without Perfected Strike the win rate falls faster (54% with one Strike, 42% with six). The number of starting Strikes removed makes almost no difference.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_perfected_strike_dark.svg"><img src="art/deck_perfected_strike_light.svg" alt="완벽한 타격과 시너지가 좋은 카드와 유물, 타격 카드 수에 따른 승률" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/deck_perfected_strike_dark.svg"><img src="art/deck_perfected_strike_light.svg" alt="Synergy scores for Perfected Strike and win rate by the number of Strikes" width="860"></picture>
 
 <details>
-<summary>표로 보기</summary>
+<summary>Table</summary>
 
 <!-- PERFECTED_STRIKE -->
 
-| 카드, 유물 | 시너지 점수 | 승률 (없을 때 → 있을 때) | 다른 덱에서의 변화 | 판 수 |
+| Card or relic | Synergy | Win rate without → with | Change in other decks | Runs with both |
 |---|---|---|---|---|
-| 지옥검무 | +7.5 | 48% → 52% | −3.3%p | 24,711 |
-| 스네코의 눈 (유물) | +5.1 | 47% → 71% | +17.9%p | 10,723 |
-| 강력한 날개 (유물) | +4.1 | 48% → 51% | −1.3%p | 17,906 |
-| 타격용 인형 (유물) | +1.5 | 48% → 49% | −0.1%p | 63,408 |
-| 반짝이 (유물) | +1.2 | 48% → 52% | +2.3%p | 17,296 |
-| 난동 | −2.0 | 48% → 46% | +3.2%p | 1,373 |
-| 할퀴기 | −1.6 | 49% → 45% | −1.5%p | 6,780 |
-| 포맨더 (유물) | −1.1 | 49% → 43% | −2.6%p | 3,197 |
-| 대화재 | −1.0 | 49% → 47% | −0.6%p | 21,654 |
+| Hellraiser | +7.5 | 48% → 52% | −3.3 | 24,711 |
+| Snecko Eye (relic) | +5.1 | 47% → 71% | +17.9 | 10,723 |
+| Mighty Wings (relic) | +4.1 | 48% → 51% | −1.3 | 17,906 |
+| Strike Dummy (relic) | +1.5 | 48% → 49% | −0.1 | 63,408 |
+| Glitter (relic) | +1.2 | 48% → 52% | +2.3 | 17,296 |
+| Uproar | −2.0 | 48% → 46% | +3.2 | 1,373 |
+| Maul | −1.6 | 49% → 45% | −1.5 | 6,780 |
+| Pomander (relic) | −1.1 | 49% → 43% | −2.6 | 3,197 |
+| Conflagration | −1.0 | 49% → 47% | −0.6 | 21,654 |
 
 <!-- end -->
 
 </details>
 
 <details>
-<summary>실제로 깬 덱 예시</summary>
+<summary>Example of a winning deck</summary>
 
-덱 31장, 유물 18개. 마지막 보스는 영겁의 모래시계, 실험체 순서로 나왔습니다. (시드 1004171)
+31 cards, 18 relics. Final bosses: Aeonglass, then Test Subject. Seed 1004171.
 
-- 공격 16장: 타격 5장, 타격+, 강타, 완벽한 타격+ 3장, 무자비+ 2장, 철의 파동, 강철의 섬광, 사전 타격, 폼멜 타격+
-- 스킬 11장: 수비 4장, 도발+, 제물, 싸움 준비, 흘려보내기+, 충격파+, 화력 증폭+, 도발
-- 파워 3장: 돌 갑옷+, 지옥검무+, 영원의 갑옷+
-- 기타 1장: 등반자의 골칫거리
+- Attacks (16): 5 Strike, Strike+, Bash, 3 Perfected Strike+, 2 Unrelenting+, Iron Wave, Flash of Steel, Setup Strike, Pommel Strike+
+- Skills (11): 4 Defend, Taunt+, Offering, Expect a Fight, Shrug It Off+, Shockwave+, Stoke+, Taunt
+- Powers (3): Stone Armor+, Hellraiser+, Eternal Armor+
+- Other (1): Ascender's Bane
 
 </details>
 
-## 그 밖의 좋은 조합, 나쁜 조합
+## Other combinations
 
-카드 조합 7,963개를 다 계산해 보면 1점을 넘는 조합은 3%, 3점을 넘는 조합은 34개뿐입니다. 1등은 파열과 핏빛 망토입니다. 위에 나오지 않은 조합 중에서 이유가 분명한 것들을 유물까지 포함해서 골라 봤습니다.
+Of 7,963 pairs of cards, 3% have a score above 1 and only 34 have a score above 3. Rupture with Crimson Mantle is the highest. The table lists some other pairs, relics included, for which the reason is clear. The calculation does not know the effects of the cards. It only sees which decks won.
 
-| 조합 | 시너지 점수 | 승률 (없을 때 → 있을 때) | 이유 |
+| Pair | Synergy | Win rate without → with | Reason |
 |---|---|---|---|
-| 지옥검무 + 쇠몽둥이 (유물) | +9.5 | 51% → 60% | 카드를 네 장 쓸 때마다 한 장을 뽑는데, 뽑은 타격이 또 자동으로 나감 |
-| 절대적인 힘 + 바람의 딸 (유물) | +9.0 | 51% → 67% | 공격할 때마다 방어도가 1 생기고, 그때마다 절대적인 힘이 피해를 줌 |
-| 화력 증폭 + 룬 피라미드 (유물) | +9.0 | 54% → 72% | 턴이 끝나도 손패가 남아서 소멸시키고 새로 받을 카드가 많음 |
-| 지옥검무 + 폼멜 타격 | +6.7 | 47% → 52% | 자동으로 나가면서 카드를 한 장 더 뽑음 |
-| 절대적인 힘 + 핏빛 망토 | +5.5 | 48% → 61% | 매 턴 방어도가 생기니 매 턴 피해를 줌 |
-| 전투 최면 + 바이올린 (유물) | −13.2 | 53% → 49% | 바이올린이 있으면 내 턴에 카드를 더 뽑을 수 없음 |
-| 제물 + 바이올린 (유물) | −10.2 | 53% → 47% | 마찬가지로 제물의 카드 3장 뽑기가 막힘 |
-| 제물 + 벨벳 초커 (유물) | −9.0 | 53% → 42% | 한 턴에 여섯 장까지만 쓸 수 있어서 더 뽑아도 쓰지 못함 |
+| Hellraiser + Iron Club (relic) | +9.5 | 51% → 60% | Draws a card for every four played, and drawn Strikes are played at once |
+| Juggernaut + Daughter of the Wind (relic) | +9.0 | 51% → 67% | Every attack gives 1 Block, and each time Juggernaut deals damage |
+| Stoke + Runic Pyramid (relic) | +9.0 | 54% → 72% | The hand is kept between turns, so more cards are exhausted and replaced |
+| Hellraiser + Pommel Strike | +6.7 | 47% → 52% | Played for free, and draws another card |
+| Juggernaut + Crimson Mantle | +5.5 | 48% → 61% | Block every turn means damage every turn |
+| Battle Trance + Fiddle (relic) | −13.2 | 53% → 49% | Fiddle prevents drawing cards during the turn |
+| Offering + Fiddle (relic) | −10.2 | 53% → 47% | The 3 cards of Offering are not drawn |
+| Offering + Velvet Choker (relic) | −9.0 | 53% → 42% | Only six cards can be played per turn |
 
-카드 효과는 계산에 전혀 넣지 않았습니다. 어떤 덱이 이겼는지만 집계했는데도 이런 규칙이 드러난 게 재미있습니다.
+## Results by key card
 
-## 키카드로 약속했을 때
+The published model was run with 13 different key cards, on 300 seeds each. The win rate without a key card is from the same seeds.
 
-시작하기 전에 키카드를 정해 주면 AI는 그 카드를 구해서 쓰려고 합니다. 자유롭게 고를 때보다 승률은 조금 떨어집니다. 아래는 학습 중에 이 카드 한 장만 약속한 판을 비슷한 시기의 약속 없는 판과 비교한 중간 결과입니다. 카드마다 900판 정도이고 오차는 ±1.6%p입니다. 학습 중에는 약속한 카드가 나오면 최소 40% 확률로 집게 해 두어서, 실제로 플레이할 때와는 조금 다를 수 있습니다.
+| Key card | Win rate | Without a key card | Key card in the final deck | Of these, with a synergy card |
+|---|---|---|---|---|
+| Barricade | 66% | 68% | 22% | 82% |
+| Body Slam | 67% | 72% | 83% | 95% |
+| Burning Pact | 67% | 69% | 22% | – |
+| Corruption | 70% | 70% | 0% | – |
+| Demon Form | 69% | 68% | 28% | 88% |
+| Dominate | 66% | 67% | 30% | 70% |
+| Feel No Pain | 67% | 70% | 56% | 78% |
+| Juggling | 66% | 68% | 51% | – |
+| Offering | 72% | 71% | 24% | 53% |
+| Perfected Strike | 68% | 69% | 85% | 87% |
+| Rupture | 66% | 70% | 50% | 50% |
+| Second Wind | 69% | 69% | 31% | – |
+| Vicious | 69% | 72% | 49% | 98% |
+| All 13 | 67.9% | 69.5% | 41% | 81% |
 
-| 약속한 카드 | 승률 변화 | 최종 덱에 있던 비율 |
-|---|---|---|
-| 제압 | −0.3%p | 21% (약속하지 않으면 15%) |
-| 바리케이드 | −3.1%p | 22% (7%) |
-| 무감각 | −2.3%p | 48% (7%) |
-| 악마의 형상 | −1.6%p | 21% (21%) |
-| 파열 | −5.6%p | 46% (8%) |
-| 완벽한 타격 | −3.8%p | 77% (45%) |
+Playing with a key card costs 1.5 points on average (±0.5). For a single card the standard error is up to 2.7 points, so most of the differences between cards are within the noise.
 
-제압, 바리케이드, 악마의 형상은 희귀 카드라서 약속해도 끝까지 안 나오는 판이 많습니다. 일찍 진 판도 포함한 비율입니다. 학습이 끝나면 카드 82장을 모두 같은 조건으로 다시 측정해서 이 표를 업데이트하겠습니다. 측정 방법은 [여기](PROMISE_TEST.md)에 미리 적어 두었습니다(영어).
+- Rare cards such as Barricade and Demon Form are not offered in most runs.
+- Corruption is an Ancient card. It does not appear in rewards or shops and only comes from the relic Dusty Tome, which Darv offers. Break is similar and comes from Archaic Tooth, which Orobas offers.
+- The last column is the share of the decks with the key card that also have one of its synergy cards. These are the cards that [partners.json](../sts2_env/game/partners.json) lists for the key card. It lists none for Burning Pact, Corruption and Second Wind, and only relics for Juggling.
+
+The per-run results are in [results/eval](../results/eval/key_cards_13x300_v115.jsonl.gz). To repeat the measurement (about 5 minutes on an RTX 4080 SUPER):
+
+```bash
+.venv/Scripts/python scripts/eval_promise.py models/ironclad_a10.pt output/key_cards.jsonl.gz --conds own --seeds 0:4800 --per-card 300 \
+  --cards RUPTURE,BODY_SLAM,FEEL_NO_PAIN,DEMON_FORM,PERFECTED_STRIKE,JUGGLING,VICIOUS,BARRICADE,CORRUPTION,SECOND_WIND,BURNING_PACT,OFFERING,DOMINATE
+```

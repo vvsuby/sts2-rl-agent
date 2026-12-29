@@ -17,7 +17,7 @@ No free cards anywhere: every run starts with the plain starting deck.
 |---|---|---|
 | none | no | none |
 | own | yes | none: **the method** |
-| on | yes | takes the card at its first legal offer (the rule the user refused; it also marks the runs in which keeping the promise was possible at all) |
+| on | yes | takes the card at its first legal offer (a fixed rule, for comparison; it also marks the runs in which keeping the promise was possible at all) |
 | off | no | the same rule |
 | own:b, loud:f | yes | the dial, for a user who insists: +b on the logits of taking the card, or the mark of the promise f times as strong as in training (outside fights) |
 | steer:b:p | no | +b on the logits of taking the card until one copy is held, +p on playing it once a fight |
@@ -122,7 +122,7 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
 3. **T4's "10M more, once"** (2026-12-28 13:50) is done by the same program: if after 10M decisions the trained cards gain less than half of what they gain in the final network, the pupil's lesson goes on to 20M, and T4 is read there.
 
 2026-12-29 10:10, before any run of A-dev, of the pupil or of a test seed:
-1. **B-test gets a 13th card, DOMINATE.** The front page planned for the repository shows six key cards; five of them are among the 12, the sixth is the owner's own example and shall have its +-1 point as well.
+1. **B-test gets a 13th card, DOMINATE.** The front page planned for the repository shows six key cards; five of them are among the 12, the sixth shall have its +-1 point as well.
    The other cards' runs stay as they are, and none of the tests T1 to T5 reads B-test. 7,200 runs more, about 10 minutes.
 2. Every run also writes down its relics by name (it was their number), for the table of what goes with what (`scripts/synergy.py`). No test reads it.
 

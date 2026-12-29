@@ -22,9 +22,6 @@ if ! on "${PATCHES##* }"; then  # the last one is not on yet
   done
 fi
 
-# The Korean names too (localization_kor), for the pages of scripts/battle_log.py; the engine itself reads the English tables.
-sed -i "s/in ('eng', 'zhs')/in ('eng', 'zhs', 'kor')/" "$dest/scripts/extract_localization.py"
-
 # setup.sh calls python3, which on Windows is often the Microsoft Store stub.
 python3() { "${PYTHON:-python}" "$@"; }
 export -f python3

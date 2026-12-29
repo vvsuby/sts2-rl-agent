@@ -106,7 +106,7 @@
    "k": 55,
    "hp_ratio": 0.7875,
    "floor": 7,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 31,
    "HEAL": {
@@ -129,7 +129,7 @@
    "k": 135,
    "hp_ratio": 0.525,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {
@@ -152,7 +152,7 @@
    "k": 100,
    "hp_ratio": 0.8,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 25,
    "HEAL": {
@@ -175,7 +175,7 @@
    "k": 106,
    "hp_ratio": 0.6111111111111112,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 29,
    "HEAL": {
@@ -198,7 +198,7 @@
    "k": 154,
    "hp_ratio": 0.525,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -221,7 +221,7 @@
    "k": 170,
    "hp_ratio": 0.5125,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -244,7 +244,7 @@
    "k": 79,
    "hp_ratio": 0.575,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 35,
    "HEAL": {
@@ -267,7 +267,7 @@
    "k": 272,
    "hp_ratio": 0.6375,
    "floor": 32,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 46,
    "HEAL": {
@@ -290,7 +290,7 @@
    "k": 85,
    "hp_ratio": 0.775,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 30,
    "HEAL": {
@@ -313,7 +313,7 @@
    "k": 91,
    "hp_ratio": 0.525,
    "floor": 12,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -336,7 +336,7 @@
    "k": 365,
    "hp_ratio": 0.7126436781609196,
    "floor": 32,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -359,7 +359,7 @@
    "k": 126,
    "hp_ratio": 0.5625,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -382,7 +382,7 @@
    "k": 564,
    "hp_ratio": 0.5454545454545454,
    "floor": 47,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -405,7 +405,7 @@
    "k": 47,
    "hp_ratio": 0.75,
    "floor": 7,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 42,
    "HEAL": {
@@ -428,7 +428,7 @@
    "k": 53,
    "hp_ratio": 0.7241379310344828,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 36,
    "HEAL": {
@@ -451,7 +451,7 @@
    "k": 70,
    "hp_ratio": 0.875,
    "floor": 7,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 40,
    "HEAL": {
@@ -474,7 +474,7 @@
    "k": 103,
    "hp_ratio": 0.875,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 31,
    "HEAL": {
@@ -497,7 +497,7 @@
    "k": 65,
    "hp_ratio": 0.8850574712643678,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 22,
    "HEAL": {
@@ -520,7 +520,7 @@
    "k": 151,
    "hp_ratio": 0.7625,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 25,
    "HEAL": {
@@ -543,7 +543,7 @@
    "k": 61,
    "hp_ratio": 0.55,
    "floor": 7,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -566,7 +566,7 @@
    "k": 179,
    "hp_ratio": 0.725,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -589,7 +589,7 @@
    "k": 54,
    "hp_ratio": 0.9080459770114943,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -612,7 +612,7 @@
    "k": 268,
    "hp_ratio": 0.7625,
    "floor": 24,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 35,
    "HEAL": {
@@ -635,7 +635,7 @@
    "k": 301,
    "hp_ratio": 0.7125,
    "floor": 29,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -658,7 +658,7 @@
    "k": 166,
    "hp_ratio": 0.925,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 22,
    "HEAL": {
@@ -681,7 +681,7 @@
    "k": 421,
    "hp_ratio": 0.5208333333333334,
    "floor": 42,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -704,7 +704,7 @@
    "k": 121,
    "hp_ratio": 0.8375,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {
@@ -727,7 +727,7 @@
    "k": 248,
    "hp_ratio": 0.9375,
    "floor": 25,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -750,7 +750,7 @@
    "k": 128,
    "hp_ratio": 0.8625,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -773,7 +773,7 @@
    "k": 219,
    "hp_ratio": 0.6888888888888889,
    "floor": 24,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 42,
    "HEAL": {
@@ -796,7 +796,7 @@
    "k": 69,
    "hp_ratio": 0.8390804597701149,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 36,
    "HEAL": {
@@ -819,7 +819,7 @@
    "k": 160,
    "hp_ratio": 0.6222222222222222,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 40,
    "HEAL": {
@@ -842,7 +842,7 @@
    "k": 77,
    "hp_ratio": 0.625,
    "floor": 9,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 31,
    "HEAL": {
@@ -865,7 +865,7 @@
    "k": 204,
    "hp_ratio": 0.6703296703296703,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 38,
    "HEAL": {
@@ -888,7 +888,7 @@
    "k": 127,
    "hp_ratio": 0.6373626373626373,
    "floor": 12,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 23,
    "HEAL": {
@@ -911,7 +911,7 @@
    "k": 128,
    "hp_ratio": 0.5625,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {
@@ -934,7 +934,7 @@
    "k": 104,
    "hp_ratio": 0.8875,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -957,7 +957,7 @@
    "k": 275,
    "hp_ratio": 0.8850574712643678,
    "floor": 27,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -980,7 +980,7 @@
    "k": 88,
    "hp_ratio": 0.7,
    "floor": 12,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 24,
    "HEAL": {
@@ -1003,7 +1003,7 @@
    "k": 118,
    "hp_ratio": 0.6,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 25,
    "HEAL": {
@@ -1026,7 +1026,7 @@
    "k": 102,
    "hp_ratio": 0.7875,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 14,
    "HEAL": {
@@ -1049,7 +1049,7 @@
    "k": 456,
    "hp_ratio": 0.5208333333333334,
    "floor": 44,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -1072,7 +1072,7 @@
    "k": 183,
    "hp_ratio": 0.575,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {
@@ -1095,7 +1095,7 @@
    "k": 54,
    "hp_ratio": 0.7241379310344828,
    "floor": 9,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 37,
    "HEAL": {
@@ -1118,7 +1118,7 @@
    "k": 32,
    "hp_ratio": 0.825,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 37,
    "HEAL": {
@@ -1141,7 +1141,7 @@
    "k": 51,
    "hp_ratio": 0.7375,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -1164,7 +1164,7 @@
    "k": 207,
    "hp_ratio": 0.6781609195402298,
    "floor": 24,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 36,
    "HEAL": {
@@ -1187,7 +1187,7 @@
    "k": 226,
    "hp_ratio": 0.6666666666666666,
    "floor": 24,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 40,
    "HEAL": {
@@ -1210,7 +1210,7 @@
    "k": 96,
    "hp_ratio": 0.9,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 31,
    "HEAL": {
@@ -1233,7 +1233,7 @@
    "k": 77,
    "hp_ratio": 0.8375,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 43,
    "HEAL": {
@@ -1256,7 +1256,7 @@
    "k": 126,
    "hp_ratio": 0.7125,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 23,
    "HEAL": {
@@ -1279,7 +1279,7 @@
    "k": 259,
    "hp_ratio": 0.7125,
    "floor": 29,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -1302,7 +1302,7 @@
    "k": 133,
    "hp_ratio": 0.8875,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -1325,7 +1325,7 @@
    "k": 144,
    "hp_ratio": 0.5875,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 24,
    "HEAL": {
@@ -1348,7 +1348,7 @@
    "k": 120,
    "hp_ratio": 0.76,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 24,
    "HEAL": {
@@ -1371,7 +1371,7 @@
    "k": 148,
    "hp_ratio": 0.5625,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 25,
    "HEAL": {
@@ -1394,7 +1394,7 @@
    "k": 102,
    "hp_ratio": 0.7125,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 23,
    "HEAL": {
@@ -1417,7 +1417,7 @@
    "k": 296,
    "hp_ratio": 0.65,
    "floor": 25,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -1440,7 +1440,7 @@
    "k": 62,
    "hp_ratio": 0.8125,
    "floor": 7,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 8,
    "HEAL": {
@@ -1463,7 +1463,7 @@
    "k": 166,
    "hp_ratio": 0.7471264367816092,
    "floor": 24,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 37,
    "HEAL": {
@@ -1486,7 +1486,7 @@
    "k": 259,
    "hp_ratio": 0.6625,
    "floor": 27,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 37,
    "HEAL": {
@@ -1509,7 +1509,7 @@
    "k": 139,
    "hp_ratio": 0.675,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -1532,7 +1532,7 @@
    "k": 323,
    "hp_ratio": 0.8404255319148937,
    "floor": 32,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 42,
    "HEAL": {
@@ -1555,7 +1555,7 @@
    "k": 254,
    "hp_ratio": 0.8222222222222222,
    "floor": 28,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 40,
    "HEAL": {
@@ -1578,7 +1578,7 @@
    "k": 108,
    "hp_ratio": 0.5125,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {
@@ -1601,7 +1601,7 @@
    "k": 108,
    "hp_ratio": 0.825,
    "floor": 13,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -1624,7 +1624,7 @@
    "k": 146,
    "hp_ratio": 0.85,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 28,
    "HEAL": {
@@ -1647,7 +1647,7 @@
    "k": 67,
    "hp_ratio": 0.725,
    "floor": 7,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {
@@ -1670,7 +1670,7 @@
    "k": 494,
    "hp_ratio": 0.6710526315789473,
    "floor": 44,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -1693,7 +1693,7 @@
    "k": 98,
    "hp_ratio": 0.8118811881188119,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 31,
    "HEAL": {
@@ -1716,7 +1716,7 @@
    "k": 120,
    "hp_ratio": 0.875,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 46,
    "HEAL": {
@@ -1739,7 +1739,7 @@
    "k": 158,
    "hp_ratio": 0.5,
    "floor": 12,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {
@@ -1762,7 +1762,7 @@
    "k": 70,
    "hp_ratio": 0.675,
    "floor": 9,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 24,
    "HEAL": {
@@ -1785,7 +1785,7 @@
    "k": 186,
    "hp_ratio": 0.875,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -1808,7 +1808,7 @@
    "k": 146,
    "hp_ratio": 0.8850574712643678,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 31,
    "HEAL": {
@@ -1831,7 +1831,7 @@
    "k": 204,
    "hp_ratio": 0.6470588235294118,
    "floor": 16,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 48,
    "HEAL": {
@@ -1854,7 +1854,7 @@
    "k": 105,
    "hp_ratio": 0.8125,
    "floor": 11,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 22,
    "HEAL": {
@@ -1877,7 +1877,7 @@
    "k": 298,
    "hp_ratio": 0.6375,
    "floor": 32,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 33,
    "HEAL": {
@@ -1900,7 +1900,7 @@
    "k": 75,
    "hp_ratio": 0.8625,
    "floor": 8,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 27,
    "HEAL": {
@@ -1923,7 +1923,7 @@
    "k": 34,
    "hp_ratio": 0.7375,
    "floor": 7,
-   "chosen": "휴식(회복)",
+   "chosen": "Rest",
    "p_smith": 0.0,
    "eval_floor": 17,
    "HEAL": {

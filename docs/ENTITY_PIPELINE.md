@@ -92,20 +92,50 @@ py -3.12 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-tr
 PYTHON=$PWD/.venv/Scripts/python.exe scripts/setup_sts2_cli.sh   # engine + .NET 9.0.7
 ```
 
-`setup_sts2_cli.sh` clones sts2-cli next to this repo, checks out fec723a,
-applies `patches/sts2-cli-fec723a.patch`, copies the DLLs of the installed game
-(Steam, main branch v0.111.1), builds, installs the .NET 9.0.7 runtime and
-prints the variables to set:
+`setup_sts2_cli.sh` clones sts2-cli next to this repo, checks out fec723a, applies the eight patches of `patches/` that it lists, copies the
+DLLs of the installed game (Steam, v0.115.0), builds, installs the .NET 9.0.7 runtime and writes `env.sh`:
 
 ```bash
-export STS2_CLI_DIR=...   STS2_DOTNET=.../dotnet.exe   PYTHONUTF8=1
+source env.sh   # in every new shell
 .venv/Scripts/python -m pytest -q tests/test_game_backend.py tests/test_entity_policy.py
 ```
 
-The patch adds what replaying human runs needed: RNG access, the real game's
+The first patch adds what replaying human runs needed: RNG access, the real game's
 Harmony patches, reward queues, Godot stubs the newer game calls, and keeping
 the rest site open after Miniature Tent. On .NET 10 the engine starts but its
 Harmony patches fail silently, so runs differ; keep `STS2_DOTNET` on 9.0.7.
+
+## The published network
+
+`models/ironclad_a10.pt` (2026-12-29) is the mean of the main line's eight newest checkpoints at 640M decisions, plus the synergy mark taught by
+`scripts/teach_partners.py`: two rows of one embedding that are read only when something on offer goes with a promised card. Without a promise it
+plays as the mean of the eight does. The code and the older notes call a key card a *promised card* or a *commitment*.
+
+| Measured | Result | To repeat it |
+|---|---|---|
+| 4,800 dev runs (seeds 1,000,000 to 1,004,799), best move each time, no look-ahead, no promise | 3,333 wins (69.4%), `results/eval/p20_temp_mean8_640e6_v115_dev4800.json` | `scripts/eval_rules.py models/ironclad_a10.pt 4800 16 OUT.json none` |
+| the same in a fresh clone, with the engine `setup_sts2_cli.sh` built | 3,332 wins; 4,799 of the 4,800 runs ended the same way (result, floor, final deck, relics) | then `scripts/paired.py results/eval/p20_temp_mean8_640e6_v115_dev4800.json OUT.json` |
+| 13 key cards, 300 runs each | 2,649 of 3,900 won (67.9%), 68.1% without the synergy mark (-0.13 ±0.35 points); of the decks with their key card 81% instead of 68% hold a card that goes with it, `results/eval/key_cards_13x300_v115.jsonl.gz` | the command at the end of [DECKS.md](DECKS.md#results-by-key-card) |
+
+`scripts/train.sh` trains with the settings of the last stretch. The network itself cannot be made again with one command, for the settings changed on the
+way. `runs/p20_temp`, the main line, stretch by stretch; the commit is the code of that stretch, and what is not named stayed as it was:
+
+| From | Commit | What changed |
+|---|---|---|
+| before | | a new network of the same size as the old one learned to copy it (`--teach`, 8M decisions), then went on alone, held to it (13.6% of the dev runs won) |
+| 15.7M | `5d4072f` | the main line begins: Adam 3.5e-5, Muon 7e-5, `configs/rewards_commit.json`; a quarter of the fresh runs promise one or two cards, half of these start with them |
+| 65M | `f8270bb` | `--lam-fight 0.8`, `--ent-coef 0.017`, `--keep 0.05` |
+| 144M | `9a1b598` | some runs start with cards that belong together (`--theme-frac 0.15`) |
+| 165M | `9a1b598` | both learning rates halved |
+| 215M | `b0b4835` | no such starts any more; `--floor-commit 0.4`, `--keep-card 0.02` |
+| 290M | `2826d59` | the bonus for a promised card doubled (`configs/rewards_promise.json`) |
+| 365M | `f6eaa29` | game v0.115.0, and an engine without the four rule errors that had helped the agent |
+| 440M | `624f6d2` | no run starts with the promised card any more, and the network is told of the promise only outside fights; `--keep-event 0.05` |
+| 490M | `40f18d6` | the bonus for upgraded cards and relics fades (2/3, 1/3 from 515M, none from 551M); four trial runs side by side up to 540M |
+| 551M | `9637a4f` | the mean of the four, moved a quarter further from the start, and lessons at eight events (`scripts/teach_pages.py`); what a player remembers is told (`patches/sts2-cli-memory.patch`); `--act-mean 20 --kl-stop 0.15 --learn-share 0.5 --minibatch 1024` |
+| 640M | `95488cd` | the published network |
+
+[EXPERIMENTS.md](EXPERIMENTS.md) has the measurements behind each step.
 
 ## Data
 
@@ -127,7 +157,7 @@ choice before the divergence.
 
 ## Training
 
-Example values, not tuned yet:
+The settings of the published network's last stretch are in `scripts/train.sh`. The commands of the first pipeline, with example values:
 
 ```bash
 T="python scripts/train_entity.py"

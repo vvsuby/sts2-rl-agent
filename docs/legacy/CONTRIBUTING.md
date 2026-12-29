@@ -1,5 +1,8 @@
 # Contributing
 
+> About the earlier Python simulator (`sts2_env/core` and the like). The agent now runs on the game's own
+> code, version 0.115.0; see [GAME_BACKEND.md](../GAME_BACKEND.md).
+
 Guide for contributing to the STS2 RL Agent project.
 
 ---

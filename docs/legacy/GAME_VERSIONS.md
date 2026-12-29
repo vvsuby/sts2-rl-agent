@@ -1,5 +1,8 @@
 # Game Version Tracking
 
+> About the earlier Python simulator (`sts2_env/core` and the like). The agent now runs on the game's own
+> code, version 0.115.0; see [GAME_BACKEND.md](../GAME_BACKEND.md).
+
 Which Slay the Spire 2 build each decompilation snapshot corresponds to.
 The simulator's parity target is the version recorded here.
 
