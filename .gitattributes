@@ -6,3 +6,5 @@ patches/sts2-cli-replay.patch -text
 patches/sts2-cli-rules.patch -text
 patches/sts2-cli-v115.patch -text
 patches/sts2-cli-memory.patch -text
+*.sh text eol=lf
+*.pt binary

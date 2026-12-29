@@ -249,6 +249,7 @@ if __name__ == "__main__":
     asc = int(sys.argv[6]) if len(sys.argv) > 6 else 10
     combat_ckpt = sys.argv[7] if len(sys.argv) > 7 else None
     seeds = [str(1_000_000 + i) for i in range(n)]
+    os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)  # now, not behind hours of runs
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     res, g = None, int(os.environ.get("EVAL_GPU", 44))
     if g and not combat_ckpt and gpu_free():

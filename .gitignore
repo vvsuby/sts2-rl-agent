@@ -28,6 +28,8 @@ data/
 *.zip
 *.pt
 *.pth
+!models/*.pt
+env.sh
 tensorboard_logs/
 tb_logs/
 

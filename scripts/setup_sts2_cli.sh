@@ -10,9 +10,9 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dest=${1:-$repo/../sts2-cli}
 rt=${STS2_DOTNET_DIR:-$repo/../.dotnet9}
-PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115}  # one on top of the other
+PATCHES=${PATCHES:-fec723a fast search tokens replay rules v115 memory}  # one on top of the other
 
-[ -d "$dest/.git" ] || git clone https://github.com/wuhao21/sts2-cli.git "$dest"
+[ -d "$dest/.git" ] || git clone -c core.autocrlf=true https://github.com/wuhao21/sts2-cli.git "$dest"  # the patches expect CRLF
 git -C "$dest" checkout -q fec723a
 on() { patch -s -f -R -p1 --binary --dry-run -d "$dest" < "$repo/patches/sts2-cli-$1.patch" >/dev/null 2>&1; }
 if ! on "${PATCHES##* }"; then  # the last one is not on yet
@@ -21,6 +21,9 @@ if ! on "${PATCHES##* }"; then  # the last one is not on yet
     else patch -s -p1 --binary -d "$dest" < "$repo/patches/sts2-cli-$p.patch"; fi
   done
 fi
+
+# The Korean names too (localization_kor), for the pages of scripts/battle_log.py; the engine itself reads the English tables.
+sed -i "s/in ('eng', 'zhs')/in ('eng', 'zhs', 'kor')/" "$dest/scripts/extract_localization.py"
 
 # setup.sh calls python3, which on Windows is often the Microsoft Store stub.
 python3() { "${PYTHON:-python}" "$@"; }
@@ -41,8 +44,10 @@ fi
 
 exe=$rt/dotnet; [ -e "$exe.exe" ] && exe=$exe.exe
 native() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+cat > "$repo/env.sh" <<EOF
+export STS2_CLI_DIR="$(native "$(cd "$dest" && pwd)")" STS2_DOTNET="$(native "$exe")" PYTHONUTF8=1
+# as the results in results/ were measured: a fight without progress for 20 turns is lost; the rest is speed
+export STS2_STALL=20 STS2_TOKENS=1 STS2_LEAN=1 STS2_REUSE_RUNS=500
+EOF
 echo
-echo "Set these before training or testing:"
-echo "  STS2_CLI_DIR=$(native "$(cd "$dest" && pwd)")"
-echo "  STS2_DOTNET=$(native "$exe")"
-echo "  PYTHONUTF8=1"
+echo "Done. In every new shell, before anything else:  source env.sh"
