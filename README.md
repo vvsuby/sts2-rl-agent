@@ -120,25 +120,25 @@ This looks at all your Ironclad runs at Ascension 10. The page `output/reviews/h
 ### Play a run
 
 ```bash
-.venv/Scripts/python scripts/battle_log.py --card Rupture --seed 1000922
+.venv/Scripts/python scripts/battle_log.py --card Rupture --seed 1001984
 ```
 
 This plays one run and writes every decision to an HTML page in `output/logs`, with the probability of the chosen move and of the next two alternatives. An excerpt:
 
 ```
-Seed 1000922: won on floor 49. Key card Rupture: taken on floor 7, 1 in the final deck.
+Seed 1001984: won on floor 49. Key card Rupture: taken on floor 14, 1 in the final deck.
 
-Floor 7, act 1, Monster: HP 87/87, 40 gold, 14 cards
-  Card reward: Stampede, Rupture [key card], Thunderclap
-  → take Rupture 90% (next: take Stampede 4%, take Thunderclap 3%)
+Floor 14, act 1, Shop: HP 27/80, 246 gold, 17 cards
+  Shop: Dismantle (76 gold), ..., Havoc (50 gold), Rupture [key card] (36 gold), ...
+  → buy Rupture (36 gold) 95% (next: remove a card (100 gold) 4%, buy Weak Potion (49 gold) 0%)
 
-Floor 30, act 2, Elite: HP 71/87, 512 gold, 26 cards
-  Card reward: Breakthrough, Crimson Mantle [synergy], Cruelty+
-  → take Crimson Mantle 96% (next: take Cruelty+ 1%, skip 1%)
+Floor 29, act 2, Elite: HP 67/80, 308 gold, 22 cards
+  Card reward: Tremble, Blood Wall, Crimson Mantle [synergy]
+  → take Crimson Mantle 100% (next: skip 0%, take Tremble 0%)
 
-Floor 33, act 2, Boss (Kaiser Crab): HP 78/87, 540 gold, 27 cards
-  Card reward: Brand [synergy], Thrash [synergy], Primal Force
-  → take Brand 79% (next: skip 14%, take Thrash 5%)
+Floor 33, act 2, Boss (Kaiser Crab): HP 71/80, 36 gold, 24 cards
+  Card reward: Tear Asunder, Dark Embrace, Brand [synergy]
+  → take Brand 57% (next: take Tear Asunder 41%, skip 2%)
 ```
 
 | Option | Meaning |
@@ -163,17 +163,18 @@ Ironclad, Ascension 10, game version 0.115.0. A win is a run that clears all thr
 
 | Key card | Runs | Won | Won with the key card in the final deck |
 |---|---|---|---|
-| None | 4,800 | 3,808 (79.3%) | |
-| 13 cards, 300 runs each | 3,900 | 3,014 (77.3%) | 1,410 (36.2%) |
-| The same 3,900 seeds without a key card | 3,900 | 3,090 (79.2%) | 485 (12.4%) |
+| None | 4,800 | 3,902 (81.3%) | |
+| 82 cards, 600 runs each | 49,200 | 39,409 (80.1%) | 20,902 (42.5%) |
+| None, with [search](#search) | 1,200 | 1,051 (87.6%) | |
+| 12 cards, 100 runs each, with search | 1,200 | 1,048 (87.3%) | 546 (45.5%) |
 
-The key card is not offered in every run, so the last column is much lower than the win rate. The final deck contained it in 86% of the runs if the card was common, in 53% if it was uncommon and in 29% if it was rare. Over all 13 cards that is 47%, compared with 15% on the same seeds without a key card. The rest of the deck hardly changes: on average it contained 0.1 more cards with synergy.
+The key card is not offered in every run, so the last column is much lower than the win rate. The final deck contained it in 86% of the runs if the card was common, in 54% if it was uncommon and in 26% if it was rare. Over all 82 cards that is 52%, compared with 18% on the same seeds without a key card. Without a key card, the agent won 15.4% of the same runs with that card in the final deck. The rest of the deck hardly changes: on average it contained 0.1 more cards with synergy. Raising the score of a card directly, without telling the agent, gets that card played as often and costs 0.5 points less, but does not bring the cards with synergy ([comparison](docs/REPORT.md#limitations)).
 
-The model in `models/` played these runs without search and always chose the move with the highest probability. The standard error of the win rates is 0.6 to 0.7 points. The same seeds were used to compare models during development, so the win rates may be slightly too high. The commands are under [Evaluation](#evaluation), and the results for the single cards are in the [deck guide](docs/DECKS.md#results-by-key-card).
+Without search, the model in `models/` always chose the move with the highest probability. None of these seeds was used for training or for comparing models. The standard error is 0.6 points for the runs without a key card, 0.2 points for the difference between the first two rows and 1.0 points for the runs with search. The commands are under [Evaluation](#evaluation), and the results for the single cards are in the [deck guide](docs/DECKS.md#results-by-key-card).
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/curve_dark.svg"><img src="docs/art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 64.5% at 551 million, 79.3% at 1,140 million" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/curve_dark.svg"><img src="docs/art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 64.5% at 551 million, 81.0% at 1,290 million" width="860"></picture>
 
-*Win rate without a key card during training, on the same 4,800 seeds. The points up to 765 million steps were measured before the engine corrections described [below](#comparison-with-the-steam-version).*
+*Win rate without a key card during training, on 4,800 seeds that were used to compare models. The points up to 765 million steps were measured before the engine corrections described [below](#comparison-with-the-steam-version).*
 
 ### Key cards
 
@@ -181,14 +182,14 @@ Any of 82 Ironclad cards can be the key card. Two of them, Corruption and Break,
 
 | Key card | Game plan | Card with the highest synergy | Score | Win rate of these decks without → with that card |
 |---|---|---|---|---|
-| [Dominate](docs/DECKS.md#dominate) | Stack Vulnerable, then turn it into Strength | Offering | +2.8 | 49% → 54% |
-| [Barricade](docs/DECKS.md#barricade) | Keep adding Block that no longer expires | Cascade | +3.8 | 58% → 64% |
-| [Feel No Pain](docs/DECKS.md#feel-no-pain) | Gain Block by exhausting cards | Stoke | +7.9 | 49% → 61% |
-| [Demon Form](docs/DECKS.md#demon-form) | Survive while Strength grows every turn | Unmovable | +3.6 | 56% → 64% |
-| [Rupture](docs/DECKS.md#rupture) | Gain Strength from losing HP | Crimson Mantle | +10.4 | 45% → 61% |
-| [Perfected Strike](docs/DECKS.md#perfected-strike) | High damage early, a moderate number of Strikes | Hellraiser | +7.5 | 48% → 52% |
+| [Dominate](docs/DECKS.md#dominate) | Stack Vulnerable, then turn it into Strength | Conflagration | +3.0 | 60% → 61% |
+| [Barricade](docs/DECKS.md#barricade) | Keep adding Block that no longer expires | Cascade | +2.6 | 67% → 71% |
+| [Feel No Pain](docs/DECKS.md#feel-no-pain) | Gain Block by exhausting cards | Stoke | +6.9 | 59% → 70% |
+| [Demon Form](docs/DECKS.md#demon-form) | Survive while Strength grows every turn | Unmovable | +2.4 | 65% → 72% |
+| [Rupture](docs/DECKS.md#rupture) | Gain Strength from losing HP | Crimson Mantle | +8.4 | 56% → 69% |
+| [Perfected Strike](docs/DECKS.md#perfected-strike) | High damage early, a moderate number of Strikes | Hellraiser | +5.7 | 58% → 61% |
 
-The synergy score is the win rate a card adds to this deck minus what it adds to other decks, in percentage points. It separates cards that fit a deck from cards that are good everywhere. The scores come from 434,000 training runs that reached the bosses of Act 3.
+The synergy score is the win rate a card adds to this deck minus what it adds to other decks, in percentage points. It separates cards that fit a deck from cards that are good everywhere. The scores come from 1,178,000 training runs that reached the bosses of Act 3.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/deck_dominate_dark.svg"><img src="docs/art/deck_dominate_light.svg" alt="Synergy scores of cards and relics in Dominate decks, and win rate by the number of Vulnerable cards" width="860"></picture>
 
@@ -202,7 +203,7 @@ The agent only receives information that a player has. The order of the draw pil
 
 ### Search
 
-`scripts/eval_search.py` adds search at decision time. It plays the most promising moves ahead in copies of the game in which all hidden information is shuffled again. An earlier model (440 million steps) won 63.7% of 600 runs with search and 48.2% without. The published model has not been measured with search.
+`scripts/eval_search.py` adds search at decision time. It plays the most promising moves ahead in copies of the game in which all hidden information is shuffled again. On the same 1,200 seeds, search raised the win rate from 80.1% to 87.6%.
 
 ```bash
 .venv/Scripts/python scripts/eval_search.py models/ironclad_a10.pt 600 output/search.json \
@@ -232,6 +233,8 @@ PERFECTED_STRIKE,JUGGLING,VICIOUS,BARRICADE,CORRUPTION,SECOND_WIND,BURNING_PACT,
 ```
 
 Repeating the evaluation can change the result of a few runs, because rounding depends on which runs the GPU processes together. In one check, one of the 4,800 runs ended differently. The last command prints the win rate for each card. With a different list of cards, each card gets other seeds, so its result changes.
+
+These commands use the seeds on which models were compared during development. The win rate there is 81.0% without a key card and 79.5% with one. The seeds of the table under [Results](#results) are played with `--conds none,own --cards all --seeds 0:4800 --per-card 600 --base 2000000`, which takes about an hour.
 
 Both evaluations run 44 copies of the engine at once. If memory is short, use fewer with `EVAL_GPU=16` in front of the first command and `--engines 16` for the key cards.
 

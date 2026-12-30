@@ -205,5 +205,9 @@ B-test, 13 cards with 2,400 runs each: *own* −1.41 [−1.89, −0.93], *on* �
 **Looked at afterwards, not planned.** With the card in as many final decks (*own* 52.1%, *steer:16:1* 51.7%) the two cost the same: *own* less *steer:16:1* +0.13 ±0.14 points (49,200 pairs). *steer:16:1* plays the card in more fights,
 because the second part of its rule asks for that.
 
+**The finished player.** The network with search in all fights and outside them (`scripts/eval_search.py --rooms Boss,Elite,Monster --k 3 --worlds 4 --tau 0.02`) on seeds 3,000,000 to 3,001,199, used for nothing else:
+1,051 of 1,200 won without a promise (87.6%), 1,048 with one of the 12 cards promised in each run (87.3%), −0.25 ±1.05 points. The network alone wins 80.1% of these seeds without a promise,
+and 3,870 of 4,800 on seeds 3,000,000 to 3,004,799 (80.6%). With a promise the card is in 50.5% of the final decks, and 45.5% of the runs are won with it.
+
 **What is left of the claim.** One network builds on any card named before the run, also on cards it was never told to use in training, for 1.2 points of win rate. Raising the score of the card in the finished network gets it played as often
 for about half of that. The higher score does not bring the cards that go with it; the promise does.
