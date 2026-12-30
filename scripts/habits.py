@@ -117,7 +117,14 @@ def study(found: list[tuple], worlds: int, play) -> list[dict]:
 wants = lambda r: r["key"] and (r["has"] or r["key"] in r["cards"])
 won = lambda r, j, goal=True: np.array(r["won"][str(j)]) * (np.array(r["with"][str(j)]) if goal and wants(r) else 1)
 more = lambda r, a, b, goal=True: float((won(r, a, goal) - won(r, b, goal)).mean()) if a != b else 0.0
-mean = lambda x: (100 * float(np.mean(x)), 100 * float(np.std(x, ddof=1)) / len(x) ** 0.5 if len(x) > 1 else 100.0)
+
+
+def mean(x: list[float], runs: list | None = None) -> tuple[float, float]:
+    """In points, with its standard error. runs: the run every value belongs to, because the choices of one run are not independent of each other."""
+    x = np.asarray(x, float)
+    g = np.unique(np.arange(len(x)) if runs is None else runs, return_inverse=True)[1]
+    s, n = np.bincount(g, x - x.mean()), int(g.max()) + 1
+    return 100 * float(x.mean()), 100 * float(s @ s * n / (n - 1)) ** 0.5 / len(x) if n > 1 else 100.0
 
 
 def habits(rows: list[dict], least: int = 5) -> dict:
@@ -127,28 +134,29 @@ def habits(rows: list[dict], least: int = 5) -> dict:
     for r in rows:
         if r["goal"] != r["mine"] and r["won"]:
             d, called = more(r, r["goal"], r["mine"]), [*r["cards"], ""]  # "": no card
-            taken.setdefault(called[r["mine"]], []).append(d), passed.setdefault(called[r["goal"]], []).append(d)
+            taken.setdefault(called[r["mine"]], []).append((d, r["run"])), passed.setdefault(called[r["goal"]], []).append((d, r["run"]))
             runs[r["run"]] += d
-    clear = lambda g: sorted(([c, len(x), *mean(x)] for c, x in g.items() if len(x) >= least and mean(x)[0] > 3 * mean(x)[1]), key=lambda o: -o[2])
+    each = lambda g: ([c, len(x), *mean(*zip(*x))] for c, x in g.items() if len(x) >= least)
+    clear = lambda g: sorted((o for o in each(g) if o[2] > 3 * o[3]), key=lambda o: -o[2])
     return {"rewards": len(rows), "other": sum(map(len, taken.values())), "a run": mean(list(runs.values())), "taken": clear(taken), "passed": clear(passed)}
 
 
 def read(path: str) -> None:
     with gzip.open(path, "rt", encoding="utf-8") as f:
         rows = [{**r, "won": {str(k): v for k, v in r["won"].items()}} for r in map(json.loads, f)]
-    pct = lambda x: "{:+.1f} +-{:.1f}".format(*mean(x))
+    pct = lambda f, g: "{:+.1f} +-{:.1f}".format(*mean([f(r) for r in g], [r["run"] for r in g]))
     print(f"{len(rows)} card rewards of {len({r['run'] for r in rows})} runs; {sum(bool(wants(r)) for r in rows)} with the key card in the deck or on offer")
     for who in ("plain", "goal"):
         other = [r for r in rows if r[who] != r["mine"] and r["won"]]
-        print(f"{who}: the network would choose otherwise in {len(other) / len(rows):.0%}; its choice wins {pct([more(r, r[who], r['mine']) for r in other])} points more often there")
+        print(f"{who}: the network would choose otherwise in {len(other) / len(rows):.0%}; its choice wins {pct(lambda r: more(r, r[who], r['mine']), other)} points more often there")
         for lo, hi in ((0, .01), (.01, .05), (.05, .2), (.2, .5)):
             g = [r for r in other if lo <= r["p_" + who][r["mine"]] < hi]
             if len(g) > 4:
-                print(f"    the player's choice had {lo:.0%} to {hi:.0%}: {len(g)} rewards, {pct([more(r, r[who], r['mine']) for r in g])} points")
+                print(f"    the player's choice had {lo:.0%} to {hi:.0%}: {len(g)} rewards, {pct(lambda r: more(r, r[who], r['mine']), g)} points")
     apart = [r for r in rows if r["plain"] != r["goal"] and r["won"]]
     if len(apart) > 1:
-        print(f"the key card changes the network's choice in {len(apart)} of {sum(bool(r['key']) for r in rows)}; there the choice made for it wins {pct([more(r, r['goal'], r['plain'], False) for r in apart])} points more often,"
-              f" and with the key card in the deck {pct([float((won(r, r['goal'], False) * np.array(r['with'][str(r['goal'])]) - won(r, r['plain'], False) * np.array(r['with'][str(r['plain'])])).mean()) for r in apart])}")
+        print(f"the key card changes the network's choice in {len(apart)} of {sum(bool(r['key']) for r in rows)}; there the choice made for it wins {pct(lambda r: more(r, r['goal'], r['plain'], False), apart)} points more often,"
+              f" and with the key card in the deck {pct(lambda r: float((won(r, r['goal'], False) * np.array(r['with'][str(r['goal'])]) - won(r, r['plain'], False) * np.array(r['with'][str(r['plain'])])).mean()), apart)}")
     # how far each cheap sign follows the measured difference; two halves of the worlds tell how reliable that is itself
     a, b, p, v = [], [], [], []
     for r in rows:
