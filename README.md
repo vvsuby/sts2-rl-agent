@@ -43,11 +43,11 @@ With a key card, that card was in the final deck in 41% of the runs, compared wi
 
 ### Comparison with the Steam version
 
-The results come from a headless engine that runs the game's own code without its graphics. To check that it follows the same rules as the game, 27 complete runs were played in both at the same time. A [mod](real_game/README.md) repeats every action of the agent on the screens of the Steam version. After each action, a script compares the state of both games: deck, piles, relics, enemies, map, rewards, shops and all random number generators.
+The results come from a headless engine that runs the game's own code without its graphics. To check that it follows the same rules as the game, 37 complete runs were played in both at the same time. A [mod](real_game/README.md) repeats every action of the agent on the screens of the Steam version. After each action, a script compares the state of both games: deck, piles, relics, enemies, map, rewards, shops and all random number generators.
 
-Two errors in the engine were found and corrected. If a relic asks the player to choose cards at the start of a turn, the game first carries out the other effects of that moment, for example extra energy. The engine asked too early. And after the shop relic Wing Charm was bought, later card rewards were not those of the game. With the corrected engine, all 27 runs are identical from the first to the last of their 16,797 actions.
+Three errors in the engine were found and corrected. If a relic asks the player to choose cards at the start of a turn, the game first carries out the other effects of that moment, for example extra energy. The engine asked too early. After the shop relic Wing Charm was bought, later card rewards were not those of the game. And if the event Battleworn Dummy paid a potion while every potion slot was taken, the engine asked which potion to give up only after the next room had been chosen. With the corrected engine, all 37 runs are identical from the first to the last of their 23,048 actions.
 
-The runs are the first 14 evaluation seeds, the six decks shown in the deck guide and seven others, six of them chosen for rare relics. They came across 79 of the 88 encounters and 52 of the 62 events. What did not come up in them is only covered by [other checks](docs/GAME_BACKEND.md).
+The first 27 runs are the first 14 evaluation seeds, the six decks shown in the deck guide and seven others, six of them chosen for rare relics. The other ten were chosen for the events and encounters that were still missing. Together the runs came across all 62 events and 85 of the 87 encounters. Cards, relics and options that did not come up in them are only covered by [other checks](docs/GAME_BACKEND.md).
 
 ## Key cards
 

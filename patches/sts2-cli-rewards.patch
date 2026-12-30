@@ -1,9 +1,11 @@
-A card reward ends as in the game (12-29; found by reading the game's code, then seen in the comparison with the Steam version,
-docs/GAME_BACKEND.md), on top of patches/sts2-cli-fingerprint.patch. RunSimulator.cs only:
+Rewards end as in the game (12-29 and 12-30; seen in the comparison with the Steam version, docs/GAME_BACKEND.md), on top of
+patches/sts2-cli-fingerprint.patch. RunSimulator.cs only:
 - the host takes the cards of a fight's reward itself. In the game such a reward listens for new relics until its card is taken; here it went
   on listening, so Wing Charm drew one more random number for every card taken before it, and the later card rewards of the run were other
   ones than the game's with the same seed. The odds were the same;
-- what was taken and what was left goes into the run's history, as in the game.
+- what was taken and what was left goes into the run's history, as in the game;
+- a potion that finds the belt full is asked about before the map. Battleworn Dummy pays its potion when the fight is left, and the
+  question came only after the next room had been chosen.
 Checks: scripts/check_screens.py, scripts/regress_engine.py 5, scripts/engine_regression.py, scripts/real_game.py.
 Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-cli-rewards.patch   then build -c Release.
 --- a/src/Sts2Headless/RunSimulator.cs
@@ -19,7 +21,7 @@ Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-c
          _extraRewards.Clear();
          _lastKnownHp = player.Creature?.CurrentHp ?? 0;
  
-@@ -1565,17 +1564,35 @@
+@@ -1565,19 +1564,37 @@
          Log($"Selected card reward: {card.GetType().Name}");
  
          // Add card to deck
@@ -39,8 +41,8 @@ Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-c
 +        EndCardReward(added);
          // Check if more rewards pending
          return DetectDecisionPoint();
-+    }
-+
+     }
+ 
 +    // The end of the game's CardReward.OnSelect, which the host replaces for a fight's rewards: what was taken and what was left goes
 +    // into the run's history, and the reward stops listening to Player.RelicObtained. Until 12-29 only a skipped reward stopped, so
 +    // Wing Charm rolled once more for every card taken before it, and all later card rewards of the run were other ones than the game's.
@@ -54,9 +56,11 @@ Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-c
 +        }
 +        reward.OnSkipped();  // the cards left over
 +        _pendingCardReward = null;
-     }
- 
++    }
++
      private Dictionary<string, object?> DoSkipCardReward(Player player)
+     {
+         if (!_cardSelector.HasPendingReward && _cardSelector.Deferred.Count > 0)
 @@ -1598,8 +1615,7 @@
          if (_pendingCardReward != null)
          {
@@ -79,3 +83,12 @@ Apply to an engine copy:  patch -p1 --binary -d <sts2-cli copy> < patches/sts2-c
          return CardRewardState(player, null);
      }
  
+@@ -2435,6 +2452,8 @@
+ 
+     private Dictionary<string, object?> MapSelectState()
+     {
++        // A potion that found the belt full is asked about before the map: Battleworn Dummy pays when its fight is left (until 12-30 this came in the next room).
++        if (_cardSelector.Unplaced.Count > 0) return DetectDecisionPoint();
+         var map = _runState?.Map;
+         if (map == null)
+         {

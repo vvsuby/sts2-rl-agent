@@ -40,8 +40,12 @@ def names(things):
 def fight(s=None):
     """Win a plain fight with a deck that cannot lose it (from the map *s*: the first room it leads to); the first decision after it."""
     ask({"cmd": "set_player", "deck": ["BLUDGEON"] * 12, "hp": 80, "max_hp": 80})
-    s = do("select_map_node", col=s["choices"][0]["col"], row=s["choices"][0]["row"]) if s else \
-        ask({"cmd": "enter_room", "type": "combat", "encounter": "SHRINKER_BEETLE_WEAK"})
+    return win(do("select_map_node", col=s["choices"][0]["col"], row=s["choices"][0]["row"]) if s else
+               ask({"cmd": "enter_room", "type": "combat", "encounter": "SHRINKER_BEETLE_WEAK"}))
+
+
+def win(s):
+    """Fight on from *s*; the first decision after the fight."""
     for _ in range(60):
         if s.get("decision") != "combat_play":
             return s
@@ -95,6 +99,11 @@ try:
         s = do("skip_potion")
         seen.append(s.get("decision"))
     rule("Tiny Mailbox's potions are asked about at the fire", seen == ["potion_reward", "potion_reward", "map_select"], seen)
+
+    start(potions=["FIRE_POTION", "BLOCK_POTION"], deck=["BLUDGEON"] * 12)
+    ask({"cmd": "enter_room", "type": "event", "event": "BATTLEWORN_DUMMY"})
+    seen = [win(do("choose_option", option_index=0)).get("decision"), do("skip_potion").get("decision")]  # the first dummy pays a potion
+    rule("Battleworn Dummy's potion is asked about before the map", seen == ["potion_reward", "map_select"], seen)
 
     # The Fake Merchant sells
     start(gold=500)

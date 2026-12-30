@@ -238,11 +238,12 @@ them are the run as the game would save it, every random number generator with i
 moves of the enemies and whatever is on offer. [real_game/README.md](../real_game/README.md) says what is left out. The engine answers
 to the command `fingerprint` for this (`patches/sts2-cli-fingerprint.patch`).
 
-| Runs of the published network, best move each time | Won | Actions | Differences |
+| Runs of the agent, best move each time | Won | Actions | Differences |
 |---|---|---|---|
 | seeds 1000000 to 1000013 | 11 of 14 | 8,146 | 1, corrected |
 | the six runs of the [deck guide](DECKS.md) with their key cards | 6 of 6 | 4,254 | 0 |
 | seven more: a first trial (seed 5000777) and six for rare relics | 5 of 7 | 4,397 | 1, corrected |
+| ten for the events and encounters that were still missing (12-30) | 9 of 10 | 6,251 | 1, corrected |
 
 The first difference was the order of a choice inside an effect. In run 1000008, at the 330th action, Gambling Chip asks which cards to
 replace. In the game the energy of Very Hot Cocoa has already come by then (7), in the engine it had not (3). The game sets an effect
@@ -262,19 +263,29 @@ when the game does, `scripts/check_screens.py` has a rule for it, and the run wa
 difference. The odds of the rewards were right before, and only 7 of the 3,900 runs with a key card end differently through it.
 
 The engine with both corrections was then put beside the versions that the earlier runs had been compared with. It gives the same state
-after every action of all 27 runs.
+after every action of these 27 runs.
+
+The third difference came up in the ten runs of 12-30: in run 1004776, at the 486th action. The agent wins the fight of the event
+Battleworn Dummy there, the prize is a potion, and both potion slots are taken. The game asks at once which potion to give up. The
+engine went on to the map and asked only after the next room had been chosen, because this event pays when its fight is left and not
+with the rewards of the fight. `patches/sts2-cli-rewards.patch` now asks before the map, `scripts/check_screens.py` has a rule for it,
+and the run was played again to the end (757 actions) without a difference. The other 36 runs were played in the engine with and
+without this correction, and the state is the same after every action. So are the choices and the end of 123 runs played both ways.
 
 Three runs stopped at first at the event Doll Room, whose options the game names by the printed title of a relic and the engine by the
 title's key. The comparison uses the key there; no rule was involved.
 
-The runs came across 79 of the 88 encounters, 52 of the 62 events and all 8 Ancients. The agent played 133 different cards
-(10,725 times), held 183 different relics and used 49 different potions. A rule that did not come up in these runs is not
-checked by them, nor is anything the agent cannot do. 11 wins in 14 runs say little about the win rate, and the runs of the deck
-guide were chosen because they were won.
+The order in which a run meets its events and encounters is fixed when it starts. For the last ten runs this order was read from the
+engine for about 51,000 seeds and 96 of them were played in the engine alone. The ten chosen from these had together every missing
+event and all but two of the missing encounters. They were played by the network at 1,065M decisions, the first 27 by the one at 640M.
 
-Not met: the events Abyssal Baths, Doors of Light and Dark, Endless Conveyor, Fake Merchant, Sapphire Seed, Tablet of Truth, Thermae
-Nonupeipe, Unrest Site, Waterlogged Scriptorium and Whispering Hollow, and the encounters Cubex Construct, Flyconid, Fossil Stalker,
-Gremlin Merc, Overgrowth Crawlers, Tunneler, the Fake Merchant and two of the three Battleworn Dummies.
+The 37 runs came across all 62 events, all 8 Ancients and 85 of the 87 encounters. The agent played 152 different cards (14,594
+times), held 193 different relics and used 50 different potions. A rule that did not come up in these runs is not checked by them,
+nor is anything the agent cannot do. The runs say little about the win rate: there are few of them, and most were not chosen at
+random.
+
+Not met: the strongest of the three Battleworn Dummies, and the fight with the Fake Merchant, which only starts when a Foul Potion is
+thrown at it.
 
 Known from reading only: for Gnarled Hammer and Kifuda the engine also accepts a choice of no card, the game asks
 for one at least. Rolling Boulder hits several enemies at once, in the game one after the other from left to right. The choice of a

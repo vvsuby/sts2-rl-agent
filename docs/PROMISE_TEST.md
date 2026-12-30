@@ -144,3 +144,5 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
    T1 to T5, their limits and the 16 held-out cards stay as they are.
 
 2026-12-29 20:03, before any run of A-dev, of the pupil or of a test seed: one more correction from the same comparison under the training at 790M decisions, and the tests are played with it. **A card reward ends when its card is taken** (`patches/sts2-cli-rewards.patch`): Wing Charm drew dice for rewards already taken. 7 of 3,900 runs with a promised card end differently, 2,648 wins before and 2,649 after; the odds were the same.
+
+2026-12-30 10:54, before any run of A-dev, of the pupil or of a test seed: a third correction from the comparison with the Steam version, under the training at 1,140M decisions, and the tests are played with it. **A potion that finds every slot taken is asked about before the map** (`patches/sts2-cli-rewards.patch`): the event Battleworn Dummy can pay one, and the question came only after the next room had been chosen. 123 runs played with and without the correction end the same.
