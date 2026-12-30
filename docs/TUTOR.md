@@ -23,9 +23,11 @@ The relics of an ancient are obtained anew in the engine, also the one the playe
 
 ## Fights
 
-The agent plays each fight from the state before it, against the same enemies, and the HP it has left is compared with the player's. One bad result can be bad luck, so the review also says how often the agent did even worse.
+The agent plays each fight 60 times from the state before it, against the same enemies, and the HP it has left is compared with the player's.
 
 Where the agent keeps clearly more HP or potions, the run is finished many times from the player's state after the fight, and as often with the HP and potions the agent had left. The difference is what the fight cost. The fight that ended the run cost everything the agent still wins from the state before it.
+
+A fight can go badly by bad luck alone. It is only called costly if fewer than one in ten of the agent's tries ended as badly, with a potion counted as 5 HP. If more of them did, the page still shows the cost, but says that a hard fight or bad luck is a likelier reason than a mistake.
 
 ## The curve
 
@@ -41,7 +43,7 @@ The chance to win is measured after every floor of every run. For a player who d
 
 ### Cards
 
-In every card reward the agent is asked what it would take, and where its choice differs from the player's, both are played to the end in the same worlds. The differences are then averaged by card: cards that were taken too often and cards that were passed over too often. A card is only listed if it came up at least five times and the difference is more than 3 times its standard error. The key card of each run is the one among twelve common key cards that its final deck holds. A run without one is judged by wins alone.
+In every card reward the agent is asked what it would take, and where its choice differs from the player's, both are played to the end in the same worlds. The differences are then averaged by card: cards that were taken too often and cards that were passed over too often. The largest of many uncertain averages are too large, so each one is drawn toward the average of all cards, the more the less certain it is (empirical Bayes). A card is only listed if it came up at least five times and the result is more than twice its standard error. The key card of each run is the one among twelve common key cards that its final deck holds. A run without one is judged by wins alone.
 
 ### Fights
 
@@ -70,7 +72,7 @@ The standard error of the differences in runs won is 1.3 to 1.5 points. `scripts
 
 ### Verdicts
 
-With made-up results of a known cost, a choice that costs nothing is called costly in at most 0.2% of the cases, one that costs 10 points in 79 to 97%, and one that costs 5 points in 20 to 69%, depending on how likely the run is to be won (`scripts/check_review.py --verdicts`). A review therefore finds large mistakes and misses many small ones.
+With made-up results of a known cost, a choice that costs nothing is called costly in at most 0.2% of the cases, one that costs 10 points in 79 to 97%, and one that costs 5 points in 20 to 69%, depending on how likely the run is to be won (`scripts/check_review.py --verdicts`). A review therefore finds large mistakes and misses many small ones. The costs it shows are a little too large, about 11 points for a true cost of 10 and 5.5 to 7 for one of 5, because small costs are only noticed when chance makes them look larger.
 
 ### Planted mistakes
 

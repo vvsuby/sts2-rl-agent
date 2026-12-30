@@ -44,17 +44,19 @@ def test_habits():
                                  "won": {"0": [luck.random() < 0.6 - cost for _ in range(50)], "1": [luck.random() < 0.6 for _ in range(50)]}}
     h = habits([row(i, "ANGER", 0.2) for i in range(20)] + [row(i, "BLUDGEON", 0.0) for i in range(20)])
     assert [x[0] for x in h["taken"]] == ["ANGER"] and abs(h["taken"][0][2] - 20) < 8 and [x[0] for x in h["passed"]] == ["OFFERING"]
+    h = habits([row(i, card, 0.0) for i in range(12) for card in ("ANGER", "BLUDGEON", "CLASH", "CLEAVE", "HAVOC")])
+    assert not h["taken"] and not h["passed"]  # no weak spots, none listed
 
 
-def agent(card=None, fight=None, broken=(), held=1.0):
+def agent(card=None, fight=None, broken=(), held=1.0, dies=0.0):
     """An agent that wins 60%, 15 points less behind the card taken on floor *card*, and that keeps 20 HP more in the fight on floor *fight*.
-    The engine fails on the floors *broken*; the key card is in the share *held* of the final decks."""
+    The engine fails on the floors *broken*; the key card is in the share *held* of the final decks. It loses the share *dies* of the fights that ended the run."""
     def play(jobs):
         for j in jobs:
             at, luck = j["at"], random.Random(f"{j['at']['floor']}|{j['k']}")
             out = {"id": j.get("id"), "floor": at["floor"], "k": j["k"], "fight": j["ways"] is None, "err": "broken" if at["floor"] in broken else None, "won": {}, "with": {}, "value": {}}
             if out["fight"]:
-                out.update(hp=min(at["max_hp"], at["next"]["hp"] + 20 * (at["floor"] == fight)), potions=[])
+                out.update(hp=min(at["max_hp"], at["next"]["hp"] + 20 * (at["floor"] == fight)) or 30 * (luck.random() >= dies), potions=[])
             for i, way in (j["ways"] or {}).items():
                 bad = at["floor"] == card and i == at["picked"] if "picked" in at else j["k"] >= 200_000 and i == 0
                 out["won"][i], out["with"][i], out["value"][i] = way is not None and luck.random() < 0.6 - 0.15 * bool(bad), luck.random() < held, 0.0
@@ -79,13 +81,19 @@ def test_floors_the_engine_cannot_play_are_left_out():
     broken = {rewards(states)[3]["floor"], fights(states)[5]["floor"], len(states) - 1}
     res = review(RUN, "RUPTURE", agent(broken=broken), first=20, again=90, say=lambda s: None)
     assert res["errors"] >= 20 * len(broken) and not broken & {o["floor"] for o in res["choices"] + res["fights"]}
-    assert res["fights"][-1]["floor"] == len(states) and res["fights"][-1]["gap"] is None and "Rupture deck" in page(res)
+    assert res["fights"][-1]["floor"] == len(states) and res["fights"][-1]["gap"] and "Rupture deck" in page(res)
 
 
 def test_the_last_fight_costs_wins_with_the_key_card():
-    lost = lambda card, held: review(RUN, card, agent(held=held), first=400, again=9, say=lambda s: None)["fights"][-1]
+    lost = lambda card, held: review(RUN, card, agent(held=held), first=60, again=9000, say=lambda s: None)["fights"][-1]
     for card, held, cost in (("BASH", 1.0, 0.6), ("BASH", 0.5, 0.3), ("RUPTURE", 0.5, 0.6)):  # the deck holds Bash and never got its Rupture: there any win counts
         assert abs(lost(card, held)["gap"][0] - cost) < 0.1
+
+
+def test_a_fight_that_the_agent_often_loses_is_no_mistake():
+    for dies, what, said in ((0.0, "costly", "100% of its 60 tries"), (0.5, "luck", "bad luck is a likelier reason")):
+        res = review(RUN, "RUPTURE", agent(dies=dies), first=60, again=900, say=lambda s: None)
+        assert verdict(res["fights"][-1]) == what and said in page(res) and ("more fights did too" in page(res)) == (what == "luck")
 
 
 def test_cards_the_game_no_longer_has():

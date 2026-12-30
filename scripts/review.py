@@ -25,6 +25,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.p
 FIGHTS = ("monster", "elite", "boss")
 UNKNOWN = {"monster": 0.1, "treasure": 0.02, "shop": 0.03}  # what a "?" on the map may turn out to be, if not an event
 UNREADY = {"ARCHAIC_TOOTH", "DUSTY_TOME", "SEA_GLASS"}  # the ancient's offer tells these relics which card they bring, the record does not
+POTION = 5  # HP a potion counts for where fights are compared
 SLOTS = {"RELIC.POTION_BELT": 2, "RELIC.ALCHEMICAL_COFFER": 4, "RELIC.PHIAL_HOLSTER": 1}  # potion slots a relic adds
 bare = lambda x: str(x or "").split(".")[-1]
 
@@ -135,7 +136,7 @@ def history(run: dict, rare=lambda i: False) -> list[dict]:
                     "events": [r["model_id"] for _, x in floors[:f] for r in x["rooms"] if r["room_type"] == "event"],
                     "bosses": [r["model_id"] for b, x in floors for r in x["rooms"] if b == a and r["room_type"] == "boss"],
                     "points": [x["map_point_type"] for _, x in floors[:f]], "route": [x["map_point_type"] for b, x in floors if b == a], "lengths": [len(x) for x in run["map_point_history"]],
-                    "first_act": bare(run["acts"][0]), "ascension": run["ascension"],
+                    "first_act": bare(run["acts"][0]), "ascension": run["ascension"], "key_card": run.get("key_card"),
                     "fight": fight and {"id": fight["model_id"], "room": fight["room_type"], "turns": fight.get("turns_taken"), "damage": s.get("damage_taken") or 0, "used": len(s.get("potion_used") or [])}})
     return out
 
@@ -392,11 +393,38 @@ def settled(d: float, se: float) -> bool:
     return d + se < 0.03 or d > 4 * se
 
 
+def fought(at: dict, now: dict, tries: list[dict], goal: str | None) -> tuple[dict, dict | None]:
+    """A fight of fights() against the agent's *tries* of it, and what to play on from to learn its cost (None: the agent did no better): way 0 is what
+    the player was left with (*now*, the state after that floor), way 1, a function of the world, what the agent was."""
+    f, hp, kept = at["next"], np.array([r["hp"] for r in tries]), Counter(at["potions"])
+    kept.subtract(now["spent"])
+    o = {**{k: at[k] for k in ("floor", "act", "hp", "max_hp")}, "enemy": bare(f["id"]), "room": f["room"], "turns": f["turns"], "used": f["used"], "goal": goal,
+         "after": f["hp"], "agent": float(hp.mean()), "low": int(np.quantile(hp, .1)), "high": int(np.quantile(hp, .9)), "died": float((hp == 0).mean()), "runs": len(tries), "gap": None,
+         "potions": sum((+kept).values()), "agent_potions": float(np.mean([len(r["potions"]) for r in tries]))}
+    left = lambda hp, potions: hp and hp + POTION * potions  # nothing if dead
+    o["as_bad"] = float(np.mean([left(r["hp"], len(r["potions"])) <= left(f["hp"], o["potions"]) for r in tries]))
+    if not f["hp"]:  # it ended the run: all the agent still wins from the state before it was lost
+        return o, {"at": at, 1: lambda k: {}}
+    if hp.mean() - f["hp"] + POTION * (o["agent_potions"] - o["potions"]) < 5:
+        return o, None
+    won = Counter(now["potions"]) - +kept  # the player's state after the fight, with the agent's HP and potions in it
+    swap = [{"hp": min(r["hp"], now["max_hp"]), "potions": [*r["potions"], *won.elements()][:now["slots"]]} if r["hp"] else None for r in tries]
+    return o, {"at": {**now, "cards": []}, 1: lambda k: swap[k % len(swap)]}
+
+
+def replay(o: dict, way: dict, k: int) -> dict:
+    """The job that plays on after fight *o* in world *k*, from both ways of fought()."""
+    return {"at": way["at"], "k": 200_000 + k, "ways": {0: {} if o["after"] else None, 1: way[1](k)}}
+
+
 def review(run: dict, card: str | None, play, first: int = 60, again: int = 900, kinds: dict[str, str] | None = None, say=print) -> dict:
     """Judge the choices and the fights of *run*. *play*: jobs -> results of play_on(); *kinds*: the cards the game knows and their rarity.
     Every choice and every fight is tried in *first* worlds. Where the agent's way did better than the player's, the two are played
     again in up to *again* new worlds, and only these count: the best of several noisy numbers looks better than it is."""
     states = history(run, lambda i: (kinds or {}).get(i) == "Rare")
+    cards_of = lambda deck: Counter((c["id"], c.get("current_upgrade_level") or 0) for c in deck)
+    if off := cards_of(states[-1]["deck"]) - cards_of(run["players"][0]["deck"]):
+        say(f"The record does not explain the whole final deck; rebuilt differently: {', '.join(bare(i) + '+' * n for i, n in off)}")
     known = lambda c: kinds is None or c["id"] in kinds
     playable(states, known)
     rs, fs = [at for at in rewards(states) if all(map(known, at["cards"]))], fights(states)
@@ -434,29 +462,13 @@ def review(run: dict, card: str | None, play, first: int = 60, again: int = 900,
                     "agent": np.mean([r["p"] for r in ok if "p" in r], 0).round(4).tolist() if "cards" in at else [], "first_gap": gap(ok, best, mine, want), "gap": None})
         if rate[best] > rate[mine]:
             more.append((out[-1], best, mine, lambda k, at=at, ways={j: at["ways"][j] for j in (mine, best)}: {"at": at, "k": 100_000 + k, "ways": ways}))
-    fought = []
+    fights_seen = []
     for at in fs:
-        f, ok, now = at["next"], tries.get(at["floor"], []), states[at["floor"] - 1]
-        if not ok:
-            continue
-        hp = np.array([r["hp"] for r in ok])
-        o = {**{k: at[k] for k in ("floor", "act", "hp", "max_hp")}, "enemy": bare(f["id"]), "room": f["room"], "turns": f["turns"], "used": f["used"], "goal": card if has(now) else None,
-             "after": f["hp"], "agent": float(hp.mean()), "low": int(np.quantile(hp, .1)), "high": int(np.quantile(hp, .9)), "died": float((hp == 0).mean()),
-             "worse": float((hp < f["hp"]).mean()) if f["hp"] else 0.0, "runs": len(ok), "gap": None}
-        fought.append(o)
-        kept = Counter(at["potions"])
-        kept.subtract(now["spent"])
-        o["potions"], o["agent_potions"] = sum((+kept).values()), float(np.mean([len(r["potions"]) for r in ok]))
-        if not f["hp"]:  # the fight that ended the run: all the agent still wins from there was lost in it
-            won = [success(r, taken.get(at["floor"] - 1, 0), o["goal"]) for r in got.get(at["floor"] - 1, [])]
-            if won:
-                q = float(np.mean(won))
-                o["gap"] = q, (max(q * (1 - q), .01) / len(won)) ** 0.5
-        elif hp.mean() - f["hp"] + 5 * (o["agent_potions"] - o["potions"]) >= 5 and at["floor"] < len(states):
-            # the player's state after the fight, with the agent's HP and potions in it
-            won = Counter(now["potions"]) - +kept
-            swap = [{"hp": min(r["hp"], now["max_hp"]), "potions": [*r["potions"], *won.elements()][:now["slots"]]} if r["hp"] else None for r in ok]
-            more.append((o, 1, 0, lambda k, at={**now, "cards": []}, swap=swap: {"at": at, "k": 200_000 + k, "ways": {0: {}, 1: swap[k % len(swap)]}}))
+        if ok := tries.get(at["floor"]):
+            o, way = fought(at, states[at["floor"] - 1], ok, card if has(states[at["floor"] - 1]) else None)
+            fights_seen.append(o)
+            if way and (at["floor"] < len(states) or not o["after"]):
+                more.append((o, 1, 0, lambda k, o=o, way=way: replay(o, way, k)))
     rows, done = [[] for _ in more], 0
     for upto in (again // 9, again // 3, again * 2 // 3, again):  # after each part only what is still open goes on
         still = [i for i, (o, a, b, _) in enumerate(more) if not rows[i] or not settled(*gap(rows[i], a, b, o["goal"]))]
@@ -474,36 +486,39 @@ def review(run: dict, card: str | None, play, first: int = 60, again: int = 900,
                 for j in (a, b):
                     o["success"][j], o["won"][j] = float(np.mean([success(r, j, o["goal"]) for r in ok])), float(np.mean([r["won"][j] for r in ok]))
     return {"card": card, "build": run.get("build_id"), "ascension": run["ascension"], "win": run["win"], "floors": len(states), "acts": [len(a) for a in run["map_point_history"]],
-            "first": first, "again": again, "errors": errors, "choices": out, "fights": fought, 
+            "first": first, "again": again, "errors": errors, "choices": out, "fights": fights_seen,
             # after every floor: how often the run is won, and how often with the key card in the deck
             "curve": [[f, *(float(np.mean([success(r, taken.get(f, 0), c) for r in got[f]])) for c in dict.fromkeys((None, card)))] for f in sorted(got) if got[f]]
             + [[len(states), *(float(run["win"] and (not c or has(states[-1]))) for c in dict.fromkeys((None, card)))]]}
 
 
 def verdict(o: dict) -> str:
-    """costly: another card did better by more than the noise; close: maybe; fine: none did."""
+    """costly: the other way did better by more than the noise; luck: so it did, but in a fight that ends as badly in one of ten of the agent's own tries
+    or more; close: maybe; fine: no other way did better."""
     d, se = o["gap"] or (0.0, 1.0)
-    return "costly" if d > 3 * se and d >= 0.03 else "close" if d > se else "fine"
+    if d > 3 * se and d >= 0.03:
+        return "luck" if o.get("as_bad", 0) >= 0.1 else "costly"
+    return "close" if d > se else "fine"
 
 
 # ---------------------------------------------------------------- the page
 
 TEXT = {"lang": "en", "won": "won", "lost": "lost", "title": "{result} on floor {floors}", "with": "{card} deck, ", "none": "No card",
-        "summary": "{k} of {n} choices and {l} of {m} fights cost the run a clear part of its chances.",
+        "summary": "{k} of {n} choices and {l} of {m} fights cost the run a clear part of its chances.", "summary_luck": "{h} more fights did too, but the agent often ends them as badly.",
         "about": "Ironclad, Ascension {ascension}, played on {build}.",
         "curve": "Chance to win", "curve2": "How often the agent still wins the run from the state after each floor. Red: the choices and fights that cost the most, up to where the better way would have led.", "curve3": "Dashed: how often it wins with {card} in the deck.",
         "floor": "Floor {floor}", "monster": "Fight", "elite": "Elite", "boss": "Boss", "unknown": "Fight", "ancient": "Ancient", "rest_site": "Rest site", "HEAL": "Rest", "SMITH": "Upgrade {card}", "state": "HP {hp}/{max_hp}, {size} cards",
         "taken": "taken", "agent": "agent {p:.0%}", "synergy": "synergy", "key": "key card", "worst": "What cost the most", "cards": "Card rewards", "fights": "Fights", "ancients": "Relics from the ancients", "rests": "Rest sites",
         "say_costly": "{best} would have been better by {d:.0f} points (±{e:.0f}).", "say_close": "{best} may have been better: {d:+.0f} points (±{e:.0f}), within the noise.",
         "say_fine": "No other choice did better.", "wins": "Share of runs won", "wins_with": "Share of runs won with {card}",
-        "fight": "HP {hp} before, {after} after. The agent keeps {agent:.0f} on average.", "fight_worse": "{w:.0%} of its {runs} tries went worse.", "fight_potions": "Potions left: {potions}, agent {agent_potions:.1f}.", "fight_dead": "HP {hp} before. The agent survives {s:.0%} of its {runs} tries.",
-        "fight_cost": "Cost: {d:.0f} points (±{e:.0f}).", "you": "you", "band": "agent, 8 of 10 tries", "fights2": "HP left after each fight: the player's (dot) and the agent's from the same state (bar: 8 of 10 tries, line: average).",
+        "fight": "HP {hp} before, {after} after. The agent keeps {agent:.0f} on average.", "fight_worse": "{as_bad:.0%} of its {runs} tries ended as badly.", "fight_potions": "Potions left: {potions}, agent {agent_potions:.1f}.", "fight_dead": "HP {hp} before. The agent survives {s:.0%} of its {runs} tries.",
+        "fight_cost": "Cost: {d:.0f} points (±{e:.0f}).", "fight_luck": "This cost {d:.0f} points (±{e:.0f}), but a hard fight or bad luck is a likelier reason than a mistake.", "you": "you", "band": "agent, 8 of 10 tries", "fights2": "HP left after each fight: the player's (dot) and the agent's from the same state (bar: 8 of 10 tries, line: average).",
         "how": "How to read this", "notes": [
             "A point is one percent of runs won. Every number comes from the agent finishing the run many times: with the same maps and the same luck for each choice, {first} times each. Where the agent's way did better than the player's, both were played up to {again} more times with new luck, until the difference was clear, and only those runs count. A third option keeps the number of its first {first} runs.",
             "While {card} is on offer or in the deck, a run only counts if it is won with that card in the final deck. Otherwise any win counts.",
             "The numbers hold for the agent's play. A player who fights differently can be right to choose differently.",
             "The agent makes the choices that come with a relic, such as the cards to remove. At a rest site the card it would upgrade is listed if it is another one.",
-            "One fight can go badly by bad luck alone. The share of the agent's tries that went even worse tells how unusual the result was.",
+            "One fight can go badly by bad luck alone. It only counts as costly if fewer than one in ten of the agent's tries from the same state ended as badly, with a potion worth 5 HP.",
             "The record of a run does not contain the moves of a fight, the map or the counters of relics. The map gets the rooms the player went through, everything else on it is new, and so are the enemies, events and rewards still to come.",
             "The ± is one standard error. Something counts as costly if the difference is at least 3 points and more than 3 times that error.",
             "The percentage after the word agent is the probability with which the network itself would have taken the card."]}
@@ -514,7 +529,7 @@ body{font:16px/1.55 system-ui,"Segoe UI","Malgun Gothic",sans-serif;color:var(--
 h1{font-size:30px;line-height:1.25;margin:0 0 6px}h2{font-size:20px;margin:44px 0 8px}p{margin:6px 0}.soft{color:var(--soft)}
 svg{width:100%;height:auto;display:block;overflow:visible}svg text{font-size:12px;fill:var(--soft)}
 article{border-top:1px solid var(--line);padding:16px 0 18px}article header{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
-article header b{font-size:17px}.say{margin:4px 0 10px}.say b{font-weight:400}.costly .say b,.cost{color:var(--bad);font-weight:600}
+article header b{font-size:17px}.say{margin:4px 0 10px}.say b{font-weight:400}.costly .say b,.costly .cost{color:var(--bad);font-weight:600}
 .row{display:grid;grid-template-columns:minmax(9em,15em) 1fr 3.2em 6.5em;gap:10px;align-items:center;margin:5px 0;font-variant-numeric:tabular-nums}
 .row i{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--bar)}.row.mine i{background:var(--mine)}.row.mine .name{font-weight:600}
 .fight{display:grid;grid-template-columns:4.6em minmax(8em,13em) 1fr 5em 5.5em;gap:10px;align-items:center;margin:7px 0;font-variant-numeric:tabular-nums}
@@ -569,14 +584,14 @@ def page(res: dict, card=lambda i: i.replace("_", " ").title(), enemy=lambda i: 
                 f'<u style="left:{at(o["agent"])}"></u><b style="left:{at(o["after"])}"></b></span>')
 
     def fight(o: dict) -> str:
-        say = text["fight"].format(**o) + " " + text["fight_worse"].format(w=o["worse"], runs=o["runs"]) if o["after"] else text["fight_dead"].format(s=1 - o["died"], **o)
+        v, say = verdict(o), text["fight"].format(**o) + " " + text["fight_worse"].format(**o) if o["after"] else text["fight_dead"].format(s=1 - o["died"], **o)
         if o["after"] and abs(o["agent_potions"] - o["potions"]) >= 0.5:
             say += " " + text["fight_potions"].format(**o)
-        return (f'<article class=costly><header><b>{esc(text["floor"].format(**o))}</b><span class=soft>{esc(text[o["room"]])}, {esc(enemy(o["enemy"]))}</span></header>'
-                f'<p class=say>{esc(say)} <b>{esc(text["fight_cost"].format(**points(o)))}</b></p>{hp(o)}</article>')
+        return (f'<article class={v}><header><b>{esc(text["floor"].format(**o))}</b><span class=soft>{esc(text[o["room"]])}, {esc(enemy(o["enemy"]))}</span></header>'
+                f'<p class=say>{esc(say)} <b>{esc(text["fight_luck" if v == "luck" else "fight_cost"].format(**points(o)))}</b></p>{hp(o)}</article>')
 
-    bad = sorted((o for o in rs + fs if verdict(o) == "costly"), key=lambda o: -o["gap"][0])
-    curve, marks = points_of(res), {o["floor"]: (1 + bool(o["goal"]), o["gap"][0]) for o in bad[::-1]}  # on the line that counts what the cost was counted in
+    bad = sorted((o for o in rs + fs if verdict(o) in ("costly", "luck")), key=lambda o: -o["gap"][0])
+    curve, marks = points_of(res), {o["floor"]: (1 + bool(o["goal"]), o["gap"][0]) for o in bad[::-1] if verdict(o) == "costly"}  # on the line that counts what the cost was counted in
     x, y = lambda f: 40 + 690 * (f - 1) / max(res["floors"] - 1, 1), lambda q: 190 - 170 * q
     grid = "".join(f'<path d="M40 {y(q):.0f}H730" stroke="var(--line)"/><text x=32 y={y(q) + 4:.0f} text-anchor=end>{q:.0%}</text>' for q in (0, .5, 1))
     grid += "".join(f'<text x={x(f):.0f} y=212>{esc(text["floor"].format(floor=f))}</text>' for f in [1 + sum(res["acts"][:i]) for i in range(len(res["acts"]))])
@@ -590,11 +605,11 @@ def page(res: dict, card=lambda i: i.replace("_", " ").title(), enemy=lambda i: 
             dots += f'<path d="M{x(at[0]):.1f} {y(at[n]):.1f}V{y(min(at[n] + d, 1)):.1f}m-5 0h10" fill=none stroke="var(--bad)" stroke-width=2 />' + dot(at, n, 5.5, "--bad")
     title = (text["with"].format(card=key) if key else "") + text["title"].format(result=text["won" if res["win"] else "lost"], floors=res["floors"])
     row = lambda o: (f'<div class="fight {verdict(o)}"><span>{esc(text["floor"].format(**o))}</span><span>{esc(enemy(o["enemy"]))}</span>{hp(o)}<span class=soft>{o["hp"]} → {o["after"]}</span>'
-                     f'<span class=cost>{"-" + format(100 * o["gap"][0], ".0f") + " ±" + format(100 * o["gap"][1], ".0f") if verdict(o) == "costly" else ""}</span></div>')
-    count = lambda os: sum(verdict(o) == "costly" for o in os)
+                     f'<span class=cost>{"-" + format(100 * o["gap"][0], ".0f") + " ±" + format(100 * o["gap"][1], ".0f") if o in bad else ""}</span></div>')
+    count = lambda os, v="costly": sum(verdict(o) == v for o in os)
     parts = [("ancients", [o for o in rs if o["kind"] == "ancient"]), ("rests", [o for o in rs if o["kind"] == "rest_site"]), ("cards", [o for o in rs if o["kind"] not in ("ancient", "rest_site")])]
     return (f'<!DOCTYPE html><html lang={text["lang"]}><meta charset=utf-8><meta name=viewport content="width=device-width"><title>{esc(title)}</title><style>{STYLE}</style>'
-            f'<h1>{esc(title[0].upper() + title[1:])}</h1><p>{esc(text["summary"].format(n=len(rs), k=count(rs), m=len(fs), l=count(fs)))}</p><p class=soft>{esc(text["about"].format(**res))}</p>'
+            f'<h1>{esc(title[0].upper() + title[1:])}</h1><p>{esc(text["summary"].format(n=len(rs), k=count(rs), m=len(fs), l=count(fs)))}{esc(" " + text["summary_luck"].format(h=count(fs, "luck"))) if count(fs, "luck") else ""}</p><p class=soft>{esc(text["about"].format(**res))}</p>'
             f'<h2>{esc(text["curve"])}</h2><svg viewBox="0 0 740 220" role=img aria-label="{esc(text["curve"])}">{grid}{lines}{dots}</svg>'
             f'<p class=soft>{esc(text["curve2"] + (" " + text["curve3"].format(card=key) if key else ""))}</p>' + (f'<h2>{esc(text["worst"])}</h2>' + "".join(reward(o) if "options" in o else fight(o) for o in bad[:6]) if bad else "")
             + f'<h2>{esc(text["fights"])}</h2><p class=soft>{esc(text["fights2"])}</p>' + "".join(map(row, fs))
@@ -649,7 +664,7 @@ def main() -> None:
         d, se = o["gap"] or o.get("first_gap") or (0.0, 0.0)
         title = lambda j: label(o, j, called("cards"), called("relics"))
         what = (f"{title(o['picked'])} {o['success'][o['picked']]:.0%}, best other {title(o['best'])} {o['success'][o['best']]:.0%}" if "options" in o else
-                f"{called('encounters')(o['enemy'])}: HP {o['hp']} -> {o['after']}, agent {o['agent']:.0f} ({o['low']}-{o['high']}), {o['worse']:.0%} worse")
+                f"{called('encounters')(o['enemy'])}: HP {o['hp']} -> {o['after']}, agent {o['agent']:.0f} ({o['low']}-{o['high']}), {o['as_bad']:.0%} as badly")
         print(f"floor {o['floor']:>2} {verdict(o):<7}{what} ({100 * d:+.1f} +-{100 * se:.1f} points)")
     if res["errors"]:
         print(f"{res['errors']} runs ended with an engine error and were left out.")

@@ -6,8 +6,8 @@
 
 Rooms: the chance to win after every floor is how often the agent still wins the run from there. For a player who does as well as the agent
 it neither rises nor falls on average, so what it loses over the rooms of one kind is what the player lost there.
-Cards: the key card of a run is the one of KEYS its final deck holds (the first to come if there are several); a run without one is judged
-by wins alone. For every card reward the network is asked twice what it would take: without the key card named ("plain") and with it
+Cards: the key card of a run is the one its record names, or else the one of KEYS its final deck holds (the first to come if there are
+several); a run without one is judged by wins alone. For every card reward the network is asked twice what it would take: without the key card named ("plain") and with it
 ("goal"). Where one of the two differs from the player, the player's choice and theirs are each played to the end in the same worlds.
 Fights: the agent fights each of them from the player's state before it. Single results are noisy; what is listed is what comes
 out clearly over all runs.
@@ -28,6 +28,8 @@ ASKED = 8  # worlds in which the network is asked
 
 
 def key_card(states: list[dict]) -> str | None:
+    if states[-1]["key_card"]:  # runs of the agent, see check_review.py; the game does not ask
+        return states[-1]["key_card"]
     held = {bare(c["id"]) for c in states[-1]["deck"]}
     came = [(min(s["floor"] for s in states if any(bare(c["id"]) == k for c in s["deck"])), k) for k in KEYS if k in held]
     return min(came)[1] if came else None
@@ -117,7 +119,26 @@ def study(found: list[tuple], worlds: int, play) -> list[dict]:
 wants = lambda r: r["key"] and (r["has"] or r["key"] in r["cards"])
 won = lambda r, j, goal=True: np.array(r["won"][str(j)]) * (np.array(r["with"][str(j)]) if goal and wants(r) else 1)
 more = lambda r, a, b, goal=True: float((won(r, a, goal) - won(r, b, goal)).mean()) if a != b else 0.0
-mean = lambda x: (100 * float(np.mean(x)), 100 * float(np.std(x, ddof=1)) / len(x) ** 0.5 if len(x) > 1 else 100.0)
+
+
+def mean(x: list[float], runs: list | None = None) -> tuple[float, float]:
+    """In points, with its standard error. runs: the run every value belongs to, because the choices of one run are not independent of each other."""
+    x = np.asarray(x, float)
+    g = np.unique(np.arange(len(x)) if runs is None else runs, return_inverse=True)[1]
+    s, n = np.bincount(g, x - x.mean()), int(g.max()) + 1
+    return 100 * float(x.mean()), 100 * float(s @ s * n / (n - 1)) ** 0.5 / len(x) if n > 1 else 100.0
+
+
+def shrunk(groups: dict[str, list[float]]) -> dict[str, tuple[float, float]]:
+    """The mean of each group, drawn toward the mean of all as far as its own noise calls for, and its standard error: the largest of many noisy
+    means are too large (empirical Bayes; the spread between the groups after DerSimonian and Laird)."""
+    n, x = np.array([len(g) for g in groups.values()]), np.array([np.mean(g) for g in groups.values()])
+    noise = max(sum(((np.array(g) - m) ** 2).sum() for g, m in zip(groups.values(), x)) / max(n.sum() - len(n), 1), 1e-9) / n
+    w = 1 / noise
+    spread = max((w @ (x - w @ x / w.sum()) ** 2 - len(n) + 1) / max(w.sum() - w @ w / w.sum(), 1e-9), 0)
+    w, own = 1 / (noise + spread), spread / (noise + spread)
+    m = w @ x / w.sum()
+    return dict(zip(groups, zip((m + own * (x - m)).tolist(), ((own * noise + (1 - own) ** 2 / w.sum()) ** 0.5).tolist())))
 
 
 def habits(rows: list[dict], least: int = 5) -> dict:
@@ -129,26 +150,40 @@ def habits(rows: list[dict], least: int = 5) -> dict:
             d, called = more(r, r["goal"], r["mine"]), [*r["cards"], ""]  # "": no card
             taken.setdefault(called[r["mine"]], []).append(d), passed.setdefault(called[r["goal"]], []).append(d)
             runs[r["run"]] += d
-    clear = lambda g: sorted(([c, len(x), *mean(x)] for c, x in g.items() if len(x) >= least and mean(x)[0] > 3 * mean(x)[1]), key=lambda o: -o[2])
+
+    def clear(groups):
+        groups = {c: x for c, x in groups.items() if len(x) >= least}
+        return sorted(([c, len(groups[c]), 100 * m, 100 * e] for c, (m, e) in (shrunk(groups) if groups else {}).items() if m > 2 * e), key=lambda o: -o[2])
     return {"rewards": len(rows), "other": sum(map(len, taken.values())), "a run": mean(list(runs.values())), "taken": clear(taken), "passed": clear(passed)}
 
 
 def read(path: str) -> None:
     with gzip.open(path, "rt", encoding="utf-8") as f:
         rows = [{**r, "won": {str(k): v for k, v in r["won"].items()}} for r in map(json.loads, f)]
-    pct = lambda x: "{:+.1f} +-{:.1f}".format(*mean(x))
+    pct = lambda f, g: "{:+.1f} +-{:.1f}".format(*mean([f(r) for r in g], [r["run"] for r in g]))
     print(f"{len(rows)} card rewards of {len({r['run'] for r in rows})} runs; {sum(bool(wants(r)) for r in rows)} with the key card in the deck or on offer")
     for who in ("plain", "goal"):
         other = [r for r in rows if r[who] != r["mine"] and r["won"]]
-        print(f"{who}: the network would choose otherwise in {len(other) / len(rows):.0%}; its choice wins {pct([more(r, r[who], r['mine']) for r in other])} points more often there")
-        for lo, hi in ((0, .01), (.01, .05), (.05, .2), (.2, .5)):
-            g = [r for r in other if lo <= r["p_" + who][r["mine"]] < hi]
-            if len(g) > 4:
-                print(f"    the player's choice had {lo:.0%} to {hi:.0%}: {len(g)} rewards, {pct([more(r, r[who], r['mine']) for r in g])} points")
+        print(f"{who}: the network would choose otherwise in {len(other) / len(rows):.0%}; its choice wins {pct(lambda r: more(r, r[who], r['mine']), other)} points more often there")
+        p = lambda r: r["p_" + who][r["mine"]]
+        other.sort(key=p)
+        for i in range(4) if len(other) > 19 else ():  # quarters, by the probability the network gave to the player's choice
+            g = other[i * len(other) // 4:(i + 1) * len(other) // 4]
+            print(f"    the player's choice had {p(g[0]):.1%} to {p(g[-1]):.1%}: {len(g)} rewards, {pct(lambda r: more(r, r[who], r['mine']), g)} points")
+    kept = lambda r, a, b: float((won(r, a, False) * np.array(r["with"][str(a)]) - won(r, b, False) * np.array(r["with"][str(b)])).mean()) if a != b else 0.0
+    for what, of in (("wins", lambda r, a, b: more(r, a, b, False)), ("wins with the key card in the deck", kept)):
+        a_run = {r["run"]: 0.0 for r in rows}
+        for r in rows:
+            a_run[r["run"]] += of(r, r["goal"], r["mine"])
+        print("summed over a run, the choices the network makes for the key card would have added {:+.1f} +-{:.1f} points of".format(*mean(list(a_run.values()))), what)
+    # what the key card changes: the offers of a first copy, those of another copy, and rewards without it
     apart = [r for r in rows if r["plain"] != r["goal"] and r["won"]]
-    if len(apart) > 1:
-        print(f"the key card changes the network's choice in {len(apart)} of {sum(bool(r['key']) for r in rows)}; there the choice made for it wins {pct([more(r, r['goal'], r['plain'], False) for r in apart])} points more often,"
-              f" and with the key card in the deck {pct([float((won(r, r['goal'], False) * np.array(r['with'][str(r['goal'])]) - won(r, r['plain'], False) * np.array(r['with'][str(r['plain'])])).mean()) for r in apart])}")
+    parts = {"in all": apart, "first copy on offer": [r for r in apart if r["key"] in r["cards"] and not r["has"]], "another copy on offer": [r for r in apart if r["key"] in r["cards"] and r["has"]],
+             "not on offer": [r for r in apart if r["key"] not in r["cards"]]}
+    print(f"the key card changes the network's choice in {len(apart)} of {sum(bool(r['key']) for r in rows)} rewards. The choice made for it, in points of wins and of wins with the key card in the deck:")
+    for name, g in parts.items():
+        if len(g) > 1:
+            print(f"    {name}, {len(g)}: {pct(lambda r: more(r, r['goal'], r['plain'], False), g)}, {pct(lambda r: kept(r, r['goal'], r['plain']), g)}")
     # how far each cheap sign follows the measured difference; two halves of the worlds tell how reliable that is itself
     a, b, p, v = [], [], [], []
     for r in rows:
@@ -175,7 +210,8 @@ TEXT = {"lang": "en", "title": "Habits over {runs} runs", "about": "Ironclad, As
         "notes": ["Rooms: how much the chance to win rose or fell over all rooms of a kind, added up over a run. For a player who does as well as the agent these numbers are zero on average. "
                   "A room counts with everything in it, also the card taken after a fight.",
                   "Cards: only rewards in which the agent, told the key card, would have chosen otherwise are counted. The points are how much more often runs were won with the agent's choice. "
-                  "A card is listed if this came up at least five times and the difference is more than 3 times its standard error.",
+                  "A card is listed if this came up at least five times and the difference is more than twice its standard error. The largest of many uncertain numbers "
+                  "are too large, so each of them is drawn toward the average of all cards.",
                   "Fights: the agent fought every fight from the same state before it. The number in brackets is the standard error of the difference in HP. With few fights the difference to a single enemy is uncertain."]}
 
 
@@ -206,7 +242,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("runs", nargs="*", default=[HISTORY], help=".run files or folders of them"), ap.add_argument("--ascension", type=int, default=10)
     ap.add_argument("--worlds", type=int, default=12, help="runs for each card compared"), ap.add_argument("--tries", type=int, default=12, help="runs after each floor and tries of each fight")
-    ap.add_argument("--ckpt", default="models/ironclad_a10.pt"), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--out", default="output/reviews"), ap.add_argument("--study")
+    ap.add_argument("--ckpt", default="models/ironclad_a10.pt"), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--out", default="output/reviews"), ap.add_argument("--study"), ap.add_argument("--no-rooms", action="store_true", help="leave out the rooms, the longest part")
     a = ap.parse_args()
     if a.study:
         return read(a.study)
@@ -220,7 +256,7 @@ def main() -> None:
         raise SystemExit(f"No finished single-player Ironclad run at Ascension {a.ascension} found.")
     play = lambda jobs: er.on_gpu(a.ckpt, jobs, a.ascension, set(), a.engines, play_on) if a.engines else play_on(iter(jobs), a.ascension, set(), er.own_model(a.ckpt))
     runs, known = told(runs, a.ascension)
-    foes, rooms, rows = weak_spots(runs, play, a.tries), where(runs, play, a.tries), study(decisions(runs, known), a.worlds, play)
+    foes, rooms, rows = weak_spots(runs, play, a.tries), [] if a.no_rooms else where(runs, play, a.tries), study(decisions(runs, known), a.worlds, play)
     os.makedirs(a.out, exist_ok=True)
     with gzip.open(os.path.join(a.out, "habits_cards.jsonl.gz"), "wt", encoding="utf-8") as f:
         f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)

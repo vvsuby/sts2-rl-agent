@@ -5,8 +5,9 @@
 Every run names a key card the student wants. Advice (all of a card's runs share their seeds):
     alone    none: the student chooses
     plain    the teacher chooses the cards of rewards and shops, and is not told what the student wants
-    goal     the same, but the teacher is told
-Fights, map, events and rest sites are the student's in all three. One line a run: won, the final deck, how often the teacher was asked
+    take     the same, but the first copy of the key card is taken wherever it can be had: what a fixed rule makes of advice that does not know the goal
+    goal     as plain, but the teacher is told
+Fights, map, events and rest sites are the student's in all of them. One line a run: won, the final deck, how often the teacher was asked
 and how often it disagreed with the student.
 """
 import argparse
@@ -18,7 +19,7 @@ import sys
 import numpy as np
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-ADVICE, ASK = ("alone", "plain", "goal"), 100  # added to the flags of an observation the teacher is to judge
+ADVICE, ASK = ("alone", "plain", "take", "goal"), 100  # added to the flags of an observation the teacher is to judge
 
 
 def both(ckpt: str, device="cpu"):
@@ -36,26 +37,48 @@ def both(ckpt: str, device="cpu"):
     return Both([student, teacher])
 
 
+def play_both(pair: str, jobs: list, engines: int, run) -> list:
+    """eval_rules.on_gpu with the two networks of *pair*, see both(); engines = 0: in this process, on the processor."""
+    if engines:
+        import eval_rules as er
+        import train_entity
+        train_entity.load, one = lambda p, device="cpu", *x: both(p, device) if "+" in p else one(p, device, *x), train_entity.load
+        return er.on_gpu(pair, jobs, 10, set(), engines, run)
+    import torch
+    from sts2_env.game.entity_model import collate
+    net = both(pair).eval()
+
+    def think(env, e):
+        with torch.no_grad():
+            x, v = net(collate([e], "cpu"))
+        return x[0].numpy(), float(v[0])
+    return list(run(iter(jobs), 10, set(), think))
+
+
 def run(jobs, asc, rules, think):
+    from eval_promise import takes
     from sts2_env.game.env import STS2GameEnv
     env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False, stall_turns=20)
     for job in jobs:
         seed, card, advice = job.split("|")
         env.reset(options={"run_seed": seed, "commit": [card]})
-        asked = other = 0
+        asked = other = held = 0
         while True:
             e = env.entities()
             if len(e["cand_action"]):
                 a = int(e["cand_action"][int(np.argmax(think(env, e)[0]))])
                 if advice != "alone" and not env._in_combat and env._state.get("decision") in ("card_reward", "shop"):
-                    goal, mine = env.commit, a
-                    if advice == "plain":
+                    goal, mine, cmds = env.commit, a, [env._legal()[int(x)] for x in e["cand_action"]]
+                    held |= any(str(c.get("id")).split(".")[-1] == card for c in env._state["player"]["deck"])
+                    if advice in ("plain", "take"):
                         env.commit, env._shown, env._partners = (), (), {}
                         e = env.entities()
                     a = int(e["cand_action"][int(np.argmax(think(env, {**e, "cand_flag": e["cand_flag"] + ASK})[0]))])
                     if env.commit != goal:
                         env.commit = goal
                         env._show_promise(env._state)
+                    if advice == "take" and not held and (first := takes(env._state, cmds, card)):
+                        a = int(e["cand_action"][first[0]])
                     asked, other = asked + 1, other + (a != mine)
             else:
                 a = int(np.flatnonzero(env.action_masks())[0])
@@ -100,20 +123,7 @@ def main() -> None:
     er.at_home(os.getcwd())
     jobs = [f"{a.first + i * len(a.cards.split(',')) + j}|{c}|{how}" for i in range(a.per_card) for j, c in enumerate(a.cards.split(",")) for how in a.advice.split(",")]
     pair = f"{a.student}+{a.teacher}"
-    if a.engines:
-        import train_entity
-        train_entity.load, one = lambda p, device="cpu", *x: both(p, device) if "+" in p else one(p, device, *x), train_entity.load
-        rows = er.on_gpu(pair, jobs, 10, set(), a.engines, run)
-    else:
-        import torch
-        from sts2_env.game.entity_model import collate
-        net = both(pair).eval()
-
-        def think(env, e):
-            with torch.no_grad():
-                x, v = net(collate([e], "cpu"))
-            return x[0].numpy(), float(v[0])
-        rows = list(run(iter(jobs), 10, set(), think))
+    rows = play_both(pair, jobs, a.engines, run)
     with gzip.open(a.out, "wt", encoding="utf-8") as f:
         f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in sorted(rows, key=lambda r: (r["card"], r["seed"], r["advice"])))
     read(a.out)

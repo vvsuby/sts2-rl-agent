@@ -28,7 +28,7 @@ A review contains
 - every card reward, every relic offered by an ancient and every rest site, with the share of runs won for each option,
 - every fight, with the HP left next to what the agent keeps from the same state.
 
-Most choices cost little or nothing, even where the agent would have chosen otherwise. The review therefore does not mark a choice because the agent disagrees with it. It marks a choice if finishing the run many times shows that another option wins clearly more often. While the key card is on offer or in the deck, only wins with that card count, so a card that fits your deck can be right even if the agent would rather build something else.
+Most choices cost little or nothing, even where the agent would have chosen otherwise. The review therefore does not mark a choice because the agent disagrees with it. It marks a choice if finishing the run many times shows that another option wins clearly more often. A fight is marked only if the agent rarely ends it as badly, because one fight can go wrong by bad luck alone. While the key card is on offer or in the deck, only wins with that card count, so a card that fits your deck can be right even if the agent would rather build something else.
 
 [How a run is reviewed](docs/TUTOR.md) describes the method, its checks and its limits.
 
