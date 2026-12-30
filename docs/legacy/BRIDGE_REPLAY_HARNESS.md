@@ -50,7 +50,7 @@ It still does not compare full-run traces end to end.
 
 The harness lives in:
 
-- [`sts2_env/parity/bridge_replay.py`](../sts2_env/parity/bridge_replay.py)
+- [`sts2_env/parity/bridge_replay.py`](../../sts2_env/parity/bridge_replay.py)
 
 Key exports:
 

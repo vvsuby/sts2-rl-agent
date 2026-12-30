@@ -1,7 +1,7 @@
 [project]
 name = "sts2-rl-agent"
 version = "0.1.0"
-description = "Slay the Spire 2 headless combat simulator for RL training"
+description = "Spire Buildaround: a Slay the Spire 2 agent and run tutor that build the deck around a key card"
 requires-python = ">=3.11"
 dependencies = [
     "gymnasium>=1.0.0",

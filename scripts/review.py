@@ -2,7 +2,7 @@
 
     python scripts/review.py RUN.run --card Rupture
 
-Reads the game's own record of a run (%APPDATA%/SlayTheSpire2/steam/<id>/profile1/saves/history/*.run), rebuilds deck, relics,
+Reads the game's own record of a run (%APPDATA%/SlayTheSpire2/steam/<id>/profile1/saves/history/*.run, or Steam's copy of its cloud), rebuilds deck, relics,
 potions, HP and gold after every floor, and lets the agent finish the run from there: once for each choice the player had, on the
 same maps and with the same luck, many times. Judged are card rewards, the relics of the ancients, rest sites and fights, by how often
 these runs are won, and by how often they are won with the key card in the deck. The numbers hold for the agent's play, not for the player's.
@@ -30,14 +30,25 @@ SLOTS = {"RELIC.POTION_BELT": 2, "RELIC.ALCHEMICAL_COFFER": 4, "RELIC.PHIAL_HOLS
 bare = lambda x: str(x or "").split(".")[-1]
 
 
-HISTORY = os.path.join(os.environ.get("APPDATA", ""), "SlayTheSpire2", "steam", "*", "profile1", "saves", "history")
+def steam() -> str:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            return winreg.QueryValueEx(key, "SteamPath")[0]
+    except (ImportError, OSError):
+        return "C:/Program Files (x86)/Steam"
+
+
+# the game's own folder, and Steam's copy of its cloud, where runs from a Steam Deck or another PC arrive
+HISTORY = [os.path.join(*p, "profile1", "saves", "history") for p in ((os.environ.get("APPDATA", ""), "SlayTheSpire2", "steam", "*"), (steam(), "userdata", "*", "2868840", "remote"))]
 
 
 # ---------------------------------------------------------------- the record
 
 def recorded(places: list[str]):
-    """(path, record) of every single-player Ironclad run in these files and folders, the newest first."""
-    for path in sorted((f for p in places for f in ([p] if p.endswith(".run") else glob.glob(os.path.join(p, "*.run")))), key=os.path.basename, reverse=True):
+    """(path, record) of every single-player Ironclad run in these files and folders, the newest first. A run that lies in two places comes once."""
+    files = {os.path.basename(f): f for p in reversed(places) for f in ([p] if p.endswith(".run") else glob.glob(os.path.join(p, "*.run")))}
+    for _, path in sorted(files.items(), reverse=True):
         with open(path, encoding="utf-8") as f:
             run = json.load(f)
         if len(run["players"]) == 1 and run["players"][0]["character"] == "CHARACTER.IRONCLAD" and any(run["map_point_history"]):
@@ -503,12 +514,12 @@ def verdict(o: dict) -> str:
 
 # ---------------------------------------------------------------- the page
 
-TEXT = {"lang": "en", "won": "won", "lost": "lost", "title": "{result} on floor {floors}", "with": "{card} deck, ", "none": "No card",
+TEXT = {"lang": "en", "won": "won", "lost": "lost", "title": "{result} on floor {floors}", "with": "Key card {card}, ", "none": "No card",
         "summary": "{k} of {n} choices and {l} of {m} fights cost the run a clear part of its chances.", "summary_luck": "{h} more fights did too, but the agent often ends them as badly.",
         "about": "Ironclad, Ascension {ascension}, played on {build}.",
         "curve": "Chance to win", "curve2": "How often the agent still wins the run from the state after each floor. Red: the choices and fights that cost the most, up to where the better way would have led.", "curve3": "Dashed: how often it wins with {card} in the deck.",
         "floor": "Floor {floor}", "monster": "Fight", "elite": "Elite", "boss": "Boss", "unknown": "Fight", "ancient": "Ancient", "rest_site": "Rest site", "HEAL": "Rest", "SMITH": "Upgrade {card}", "state": "HP {hp}/{max_hp}, {size} cards",
-        "taken": "taken", "agent": "agent {p:.0%}", "synergy": "synergy", "key": "key card", "worst": "What cost the most", "cards": "Card rewards", "fights": "Fights", "ancients": "Relics from the ancients", "rests": "Rest sites",
+        "taken": "taken", "agent": "agent {p:.0%}", "synergy": "synergy", "key": "key card", "worst": "What cost the most", "cards": "Card rewards", "fights": "Fights", "ancients": "Relics from the Ancients", "rests": "Rest sites",
         "say_costly": "{best} would have been better by {d:.0f} points (±{e:.0f}).", "say_close": "{best} may have been better: {d:+.0f} points (±{e:.0f}), within the noise.",
         "say_fine": "No other choice did better.", "wins": "Share of runs won", "wins_with": "Share of runs won with {card}",
         "fight": "HP {hp} before, {after} after. The agent keeps {agent:.0f} on average.", "fight_worse": "{as_bad:.0%} of its {runs} tries ended as badly.", "fight_potions": "Potions left: {potions}, agent {agent_potions:.1f}.", "fight_dead": "HP {hp} before. The agent survives {s:.0%} of its {runs} tries.",
@@ -636,7 +647,7 @@ def kinds_of(ids: set[str], first: str, ascension: int) -> dict[str, str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("run", help="a .run file, or 'last' for the newest Ironclad run in the game's folder")
+    ap.add_argument("run", help="a .run file, or 'last' for the newest Ironclad run")
     ap.add_argument("--card", help="the key card the deck was meant to be built around")
     ap.add_argument("--first", type=int, default=60, help="runs for each choice"), ap.add_argument("--again", type=int, default=900, help="most runs for each of the two that are compared again")
     ap.add_argument("--ckpt", default="models/ironclad_a10.pt"), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--out", default="output/reviews")
@@ -646,7 +657,7 @@ def main() -> None:
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     os.environ.setdefault("STS2_REUSE_RUNS", "500")
     er.at_home(os.getcwd())
-    path, run = next(recorded([a.run] if a.run != "last" else [HISTORY]), (None, None))
+    path, run = next(recorded([a.run] if a.run != "last" else HISTORY), (None, None))
     if not run:
         raise SystemExit("No single-player Ironclad run found. The model only plays the Ironclad.")
     os.makedirs(a.out, exist_ok=True)

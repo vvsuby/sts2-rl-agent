@@ -170,9 +170,11 @@ player has seen put there, in their order (`known_top`). `scripts/check_replay.p
 compares what was announced with what happened: 172 plays, 7 cards announce a little too little when carried out twice because
 their first time changes the second (Bash, Break, Fight Me, Rampage, Setup Strike, Thunderclap, Uppercut), all others right.
 
+### Audits of all events, encounters and cards
+
 `scripts/audit_events.py` presses every unlocked option of every event, and
 `scripts/audit_encounters.py` fights every encounter at 999 HP; both report errors with the
-game frame that threw. 2026-12-10: 107 / 107 options and 88 / 88 encounters run (before the
+game frame that threw. 2026-12-10: 107 / 107 options and 88 / 88 encounters run (one of them is in no act's list, so that 87 can come up in a run; before the
 GodotSharp switch: 98 / 107).
 
 ### Rules that live in the game's screens (12-24, 12-28)
@@ -241,7 +243,7 @@ to the command `fingerprint` for this (`patches/sts2-cli-fingerprint.patch`).
 | Runs of the agent, best move each time | Won | Actions | Differences |
 |---|---|---|---|
 | seeds 1000000 to 1000013 | 11 of 14 | 8,146 | 1, corrected |
-| the six runs of the [deck guide](DECKS.md) with their key cards | 6 of 6 | 4,254 | 0 |
+| six won runs with the six key cards of the [deck guide](DECKS.md) | 6 of 6 | 4,254 | 0 |
 | seven more: a first trial (seed 5000777) and six for rare relics | 5 of 7 | 4,397 | 1, corrected |
 | ten for the events and encounters that were still missing (12-30) | 9 of 10 | 6,251 | 1, corrected |
 
@@ -512,6 +514,8 @@ game's test content. These are simulator gaps, not mapping bugs.
 
 ## Measurements (2026-12-07, one env, Windows 11, .NET 10 with roll-forward)
 
+The first measurements of this backend. What failed then has been corrected since.
+
 | What | Result |
 |---|---|
 | 20 random-policy runs, Ironclad, A0, default flags | 0 wins, average floor 5.25 (max 8), average reward -1.0, 0 engine errors, 0 truncations, 0 fallbacks |
@@ -532,11 +536,11 @@ Particle Wall "still in hand after action" (1), `buy_relic` NullReference (1).
 No `unknown` or other unlisted decision appeared in those runs; no
 `bundle_select` appeared either, so its mapping is covered by unit tests only.
 
-The `buy_relic` NullReference is systematic: every relic the bot tried to buy
-in 20 runs failed this way (7 of 7), yet the purchase happens: gold is paid
-and the relic is added (checked in 3 runs by leaving the shop and reading the
-next state). The env still takes the reply as a rejection and its fallback
-leaves the shop, so the rest of that visit is lost.
+The `buy_relic` NullReference was systematic then: every relic the bot tried to buy
+in 20 runs failed this way (7 of 7), yet the purchase happened: gold was paid
+and the relic was added (checked in 3 runs by leaving the shop and reading the
+next state). The env took the reply as a rejection and its fallback
+left the shop, so the rest of that visit was lost.
 
 ### Bot, BC and parallel training (2026-12-07)
 

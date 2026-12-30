@@ -38,13 +38,14 @@ if __name__ == "__main__":
     p.add_argument("--temps", default="1,1", help="the network's --fight-temp,--ooc-temp in training: its probabilities are those of logits / temperature")
     p.add_argument("--workers", type=int, default=44)
     p.add_argument("--ascension", type=int, default=10)
-    p.add_argument("--rewards", default="configs/rewards_commit.json", help="as the checkpoint was trained with")
+    p.add_argument("--rewards", default="configs/rewards_promise_clear.json", help="as the checkpoint was trained with")
     p.add_argument("--first", type=int, default=0, help="first dev seed (1,000,000 + this)")
     p.add_argument("--saves", help="folder of boss saves to start from")
     p.add_argument("--groups", default="a3", help="--saves: a1, a2, a3 = in front of that act's boss, a4 = the second final boss")
     a = p.parse_args()
     if not gpu_free():
         raise SystemExit("another process uses the GPU")
+    os.environ.pop("STS2_TOKENS", None)  # it leaves out what a copy of the fight is compared by
     at_home(os.getcwd())
     if a.saves:
         seeds = sorted(f for g in a.groups.split(",") for f in glob.glob(os.path.abspath(f"{a.saves}/*_A{a.ascension}_{g}_f*.save")))
