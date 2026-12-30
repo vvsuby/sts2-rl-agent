@@ -1392,6 +1392,10 @@ def test_commitment_flags_its_cards_and_names_the_one_not_held_yet():
     o = encode_entities(offer, legal_actions(offer), commit=("ANGER",))
     flagged = [int(o["tok_type"][i]) for i in range(len(o["tok_type"])) if o["tok_num3"][i, COMMIT]]
     assert flagged == [T["deck"], T["offer"]]  # not held yet (its own deck token), and offered
+    for d, n in (("card_reward", 0), ("shop", 0), ("card_select", 1)):  # one copy keeps the promise: a further one on offer is a card like any other; one to remove or upgrade is still the promised one
+        s = {"decision": d, "player": {"deck": [{"id": "CARD.ANGER"}]}, "cards": [{"id": "CARD.ANGER", "index": 0, "cost": 50}, {"id": "CARD.BASH", "index": 1, "cost": 50}]}
+        o = encode_entities(s, legal_actions(s), commit=("ANGER",))
+        assert [int(t) for t, c in zip(o["tok_type"], o["tok_num3"][:, COMMIT]) if c] == [T["deck"]] + [T["offer"]] * n
 
 
 def test_commitment_flag_changes_nothing_until_its_weights_are_learned():

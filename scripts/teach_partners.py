@@ -3,6 +3,7 @@
     python scripts/teach_partners.py collect CKPT OUT.pkl [--runs 12] [--push 8] [--cpu]   the network plays --runs promised runs for each card, its choices pushed; the screens with a mark are kept
     python scripts/teach_partners.py fit CKPT SCREENS.pkl OUT.pt [--push 8]                OUT.pt = CKPT with the two rows of the mark taught, nothing else
     python scripts/teach_partners.py apply OUT.pt STATE.pt [STATE.pt ...]                  the two rows into the states a training goes on from (while it is stopped)
+    python scripts/teach_partners.py empty CKPT OUT.pt                                     OUT.pt = CKPT with the two rows back at 0, to teach them once more
 
 A promise fetched the card, but what goes with it came no more often than without one (pilot of 12-28, 58,200 runs). The mark's rows are 0 in every checkpoint, so nothing changes until this lesson:
 the network with the rows shall choose like the network without them whose score of an option is raised by --push x the mark, and think a run worth as much as before (--hold). Only these rows
@@ -141,6 +142,13 @@ def fit(a) -> None:
     print("rows' length", table[rows].norm(dim=-1).tolist(), "others' median", float(before[before.any(-1)].norm(dim=-1).median()), flush=True)
 
 
+def empty(a) -> None:
+    import torch
+    ck = torch.load(a.ckpt, map_location="cpu", weights_only=False)
+    ck["state"]["stat_emb.weight"][list(ROWS)] = 0.0
+    torch.save({k: v for k, v in ck.items() if k != "opt"}, a.out)
+
+
 def apply(a) -> None:
     import torch
     new = torch.load(a.taught, map_location="cpu", weights_only=False)["state"]["stat_emb.weight"]
@@ -167,5 +175,7 @@ if __name__ == "__main__":
         x.add_argument("--push", type=float, default=8.0, help="how much a mark of 1 raises an option's score (logits)")
     s = sub.add_parser("apply")
     s.add_argument("taught"), s.add_argument("states", nargs="+")
+    s = sub.add_parser("empty")
+    s.add_argument("ckpt"), s.add_argument("out")
     a = ap.parse_args()
-    {"collect": collect, "fit": fit, "apply": apply}[a.cmd](a)
+    {"collect": collect, "fit": fit, "apply": apply, "empty": empty}[a.cmd](a)

@@ -146,3 +146,13 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
 2026-12-29 20:03, before any run of A-dev, of the pupil or of a test seed: one more correction from the same comparison under the training at 790M decisions, and the tests are played with it. **A card reward ends when its card is taken** (`patches/sts2-cli-rewards.patch`): Wing Charm drew dice for rewards already taken. 7 of 3,900 runs with a promised card end differently, 2,648 wins before and 2,649 after; the odds were the same.
 
 2026-12-30 10:54, before any run of A-dev, of the pupil or of a test seed: a third correction from the comparison with the Steam version, under the training at 1,140M decisions, and the tests are played with it. **A potion that finds every slot taken is asked about before the map** (`patches/sts2-cli-rewards.patch`): the event Battleworn Dummy can pay one, and the question came only after the next room had been chosen. 123 runs played with and without the correction end the same.
+
+2026-12-30 14:35, before any run of A-dev, of the pupil or of a test seed: **a further copy of the promised card is a card like any other.** A promise asks for one copy, but the mark stood on every copy on offer, and the 1,140M network
+took 92% of the 1,214 further copies (Body Slam 2.18 a deck, 1.17 without a promise). Now a card in a reward, a bundle or a shop has the mark only until the deck holds one; the card in the deck keeps it. The same 3,900 dev runs of 13 cards, played by the
+unchanged network: 34% of the further copies taken, 3,014 -> 3,048 wins (+0.87 +-0.28 points), the card in 46.8% of the final decks before and after, played in 14.6 instead of 15.6% of the fights. *steer* always meant the first copy only. In the training from 1,171M on.
+T1 to T5 and their limits stay as they are.
+
+2026-12-30 14:46, before any run of A-dev, of the pupil or of a test seed: **the final network is taught once more what goes with the promised card** (`scripts/teach_partners.py`, the lesson of 653M, strength 8), after its last look and before A-dev.
+Practice wears the lesson off, because no reward pays for these cards: on the same seeds, told less not told, decks held 0.204 of them more at 640M, right after the first lesson, and 0.089 at 1,140M. Tried on the 1,140M network, 3,900 dev runs of
+13 cards each, all with the mark on the first copy only: not taught again 3,048 wins and +0.102 cards a deck; strength 8 3,056 wins and +0.180; strength 16 3,030 wins and +0.291. Strength 8 is taken, because 16 costs 0.67 +-0.29 points against it.
+Only the two rows of the mark change, so *none* and every run without a promise stay as they are. T1 to T5 and their limits stay as they are.

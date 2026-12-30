@@ -83,7 +83,8 @@ PRIV_KEYS = ("tok_type", "tok_id", "tok_id2", "tok_num", "tok_num3", "tok_stat",
 # A run's commitment (12-22, env reset option "commit": bare card names): every hand, deck and offered card token of
 # a committed card has NUM3 slot COMMIT = 1, and a committed card the deck does not hold yet gets a deck token of its
 # own (count 0). No token used that slot before: its weights are 0 in every checkpoint, so a model acts as before
-# until it learns them.
+# until it learns them. Since 12-30 a card on offer has it only until the deck holds one: told of it, the 1,140M network took 92% of
+# the further copies on offer. Without the mark it takes 34% and wins 0.87 +-0.28 points more (3,900 runs with 13 cards).
 COMMIT = 21
 # What the player knows of the draw order (12-24): a card put on top of the draw pile in plain sight (Headbutt, Thinking Ahead,
 # Rebound, Nostalgia) sets this slot of its deck token: 1 for the next card drawn, 1/2 for the one after it ... The engine
@@ -702,6 +703,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         deck_at = len(tk.type)
         tk.block(made)
     held = {str(k[0] or "").split(".", 1)[-1] for k in (*deck, *others)} if commit else ()
+    asked = pinned if d == "card_select" else lambda c: pinned(c) and str(c.get("id") or "").split(".", 1)[-1] not in held  # one copy keeps the promise
     for name in commit:  # a committed card not in the deck yet: what to look for (its id; the rest is unknown here)
         if name not in held:
             tk.add("deck", "CARD." + name, _card_feats({}, count=0), v3=_pin([], True))
@@ -758,7 +760,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 v3=_route_feats(r), stats=_numbers({"here": r.get("here"), "most": most, "fewest": fewest}, "mark:"))
     elif d in ("card_reward", "card_select"):
         for k, c in enumerate(state.get("cards") or []):
-            offer[("card", c.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), selected=c.get("index", k) in selected, partner=fits(c)))
+            offer[("card", c.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), asked(c), selected=c.get("index", k) in selected, partner=fits(c)))
         for o in state.get("other_options") or []:
             offer[("option", o)] = tk.add("option", f"card_reward:{o}", [0, 0, 0, 0])
     elif d == "potion_reward":
@@ -768,10 +770,10 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
         for k, b in enumerate(state.get("bundles") or []):  # its cards share its slot; the choice points at the last one, the uncommon card
             offer[("bundle", b.get("index", k))] = tk.add("option", "bundle", [0, _n(k, 5), 0, 0], k + 1)
             for c in b.get("cards") or []:
-                offer[("bundle's card", b.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), partner=fits(c)), k + 1)
+                offer[("bundle's card", b.get("index", k))] = tk.put(_card("offer", marshal.dumps(c, 2), asked(c), partner=fits(c)), k + 1)
     elif d == "shop":
         for c in state.get("cards") or []:
-            offer[("buy_card", c.get("index"))] = tk.put(_card("offer", marshal.dumps(c, 2), pinned(c), price=c.get("cost") or 0, partner=fits(c)))
+            offer[("buy_card", c.get("index"))] = tk.put(_card("offer", marshal.dumps(c, 2), asked(c), price=c.get("cost") or 0, partner=fits(c)))
         for r in state.get("relics") or []:
             offer[("buy_relic", r.get("index"))] = tk.add("relic", r.get("id") or f"relic:{r.get('name')}",
                                                           [_n(r.get("cost"), 300), 1.0], stats=[*_partner(fits(r, "R:")), *_numbers(r.get("vars"), "var:")])
@@ -787,7 +789,7 @@ def encode_entities(state: dict, legal: dict[int, dict], selected=frozenset(), a
                 amount = int(mx * REST_HEAL)
                 heal = [amount / mx, (mx - hp) / mx, max(0, amount - (mx - hp)) / mx]
             offer[("option", o.get("index"))] = tk.add("option", f"{d}:{key}", [
-                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")], v3=_pin(heal, brings(o) in commit),
+                float(bool(o.get("is_locked"))), _vars0(o), _n(o.get("index"), 5), float(d == "rest_site")], v3=_pin(heal, brings(o) in commit and brings(o) not in held),
                 stats=[("gives:" + o["gives"], 1.0)] if o.get("gives") else ())
             if o.get("names") and str(key).startswith(NAMED):
                 place = {same: deck_at + j for j, same in enumerate(deck)}

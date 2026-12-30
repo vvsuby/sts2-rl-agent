@@ -206,7 +206,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("runs", nargs="*", default=[HISTORY], help=".run files or folders of them"), ap.add_argument("--ascension", type=int, default=10)
     ap.add_argument("--worlds", type=int, default=12, help="runs for each card compared"), ap.add_argument("--tries", type=int, default=12, help="runs after each floor and tries of each fight")
-    ap.add_argument("--ckpt", default="models/ironclad_a10.pt"), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--out", default="output/reviews"), ap.add_argument("--study")
+    ap.add_argument("--ckpt", default="models/ironclad_a10.pt"), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--out", default="output/reviews"), ap.add_argument("--study"), ap.add_argument("--no-rooms", action="store_true", help="leave out the rooms, the longest part")
     a = ap.parse_args()
     if a.study:
         return read(a.study)
@@ -220,7 +220,7 @@ def main() -> None:
         raise SystemExit(f"No finished single-player Ironclad run at Ascension {a.ascension} found.")
     play = lambda jobs: er.on_gpu(a.ckpt, jobs, a.ascension, set(), a.engines, play_on) if a.engines else play_on(iter(jobs), a.ascension, set(), er.own_model(a.ckpt))
     runs, known = told(runs, a.ascension)
-    foes, rooms, rows = weak_spots(runs, play, a.tries), where(runs, play, a.tries), study(decisions(runs, known), a.worlds, play)
+    foes, rooms, rows = weak_spots(runs, play, a.tries), [] if a.no_rooms else where(runs, play, a.tries), study(decisions(runs, known), a.worlds, play)
     os.makedirs(a.out, exist_ok=True)
     with gzip.open(os.path.join(a.out, "habits_cards.jsonl.gz"), "wt", encoding="utf-8") as f:
         f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
