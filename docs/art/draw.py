@@ -1,8 +1,10 @@
 """draw.py FONT.ttf FITS.json: all pictures of the front page and the deck guide, light and dark.
 FONT: Nanum Pen Script (SIL Open Font License); FITS: scripts/synergy.py --out. Card and relic names come from the installed game (STS2_CLI_DIR, see env.sh)."""
 import json, os, re, sys
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
 from cards import DOODLE
 from pen import Hand, Sheet
+from review import points_of, verdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CARD = {"DOMINATE": (1, "Dominate", ("Strength for every", "Vulnerable")), "BARRICADE": (3, "Barricade", ("Block", "stays")),
@@ -50,17 +52,39 @@ def deck(key, fits, theme, hand, called):
     p.text(X + 12, Y + H + 86, f"red: win rate with {name}", 25, "red"); p.text(X + 12, Y + H + 114, "blue: win rate without it", 25, "blue"); return p
 
 def title(theme, hand):
-    a, b = "Pick a card", "The agent builds the deck around it"; p = Sheet(1000, 236, theme, hand, 5, f"{a}. {b}.")
-    w = p.text(60, 112, a, 104); p.stroke([(62, 132), (60 + w * .5, 126), (64 + w, 131)], "red", 5, curve=True); p.text(66, 192, b, 54); x = 90 + hand.width(b, 54); p.arrow([(x, 178), (x + 54, 172), (x + 106, 196), (x + 116, 226)], "red", 4, 17); return p
+    a, b = "Spire Buildaround", "Your run, judged by the deck you wanted to build"; p = Sheet(1000, 236, theme, hand, 5, f"{a}. {b}.")
+    w = p.text(60, 112, a, 104); p.stroke([(62, 132), (60 + w * .5, 126), (64 + w, 131)], "red", 5, curve=True); p.text(66, 190, b, 45); x = 84 + hand.width(b, 45); p.arrow([(x, 177), (x + 40, 172), (x + 74, 192), (x + 82, 224)], "red", 4, 16); return p
 
-LOOKS = [(3.65, 34.7), (3.9, 44.2), (4.15, 46.0), (4.4, 49.3), (4.65, 53.7), (4.9, 54.4), (5.15, 58.1), (5.3, 58.2), (5.4, 58.8), (5.51, 64.5), (5.9, 67.3), (6.15, 67.6), (6.4, 69.4)]  # 100 million steps, % of the same 4,800 runs won (docs/EXPERIMENTS.md); up to the model in models/
+LOOKS = [(3.65, 34.7), (3.9, 44.2), (4.15, 46.0), (4.4, 49.3), (4.65, 53.7), (4.9, 54.4), (5.15, 58.1), (5.3, 58.2), (5.4, 58.8), (5.51, 64.5), (5.9, 67.3), (6.15, 67.6), (6.4, 69.4), (6.65, 69.4), (6.9, 69.8), (7.15, 70.6), (7.4, 71.7), (7.65, 73.5), (7.9, 72.9), (8.15, 73.3),
+         (8.4, 74.2), (8.65, 73.8), (8.9, 75.4), (9.15, 75.6), (9.4, 76.8), (9.65, 77.0), (9.9, 76.8), (10.15, 76.4), (10.4, 78.0), (10.65, 78.8), (10.9, 78.4), (11.15, 78.4), (11.4, 79.3)]  # 100 million steps, % of the same 4,800 runs won (docs/EXPERIMENTS.md); up to the model in models/
+def steps(p, X, Y, W, H):
+    """x scale of the training steps; gives back the function 100 million steps -> place"""
+    x = lambda v: X + 26 + (v - 3.6) / 8 * (W - 50)
+    for v in range(4, 12, 2): p.text(x(v), Y + H + 34, f"{v}00M", 28, "grey", "middle"); p.line(x(v), Y + H - 4, x(v), Y + H + 6, "grey", 2)
+    p.text(X + W, Y + H + 66, "training steps", 27, "grey", "end"); return x
 def curve(theme, hand):
-    p = Sheet(960, 440, theme, hand, 11, "Win rate by training steps: " + ", ".join(f"{a * 100:.0f}M {b}%" for a, b in LOOKS)); X, Y, W, H = 84, 40, 820, 320; at = axis(p, X, Y, W, H, 30, 70, 10); x = lambda v: X + 26 + (v - 3.6) / 2.85 * (W - 50)
-    for v in (4, 5, 6): p.text(x(v), Y + H + 34, f"{v}00M", 28, "grey", "middle"); p.line(x(v), Y + H - 4, x(v), Y + H + 6, "grey", 2)
-    p.text(X + W, Y + H + 66, "training steps", 27, "grey", "end"); d = [(x(a), at(b)) for a, b in LOOKS]; p.stroke(d, "red", 3.6, shake=.5); [p.circle(*q, 4.6, "red", 3.4) for q in d]
-    for i, dx, dy in ((0, 14, 22), (3, -6, -18), (8, 10, 30), (-1, -4, 38)): p.text(d[i][0] + dx, d[i][1] + dy, f"{LOOKS[i][1]}%", 31, "red", "middle" if i else "start")
-    for i, w in enumerate(("average of four models,", "event training")): p.text(x(5.2), at(66.5) + 28 * i, w, 28, anchor="end")
-    p.arrow([(x(5.23), at(65.6)), (x(5.36), at(65.8)), (x(5.47), at(64.9))], width=2.4, head=10); return p
+    p = Sheet(960, 440, theme, hand, 11, "Win rate by training steps: " + ", ".join(f"{a * 100:.0f}M {b}%" for a, b in LOOKS)); X, Y, W, H = 84, 40, 820, 320; at = axis(p, X, Y, W, H, 30, 90, 10); x = steps(p, X, Y, W, H)
+    d = [(x(a), at(b)) for a, b in LOOKS]; p.stroke(d, "red", 3.6, shake=.5); [p.circle(*q, 3.8, "red", 3) for q in d]
+    for i, dx, dy in ((0, 14, 22), (3, 14, 26), (9, 12, 30), (-1, -6, -22)): p.text(d[i][0] + dx, d[i][1] + dy, f"{LOOKS[i][1]}%", 31, "red", "middle" if i < 0 else "start")
+    p.text(x(3.8), at(83.6), "average of four models, event training", 28); p.arrow([(x(5.25), at(81.3)), (x(5.36), at(74)), (x(5.49), at(66.6))], width=2.4, head=10); return p
+
+NOTES = ((("wins with any deck",), 2, 90, "grey", "start"), (("wins with a Rupture deck",), 2, 15, "blue", "start"),
+         (("Rupture was on offer,", "the player took Taunt"), 20, 14, "red", "start"), (("Brand would", "have doubled", "the chance"), 48, 92, "red", "end"))
+def review(res, notes, name, theme, hand):
+    """A reviewed run (the .json that scripts/review.py writes): the chance to win after every floor, grey with any deck, blue with the key card in it. The costly
+    places are marked in red the way a teacher corrects a page, up to where the better way would have led. notes: ((words, floor, share, ink, anchor), ...)"""
+    X, Y, W, H = 92, 92, 860, 300; p = Sheet(1000, 460, theme, hand, 7, f"{name}. Chance to win after each floor, with the costly choices and fights marked."); at = axis(p, X, Y, W, H, 0, 100, 50)
+    p.text(40, 48, name, 42); x = lambda f: X + 16 + (f - 1) / (res["floors"] - 1) * (W - 40); starts = [1 + sum(res["acts"][:i]) for i in range(len(res["acts"]))]
+    for i, f in enumerate(starts): p.text(x(f) + 4, Y + H + 38, f"Act {i + 1}", 28, "grey"); i and p.line(x(f) - 6, Y - 4, x(f) - 6, Y + H + 40, "grey", 1.4)
+    line = {f: v for f, *v in points_of(res)}
+    for n, ink, width in ((0, "grey", 2.4), (1, "blue", 3.2)): p.stroke([(x(f), at(100 * v[n])) for f, v in line.items()], ink, width, shake=.4)
+    for o in res["choices"] + res["fights"]:
+        if verdict(o) == "costly":
+            a, low, up = x(o["floor"]), 100 * line[o["floor"]][bool(o["goal"])], 100 * o["gap"][0]
+            p.circle(a, at(low), 11, "red", 3.2); p.line(a, at(low) - 11, a, at(low + up), "red", 3.2); p.line(a - 8, at(low + up), a + 9, at(low + up), "red", 3.2)
+    for words, f, share, ink, anchor in notes:
+        for i, w in enumerate(words): p.text(x(f), at(share) + 27 * i, w, 29, ink, anchor)
+    return p
 
 def table(key, fits, called):
     """the numbers behind a deck's picture, as a Markdown table"""
@@ -73,6 +97,7 @@ if __name__ == "__main__":
     called = lambda k: names["relics"][k[2:] + ".title"] if k[:2] == "R:" else names["cards"][k + ".title"]
     for t in ("light", "dark"):
         title(t, hand).save(f"{HERE}/title_{t}.svg"); curve(t, hand).save(f"{HERE}/curve_{t}.svg")
+        with open(f"{HERE}/../../examples/rupture_review.json", encoding="utf-8") as f: review(json.load(f), NOTES, "Rupture deck, lost on floor 48", t, hand).save(f"{HERE}/review_{t}.svg")
         for k in CARD: card(k, t, hand).save(f"{HERE}/card_{k.lower()}_{t}.svg"); deck(k, fits, t, hand, called).save(f"{HERE}/deck_{k.lower()}_{t}.svg")
     page = os.path.join(HERE, "..", "DECKS.md")
     if os.path.exists(page):  # refresh the tables between their marks

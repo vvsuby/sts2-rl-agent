@@ -4,7 +4,7 @@ How the published model was trained, which changes helped, which did not, and ho
 
 ## Training history
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="art/curve_dark.svg"><img src="art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 69.4% at 640 million" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="art/curve_dark.svg"><img src="art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 64.5% at 551 million, 79.3% at 1,140 million" width="860"></picture>
 
 | Date (2026) | Stage | Result |
 |---|---|---|
@@ -17,7 +17,10 @@ How the published model was trained, which changes helped, which did not, and ho
 | Dec 24 | Move to game version v0.115.0 | 34.7% (same network) |
 | Dec 28 | 440M steps | 49.3% |
 | Dec 29 | 551M steps: average of four training runs, extra training on events | 64.5% |
-| Dec 29 | 640M steps, published model | 69.4% (69.6% after the last [engine correction](#engine-accuracy)) |
+| Dec 29 | 640M steps, first published model | 69.4% (69.6% after the last [engine correction](#engine-accuracy)) |
+| Dec 30 | 765M steps | 73.5% |
+| Dec 30 | 1,015M steps: learning rates halved again | 76.4% |
+| Dec 30 | 1,140M steps, published model | 79.3% |
 
 One step is one decision of the agent. The results up to December 23 were measured before several engine errors were fixed and are too high. At 365M steps the errors were worth 4.6 points.
 
@@ -33,6 +36,8 @@ Two changes to the training loop were tested in separate training runs from the 
 
 The network has no memory, so it only knows what is in its input. More than ten facts that a player sees or remembers were missing from it, such as whether a relic has already triggered this turn, or what a relic trader offers and takes. After adding them, separate training on eight events that depend on them raised the wins from 3,012 to 3,096 of 4,800.
 
+The learning rates were halved once more at 1,015M steps, with a rule set beforehand: the lower rates would stay if the win rate of the training runs rose by at least 1.3 points within 75M steps. It rose by 2.0 (±0.3), from 53.7% to 55.8%. Training runs contain random moves and restarts at bosses, so their win rate is lower than that of greedy play.
+
 Until 490M steps the agent also got a small bonus for every upgraded card and every relic, which is not the goal itself. The bonus was reduced to zero in three steps by 551M steps, and the win rate kept rising. There was no comparison run with the bonus kept on.
 
 ## What did not help
@@ -41,7 +46,7 @@ Until 490M steps the agent also got a small bonus for every upgraded card and ev
 - Teaching the network the moves found by search. Wins rose from 300 to 334 on the first 2,400 seeds but fell from 339 to 315 on another 2,400. Since then, models have been compared on 4,800 seeds instead of 2,400.
 - Restarting runs from positions where the agent made a large mistake. This was not tried in training: a measurement beforehand showed that what one decision teaches hardly carries over to other runs.
 - Teaching the option with the best average result for each event. 265 options were measured over 22,000 runs, but the wins only changed from 2,349 to 2,363.
-- Doubling the learning rates. Starting from the same network, the win rate was lower after 39M steps (64.1% instead of 67.3%) and after 64M steps (66.1% instead of 67.6%). The average of both networks won 68.1%, and training continued from it.
+- Doubling the learning rates at 551M steps. Starting from the same network, the win rate was lower after 39M steps (64.1% instead of 67.3%) and after 64M steps (66.1% instead of 67.6%). The average of both networks won 68.1%, and training continued from it.
 
 ## Search
 
@@ -59,7 +64,7 @@ With v0.115.0 the condition of one card, Forgotten Ritual, changed. That alone l
 
 The engine is checked against recorded human runs. All 314 Ironclad fights in them start with the same enemies, HP and first hand, and 11 of 13 runs can be replayed to the end. These recordings are from v0.111.
 
-The engine was also compared with the Steam version of v0.115.0 directly. In 37 runs, which came across all 62 events and 85 of the 87 encounters, a mod repeated every action of the agent on the screens of the game, and the complete state of both games was compared after each action, including the random number generators. Three errors in the engine were found and corrected. If a relic such as Gambling Chip asks for a choice of cards at the start of a turn, the game first carries out the other effects of that moment, and the engine asked before them. The shop relic Wing Charm drew random numbers for card rewards that had already been taken, so the following rewards were not those of the game. If the event Battleworn Dummy paid a potion while every potion slot was taken, the engine asked which potion to give up only after the next room had been chosen. With the corrected engine, all 23,048 states are identical. The win rates of the published model were measured again after the first two corrections: 76 of the 4,800 runs ended differently, with 3,333 wins before and 3,341 after. The third one changes the order of two questions, and 123 runs played with and without it end the same. The training curve above was measured before the corrections. Details are in [GAME_BACKEND.md](GAME_BACKEND.md#side-by-side-with-the-steam-version-12-29).
+The engine was also compared with the Steam version of v0.115.0 directly. In 37 runs, which came across all 62 events and 85 of the 87 encounters, a mod repeated every action of the agent on the screens of the game, and the complete state of both games was compared after each action, including the random number generators. Three errors in the engine were found and corrected. If a relic such as Gambling Chip asks for a choice of cards at the start of a turn, the game first carries out the other effects of that moment, and the engine asked before them. The shop relic Wing Charm drew random numbers for card rewards that had already been taken, so the following rewards were not those of the game. If the event Battleworn Dummy paid a potion while every potion slot was taken, the engine asked which potion to give up only after the next room had been chosen. With the corrected engine, all 23,048 states are identical. The win rates of the model at 640M steps were measured again after the first two corrections: 76 of the 4,800 runs ended differently, with 3,333 wins before and 3,341 after. The third one changes the order of two questions, and 123 runs played with and without it end the same. The points of the training curve up to 765M steps were measured before the corrections. Details are in [GAME_BACKEND.md](GAME_BACKEND.md#side-by-side-with-the-steam-version-12-29).
 
 Known differences: a few rarely used actions are missing, such as drinking a potion outside of combat. In about one of 37,000 runs the engine stops during an event, and the run is discarded.
 
@@ -77,7 +82,7 @@ Forcing the agent to take the first copy it sees costs more. In a test with eigh
 
 At first the agent took the key card but did not build around it. With Rupture as the key card, 27% of the decks with Rupture also contained Crimson Mantle, the card that fits it best, hardly more than decks without Rupture (21%). Without a key card it is 77%, because the agent then takes Rupture almost only when it already has Crimson Mantle.
 
-In the published model, cards on offer and relics in shops that have synergy with the key card are marked, and the agent was trained to use this mark. There is no reward for taking them. The effect on key cards that have synergy cards, with 300 runs each:
+Since 653M steps, cards on offer and relics in shops that have synergy with the key card are marked, and the agent was trained to use this mark. There is no reward for taking them. The effect of this training on key cards that have synergy cards, with 300 runs each:
 
 | Key card | Decks with at least one synergy card |
 |---|---|
@@ -91,15 +96,17 @@ In the published model, cards on offer and relics in shops that have synergy wit
 
 Only decks that contain the key card are counted. The additional cards are not always the best ones: with Rupture they are mostly Inferno (3% → 26%), while Crimson Mantle, a rare card, hardly changed (27% → 28%). The win rate over all 3,900 runs with 13 key cards did not change (68.1% → 67.9%, ±0.35).
 
+The effect has become smaller with further training. On the same seeds, naming a key card added 0.20 synergy cards to the final deck at 640M steps and 0.09 at 1,140M (±0.01 each). The agent now follows the mark about half as strongly as right after that training.
+
 ### Limitations
 
 Raising the probability of taking a card, without telling the network about it, costs about as much win rate (1.3 points, ±0.65) as a key card does (1.5 points, ±0.7). This was measured at 440M steps, before the training on synergy. In terms of win rate, the training on key cards had no measurable advantage over that simple method.
 
-Rare cards are not offered in most runs. Corruption and Break come only from relics that Ancients offer. Corruption was in 2 of its 300 final decks, and Break is in about 8% of the decks without a key card.
+Rare cards are not offered in most runs. Corruption and Break come only from relics that Ancients offer. Corruption was in none of its 300 final decks, and Break is in about 7% of the decks without a key card.
 
 ## Where runs end
 
-Of the 4,800 runs of the published model, 94.9% get past Act 1 and 89.9% past Act 2. At Ascension 10 the last act ends with two bosses in a row. The agent beats the first in 95.4% of the attempts and the second in 82.1%. Half of all losses (50%) happen at the second one.
+Of the 4,800 runs of the published model, 96.6% get past Act 1 and 93.5% past Act 2. At Ascension 10 the last act ends with two bosses in a row. The agent beats the first in 97.6% of the attempts and the second in 87.6%. More than half of all losses (55%) happen at the second one.
 
 ## How the numbers were measured
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/title_dark.svg"><img src="docs/art/title_light.svg" alt="Pick a card. The agent builds the deck around it." width="860"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/title_dark.svg"><img src="docs/art/title_light.svg" alt="Spire Buildaround. Your run, judged by the deck you wanted to build." width="860"></picture>
 </p>
 <p align="center">
   <a href="docs/DECKS.md#dominate"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/card_dominate_dark.svg"><img src="docs/art/card_dominate_light.svg" alt="Dominate" width="128"></picture></a>
@@ -12,34 +12,52 @@
 
 # Spire Buildaround
 
-A reinforcement learning agent for [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) that builds its deck around a card you choose.
+A tutor for [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) that reviews your runs by the deck you wanted to build.
 
-The agent plays complete Ironclad runs at Ascension 10. One transformer makes every decision, in combat and outside it. It is trained with PPO on the game's own code, which runs headlessly through [sts2-cli](https://github.com/wuhao21/sts2-cli). The trained model is included in this repository.
+You name your *key card*, the card the deck was meant to be built around. The tutor reads the record that the game keeps of every run and rebuilds your deck, relics, potions and HP after each floor. An agent then finishes the run from there, many times for every option you had, and plays your fights again. The review shows which choices and which fights cost the run the most chances of winning with that deck.
 
-Before a run you can name a *key card*, for example Dominate or Barricade. The agent then looks for that card in rewards and shops, decides when to take it, and takes cards that have synergy with it somewhat more often. The card is never added to the deck for free. Without a key card the agent simply plays to win.
+The agent can also play by itself. It plays complete Ironclad runs at Ascension 10 and builds its deck around the key card it is given. One transformer makes every decision, in combat and outside it. It is trained with PPO on the game's own code, which runs headlessly through [sts2-cli](https://github.com/wuhao21/sts2-cli). The trained model is included in this repository.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/review_dark.svg"><img src="docs/art/review_light.svg" alt="Review of a Rupture run that was lost on floor 48: the chance to win after every floor, with any deck and with a Rupture deck. Three choices are marked in red: Taunt instead of Rupture on floor 20, an upgrade on floor 42, and Expect a Fight instead of Brand on floor 43" width="860"></picture>
+
+*Review of [`examples/rupture.run`](examples/rupture.run), which was played by an earlier version of the agent. The red lines show how far the better option would have led. By wins alone, Taunt on floor 20 was no mistake: the agent wins 88% of the runs from there, and 85% after taking Rupture. With a Rupture deck, however, it wins 33% instead of 85%.*
+
+A review contains
+
+- the chance to win after every floor: how often the agent still wins the run from there, and how often it does so with the key card in the deck,
+- every card reward, every relic offered by an ancient and every rest site, with the share of runs won for each option,
+- every fight, with the HP left next to what the agent keeps from the same state.
+
+Most choices cost little or nothing, even where the agent would have chosen otherwise. The review therefore does not mark a choice because the agent disagrees with it. It marks a choice if finishing the run many times shows that another option wins clearly more often. While the key card is on offer or in the deck, only wins with that card count, so a card that fits your deck can be right even if the agent would rather build something else.
+
+[How a run is reviewed](docs/TUTOR.md) describes the method, its checks and its limits.
+
+## The agent
+
+Before a run you can name a key card, for example Dominate or Barricade. The agent then looks for that card in rewards and shops, decides when to take it, and takes cards that have synergy with it slightly more often. The card is never added to the deck for free. Without a key card the agent simply plays to win.
 
 <p align="center">
   <a href="docs/video/rupture_1002160.mp4"><img src="docs/video/rupture_1002160.webp" alt="The agent in the Steam version of the game: it takes Rupture as a card reward, buys Crimson Mantle in a shop and defeats the last boss" width="720"></a>
 </p>
 
-*Scenes from a won run with Rupture as the key card, played by the agent in the Steam version of the game. The caption shows the chosen action with its probability, followed by the next two alternatives. The [full recording](docs/video/rupture_1002160.mp4) is 45 minutes long (57 MB download).*
+*Scenes from a won run with Rupture as the key card, played by the model at 640 million training steps in the Steam version of the game. The caption shows the chosen action with its probability, followed by the next two alternatives. The [full recording](docs/video/rupture_1002160.mp4) is 45 minutes long (57 MB download).*
 
-## Results
+### Results
 
 Ironclad, Ascension 10, game version 0.115.0. A win is a run that clears all three acts.
 
 | Key card | Runs | Wins | Win rate |
 |---|---|---|---|
-| None | 4,800 | 3,341 | 69.6% |
-| 13 cards, 300 runs each | 3,900 | 2,649 | 67.9% |
+| None | 4,800 | 3,808 | 79.3% |
+| 13 cards, 300 runs each | 3,900 | 3,014 | 77.3% |
 
 Both rows use the model in `models/` on fixed seeds, with greedy play (always the move with the highest probability) and without search. The commands are under [Evaluation](#evaluation). Results for the individual cards are in the [deck guide](docs/DECKS.md#results-by-key-card).
 
-With a key card, that card was in the final deck in 41% of the runs, compared with 12% on the same seeds without one. The decks contained 0.2 more cards with synergy on average.
+With a key card, that card was in the final deck in 47% of the runs, compared with 15% on the same seeds without one. The rest of the deck changes less: on average it contained 0.1 more cards with synergy than on the same seeds without a key card.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/curve_dark.svg"><img src="docs/art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 49.3% at 440 million, 69.4% at 640 million" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/curve_dark.svg"><img src="docs/art/curve_light.svg" alt="Win rate by training steps: 34.7% at 365 million, 64.5% at 551 million, 79.3% at 1,140 million" width="860"></picture>
 
-*Win rate without a key card during training, on the same 4,800 seeds, before the corrections of the engine described below.*
+*Win rate without a key card during training, on the same 4,800 seeds. The earlier points were measured before some of the engine corrections described below.*
 
 ### Comparison with the Steam version
 
@@ -47,9 +65,9 @@ The results come from a headless engine that runs the game's own code without it
 
 Three errors in the engine were found and corrected. If a relic asks the player to choose cards at the start of a turn, the game first carries out the other effects of that moment, for example extra energy. The engine asked too early. After the shop relic Wing Charm was bought, later card rewards were not those of the game. And if the event Battleworn Dummy paid a potion while every potion slot was taken, the engine asked which potion to give up only after the next room had been chosen. With the corrected engine, all 37 runs are identical from the first to the last of their 23,048 actions.
 
-The first 27 runs are the first 14 evaluation seeds, the six decks shown in the deck guide and seven others, six of them chosen for rare relics. The other ten were chosen for the events and encounters that were still missing. Together the runs came across all 62 events and 85 of the 87 encounters. Cards, relics and options that did not come up in them are only covered by [other checks](docs/GAME_BACKEND.md).
+The first 27 runs are the first 14 evaluation seeds, six runs with the key cards of the deck guide and seven others, six of them chosen for rare relics. The other ten were chosen for the events and encounters that were still missing. Together the runs came across all 62 events and 85 of the 87 encounters. Cards, relics and options that did not come up in them are only covered by [other checks](docs/GAME_BACKEND.md).
 
-## Key cards
+### Key cards
 
 82 Ironclad cards can be used as the key card. The [deck guide](docs/DECKS.md) covers six common decks:
 
@@ -109,28 +127,51 @@ To check the installation, run the tests, which takes a few minutes:
 
 ## Usage
 
+### Review a run
+
+```bash
+.venv/Scripts/python scripts/review.py last --card Rupture
+```
+
+`last` is the newest single-player Ironclad run in the game's folder. The path of any other `.run` file works as well; [`examples/rupture.run`](examples/rupture.run) is one to try. The review is written to `output/reviews` as an HTML page. For a run that reached Act 3 it takes about 15 minutes on an RTX 4080 SUPER with `--engines 72`, which needs 32 GB of memory.
+
+| Option | Meaning |
+|---|---|
+| `--card NAME` | The key card. Without it, choices are judged by wins alone. |
+| `--first N` | Runs played for every option (60). |
+| `--again N` | Most runs played again for each option of a choice that may have been a mistake (900). |
+| `--engines N` | Copies of the game engine that run at once (44). Use fewer if memory is short. |
+
+### Find habits
+
+```bash
+.venv/Scripts/python scripts/habits.py
+```
+
+This looks at all Ironclad runs at Ascension 10 in the game's folder. The page `output/reviews/habits.html` shows in which rooms the chance to win went down, which cards you take or pass over too often, and how your fights compare with the agent's. With `--engines 72`, plan for about an hour for 90 runs.
+
 ### Play a run
 
 ```bash
-.venv/Scripts/python scripts/battle_log.py --card Rupture --seed 1002160
+.venv/Scripts/python scripts/battle_log.py --card Rupture --seed 1000922
 ```
 
 This plays one run and writes every decision to an HTML page in `output/logs`, with the probability of the chosen move and of the next two alternatives. An excerpt:
 
 ```
-Seed 1002160: won on floor 49. Key card Rupture: taken on floor 7, 1 in the final deck.
+Seed 1000922: won on floor 49. Key card Rupture: taken on floor 7, 1 in the final deck.
 
-Floor 7, act 1, Monster: HP 52/80, 22 gold, 18 cards
-  Card reward: Anger, Setup Strike, Rupture [key card]
-  → take Rupture 57% (next: take Anger 38%, take Setup Strike 3%)
+Floor 7, act 1, Monster: HP 87/87, 40 gold, 14 cards
+  Card reward: Stampede, Rupture [key card], Thunderclap
+  → take Rupture 90% (next: take Stampede 4%, take Thunderclap 3%)
 
-Floor 22, act 2, Monster: HP 42/80, 42 gold, 24 cards
-  Card reward: Fight Me!, Inferno+ [synergy], Uppercut
-  → take Inferno+ 49% (next: take Fight Me! 48%, skip 1%)
+Floor 30, act 2, Elite: HP 71/87, 512 gold, 26 cards
+  Card reward: Breakthrough, Crimson Mantle [synergy], Cruelty+
+  → take Crimson Mantle 96% (next: take Cruelty+ 1%, skip 1%)
 
-Floor 36, act 3, Shop: HP 63/86, 572 gold, 31 cards
-  Shop: Breakthrough (51 gold), Pillage (77 gold), ..., Crimson Mantle [synergy] (145 gold), ...
-  → buy Crimson Mantle (145 gold) 80% (next: buy Power Potion (51 gold) 15%, remove a card (100 gold) 3%)
+Floor 33, act 2, Boss (Kaiser Crab): HP 78/87, 540 gold, 27 cards
+  Card reward: Brand [synergy], Thrash [synergy], Primal Force
+  → take Brand 79% (next: skip 14%, take Thrash 5%)
 ```
 
 | Option | Meaning |
@@ -139,7 +180,7 @@ Floor 36, act 3, Shop: HP 63/86, 572 gold, 31 cards
 | `--cards` | List the cards that can be used. |
 | `--seed SEED ...` | Seeds to play. Without it a random one. |
 
-The key card is not offered in every run. In a test with eight cards, common ones were offered in almost 90% of the runs, uncommon ones in about 60% and rare ones in about 25%. In 59% of the 3,900 runs above, the final deck did not contain the key card.
+The key card is not offered in every run. In a test with eight cards, common ones were offered in almost 90% of the runs, uncommon ones in about 60% and rare ones in about 25%. In 53% of the 3,900 runs above, the final deck did not contain the key card.
 
 ### Evaluation
 
@@ -157,7 +198,7 @@ The key card is not offered in every run. In a test with eight cards, common one
 PERFECTED_STRIKE,JUGGLING,VICIOUS,BARRICADE,CORRUPTION,SECOND_WIND,BURNING_PACT,OFFERING,DOMINATE
 ```
 
-The recorded results come from a fresh installation. A repetition can differ in single runs, because the network processes several runs at once and its rounding depends on which ones. In one check, one of the 4,800 runs ended differently. The last command prints the win rate for each card. With a different list of cards, each card gets other seeds, so its result changes.
+A repetition can differ in single runs, because the network processes several runs at once and its rounding depends on which ones. In one check, one of the 4,800 runs ended differently. The last command prints the win rate for each card. With a different list of cards, each card gets other seeds, so its result changes.
 
 Both evaluations run 44 copies of the engine at once. If memory is short, use fewer with `EVAL_GPU=16` in front of the first command and `--engines 16` for the key cards.
 
@@ -183,11 +224,13 @@ The agent only receives information that a player has. The order of the draw pil
 |---|---|
 | `models/` | Trained model |
 | `sts2_env/game/` | Engine client, environment, model and search |
-| `scripts/` | Running, evaluating and training the agent |
+| `scripts/` | Reviewing runs, and running, evaluating and training the agent |
+| `examples/` | Record of a run and its review |
 | `patches/` | Changes to sts2-cli |
 | `configs/` | Reward settings |
 | `real_game/` | Mod that plays the agent's runs in the Steam version for the comparison |
 | `results/` | Raw evaluation results |
+| `docs/TUTOR.md` | How a run is reviewed, and how this was checked |
 | `docs/DECKS.md` | Deck guide with synergy scores |
 | `docs/REPORT.md` | Training notes: what helped and what did not |
 | `docs/ENTITY_PIPELINE.md` | Observations, network and training pipeline |

@@ -1505,16 +1505,16 @@ def test_what_goes_with_the_promised_card_is_marked_on_offers(tmp_path):
     dll.touch()  # no engine is started: only the constructor runs
     env, cards = STS2GameEnv(cli_dir=tmp_path), lambda *names: [{"id": "CARD." + n} for n in names]
     env.commit, env._held, env._floor_offset = ("RUPTURE",), (), 0
-    full = PARTNERS["RUPTURE"]["INFERNO"]
+    full = PARTNERS["RUPTURE"]["CRIMSON_MANTLE"]
 
     def marks(*deck, floor=0, fight=False, **s):
         env._in_combat, env._act_floor, env._state = fight, floor, {"context": {"floor": floor}}
         env._show_promise({"player": {"deck": cards(*deck)}, **s})
         return env._partners
-    offered = dict(decision="card_reward", cards=cards("INFERNO", "BASH"))
-    assert marks("RUPTURE", **offered) == {"INFERNO": full}
-    assert marks("RUPTURE", "INFERNO", **offered) == {"INFERNO": round(full / 2, 2)} and not marks("RUPTURE", "INFERNO", "INFERNO", **offered)  # the second copy half, a third nothing
-    assert 0 < marks("BASH", **offered)["INFERNO"] < full  # the card is promised, not held: it may still come
+    offered = dict(decision="card_reward", cards=cards("CRIMSON_MANTLE", "BASH"))
+    assert marks("RUPTURE", **offered) == {"CRIMSON_MANTLE": full}
+    assert marks("RUPTURE", "CRIMSON_MANTLE", **offered) == {"CRIMSON_MANTLE": round(full / 2, 2)} and not marks("RUPTURE", "CRIMSON_MANTLE", "CRIMSON_MANTLE", **offered)  # the second copy half, a third nothing
+    assert 0 < marks("BASH", **offered)["CRIMSON_MANTLE"] < full  # the card is promised, not held: it may still come
     assert not marks("RUPTURE", fight=True, **offered) and not marks("RUPTURE", **{**offered, "decision": "card_select", "select_purpose": "upgrade"})
     assert set(marks("RUPTURE", decision="shop", cards=[], relics=[{"id": "RELIC." + r[2:]} for r in PARTNERS["RUPTURE"] if r[:2] == "R:"])) == {r for r in PARTNERS["RUPTURE"] if r[:2] == "R:"}
     env.commit = ()

@@ -107,15 +107,14 @@ Harmony patches fail silently, so runs differ; keep `STS2_DOTNET` on 9.0.7.
 
 ## The published network
 
-`models/ironclad_a10.pt` (2026-12-29) is the mean of the main line's eight newest checkpoints at 640M decisions, plus the synergy mark taught by
-`scripts/teach_partners.py`: two rows of one embedding that are read only when something on offer goes with a promised card. Without a promise it
-plays as the mean of the eight does. The code and the older notes call a key card a *promised card* or a *commitment*.
+`models/ironclad_a10.pt` (2026-12-30) is the mean of the main line's eight newest checkpoints at 1,140M decisions. The code and the older notes call
+a key card a *promised card* or a *commitment*.
 
 | Measured | Result | To repeat it |
 |---|---|---|
-| 4,800 dev runs (seeds 1,000,000 to 1,004,799), best move each time, no look-ahead, no promise, in a fresh clone with the engine `setup_sts2_cli.sh` built | 3,341 wins (69.6%), `results/eval/published_model_dev4800.json` | `scripts/eval_rules.py models/ironclad_a10.pt 4800 16 OUT.json none`, then `scripts/paired.py results/eval/published_model_dev4800.json OUT.json` |
-| the same before the engine's last two corrections (`patches/sts2-cli-order.patch`, `patches/sts2-cli-rewards.patch`) | 3,333 wins (69.4%), `results/eval/p20_temp_mean8_640e6_v115_dev4800.json`; again in a fresh clone 3,332 wins, 4,799 of the 4,800 runs ended the same way (result, floor, final deck, relics) | |
-| 13 key cards, 300 runs each | 2,649 of 3,900 won (67.9%), 68.1% without the synergy mark (-0.2 ±0.4 points); of the decks with their key card 81% instead of 68% hold a card that goes with it, `results/eval/key_cards_13x300_v115.jsonl.gz` | the command at the end of [DECKS.md](DECKS.md#results-by-key-card) |
+| 4,800 dev runs (seeds 1,000,000 to 1,004,799), best move each time, no look-ahead, no promise | 3,808 wins (79.3%), `results/eval/published_model_dev4800.json` | `scripts/eval_rules.py models/ironclad_a10.pt 4800 16 OUT.json none`, then `scripts/paired.py results/eval/published_model_dev4800.json OUT.json` |
+| 13 key cards, 300 runs each | 3,014 of 3,900 won (77.3%), the key card in 47% of the final decks. On the same seeds, naming the card adds 0.09 (±0.01) cards that go with it to a deck, `results/eval/key_cards_13x300_v115.jsonl.gz` | the command at the end of [DECKS.md](DECKS.md#results-by-key-card) |
+| the network published before (640M), the 4,800 dev runs in a fresh clone with the engine `setup_sts2_cli.sh` built | 3,341 wins (69.6%); 3,333 before the engine's last corrections, `results/eval/p20_temp_mean8_640e6_v115_dev4800.json`, and 3,332 when repeated in a fresh clone, where 4,799 of the 4,800 runs ended the same way (result, floor, final deck, relics) | |
 
 `scripts/train.sh` trains with the settings of the last stretch. The network itself cannot be made again with one command, for the settings changed on the
 way. `runs/p20_temp`, the main line, stretch by stretch; the commit is the code of that stretch, and what is not named stayed as it was:
@@ -134,7 +133,13 @@ way. `runs/p20_temp`, the main line, stretch by stretch; the commit is the code 
 | 490M | `40f18d6` | the bonus for upgraded cards and relics fades (2/3, 1/3 from 515M, none from 551M); four trial runs side by side up to 540M |
 | 551M | `9637a4f` | the mean of the four, moved a quarter further from the start, and lessons at eight events (`scripts/teach_pages.py`); what a player remembers is told (`patches/sts2-cli-memory.patch`); `--act-mean 20 --kl-stop 0.15 --learn-share 0.5 --minibatch 1024` |
 | 615M | | the mean of the main line and a copy trained with twice the learning rates (68.1% of the dev runs won) |
-| 640M | `95488cd` | the published network |
+| 640M | `95488cd` | the network published on 2026-12-29: the mean of eight checkpoints and a lesson in marks for cards that go with a promised card (`scripts/teach_partners.py`) |
+| 653M | `6e6a597` | the main line learned the same marks and goes on with them |
+| 715M | | both learning rates halved up to 740M, then back |
+| 765M | `662305c` | the engine asks for cards inside effects when the game does (`patches/sts2-cli-order.patch`); a stricter table of what goes with a card (`sts2_env/game/partners.json`) |
+| 790M | | a card reward ends when its card is taken (`patches/sts2-cli-rewards.patch`) |
+| 1,015M | | both learning rates halved again |
+| 1,140M | | the published network |
 
 [EXPERIMENTS.md](EXPERIMENTS.md) has the measurements behind each step.
 

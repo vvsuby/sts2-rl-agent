@@ -1,6 +1,6 @@
 # Deck guide
 
-Six common Ironclad decks, their key cards, and the cards and relics that have synergy with them. The selection of decks follows the [archetypes on Spire Codex](https://spire-codex.com/archetypes) and the [Ironclad guide on finalboss.io](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad). All win rates and scores come from runs of the agent in this repository. The example decks are won runs of the published model with that key card. `scripts/battle_log.py --card NAME --seed SEED` plays them again.
+Six common Ironclad decks, their key cards, and the cards and relics that have synergy with them. The selection of decks follows the [archetypes on Spire Codex](https://spire-codex.com/archetypes) and the [Ironclad guide on finalboss.io](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad). All win rates and scores come from runs of the agent in this repository. The example decks are won runs of the published model with that key card. `scripts/battle_log.py --card NAME --seed SEED` plays them again. To see how well one of your own runs built such a deck, name the same card in a [review](TUTOR.md).
 
 | Key card | Game plan | Win rate | Card with the highest synergy | Share of decks |
 |---|---|---|---|---|
@@ -69,13 +69,13 @@ Unsettling Lamp doubles the effect of the first debuff card in each fight. If th
 <details>
 <summary>Example of a winning deck</summary>
 
-31 cards, 20 relics. Dominate was taken on floor 33. Final bosses: Aeonglass, then Test Subject. Seed 1002236.
+33 cards, 20 relics. Dominate was taken on floor 17. Final bosses: Queen, then Test Subject. Seed 1002021.
 
-- Attacks (10): 2 Strike, 3 Strike+, Anger+, Break+, Go for the Eyes, Mangle+, Pommel Strike+
-- Skills (15): Defend, Compact+, Dominate+, Expect a Fight, Finesse+, Flame Barrier+, Offering+, 2 Shrug It Off, 3 Shrug It Off+, Supercritical+, 2 Taunt+
-- Powers (5): Cruelty, Cruelty+, 2 Inflame+, Unmovable
+- Attacks (12): Bash, 5 Strike, 2 Anger, Fight Me!+, Iron Wave, Perfected Strike, Uppercut+
+- Skills (16): 4 Defend, Cascade+, Colossus, Colossus+, Discovery, Dominate, Expect a Fight, Expect a Fight+, Finesse+, Offering, Shrug It Off, 2 Taunt+
+- Powers (4): Cruelty, Inflame+, Stampede, Stone Armor+
 - Other (1): Ascender's Bane
-- Relics: Burning Blood, Lost Coffer, Parrying Shield, Anchor, Toxic Egg, Centennial Puzzle, Archaic Tooth, Bag of Marbles, Shuriken, Gremlin Horn, Oddly Smooth Stone, Whetstone, Delicate Frond, Meal Ticket, The Courier, Lasting Candy, Lantern, Bronze Scales, Pantograph, Red Mask
+- Relics: Burning Blood, Lead Paperweight, Mercury Hourglass, Gorget, Bag of Marbles, Seal of Gold, Red Skull, Tiny Mailbox, Anchor, Venerable Tea Set, Lasting Candy, Bronze Scales, Ripple Basin, Fiddle, Meat on the Bone, Vambrace, Regal Pillow, Centennial Puzzle, Kusarigama, Blood Vial
 
 </details>
 
@@ -122,13 +122,13 @@ Sturdy Clamp is not worth taking here. It keeps up to 10 Block between turns and
 <details>
 <summary>Example of a winning deck</summary>
 
-38 cards, 21 relics. Barricade was taken on floor 13. Final bosses: Queen, then Aeonglass. Seed 1002775.
+31 cards, 20 relics. Barricade was taken on floor 18. Final bosses: Queen, then Test Subject. Seed 1003712.
 
-- Attacks (13): Bash, 4 Strike, 2 Strike+, Bully, Iron Wave, Omnislice, Perfected Strike+, Tear Asunder, Uppercut
-- Skills (17): 5 Defend, Cascade+, Dominate, Havoc+, Offering, Rage, Shockwave+, 5 Shrug It Off, Stoke+
-- Powers (7): Aggression, Barricade+, Crimson Mantle+, Demon Form+, Inflame, Stone Armor, Unmovable+
+- Attacks (9): Bash, Conflagration, Headbutt, Perfected Strike, Twin Strike, Twin Strike+, 3 Uppercut+
+- Skills (12): Cascade+, Colossus, Flame Barrier, Flame Barrier+, Havoc+, Impervious, Not Yet, Rage+, Shrug It Off, Stoke, 2 Taunt
+- Powers (9): Barricade, 2 Crimson Mantle+, Feel No Pain, Juggling+, Stampede, 2 Stone Armor, Stone Armor+
 - Other (1): Ascender's Bane
-- Relics: Burning Blood, Large Capsule, White Star, Gorget, Kusarigama, Planisphere, Whetstone, Pantograph, Nutritious Soup, Ghost Seed, Ripple Basin, Captain's Wheel, Amethyst Aubergine, Book of Five Rings, Diamond Diadem, Ornamental Fan, Tungsten Rod, Venerable Tea Set, Akabeko, Lantern, Happy Flower
+- Relics: Burning Blood, Large Capsule, Bag of Preparation, Parrying Shield, Sword of Jade, Whetstone, Stone Calendar, Unsettling Lamp, Pear, Pandora's Box, Permafrost, Ripple Basin, Pocketwatch, White Beast Statue, Bag of Marbles, Tiny Mailbox, Throwing Axe, Blood Vial, Bronze Scales, Nunchaku
 
 </details>
 
@@ -170,13 +170,13 @@ Dark Embrace, which guides usually list with this card, is in only about 660 of 
 <details>
 <summary>Example of a winning deck</summary>
 
-29 cards, 23 relics. Feel No Pain was taken on floor 30. Final bosses: Test Subject, then Queen. Seed 1003682.
+24 cards, 22 relics. Feel No Pain was taken on floor 21. Final bosses: Test Subject, then Queen. Seed 1003558.
 
-- Attacks (8): Bash, 4 Strike, Strike+, Anger+, Pommel Strike+
-- Skills (13): 3 Defend, Battle Trance, 2 Colossus, Offering+, 2 Rage+, 2 Shrug It Off, Stoke+, Tremble+
-- Powers (6): Demon Form+, 2 Feel No Pain, Inflame+, Stone Armor, Vicious+
-- Other (2): Ascender's Bane, Clumsy
-- Relics: Burning Blood, Lost Coffer, Gremlin Horn, Mummified Hand, Pen Nib, Strawberry, Bowler Hat, Nutritious Soup, Strike Dummy, Regal Pillow, Bronze Scales, Game Piece, Candelabra, Chandelier, Sturdy Clamp, Signet Ring, Reptile Trinket, Gorget, Whetstone, Self-Forming Clay, Vajra, Burning Sticks, War Paint
+- Attacks (7): Bash, 4 Strike, Anger, Pommel Strike+
+- Skills (11): 3 Defend, 3 Colossus, Dominate+, Stoke+, 2 Taunt+, Tremble
+- Powers (4): Feel No Pain, Stone Armor+, Unmovable+, Vicious+
+- Other (2): Ascender's Bane, Decay
+- Relics: Burning Blood, New Leaf, Sword of Jade, Horn Cleat, Pendulum, Miniature Cannon, Very Hot Cocoa, Tormentous Collar, Bag of Preparation, Anchor, Paper Phrog, Book of Five Rings, Fiddle, Anchor???, Strike Dummy???, Venerable Tea Set???, Lee's Waffle???, Gorget, Big Mushroom, Happy Flower, Bronze Scales, Red Skull
 
 </details>
 
@@ -223,13 +223,13 @@ Other sources of Strength overlap with Demon Form. Brimstone, which gives Streng
 <details>
 <summary>Example of a winning deck</summary>
 
-32 cards, 21 relics. Demon Form was taken on floor 15. Final bosses: Test Subject, then Aeonglass. Seed 1001763.
+29 cards, 14 relics. Demon Form was taken on floor 17. Final bosses: Test Subject, then Aeonglass. Seed 1002644.
 
-- Attacks (13): Bash, 3 Strike, Anger, Body Slam+, Cinder+, Fisticuffs, Mangle, Molten Fist+, Seeker Strike+, Spite, Uppercut+
-- Skills (8): Battle Trance, 2 Impervious, Infernal Blade, Rage, Shrug It Off, Shrug It Off+, Taunt+
-- Powers (10): Aggression, 3 Demon Form, Feel No Pain+, Inflame+, Juggernaut, Stone Armor, Stone Armor+, Unmovable
+- Attacks (12): Bash, 4 Strike, Anger+, Fight Me!, Iron Wave+, Sword Boomerang, Thrumming Hatchet, Thunderclap, Unrelenting+
+- Skills (9): Defend, Defend+, Colossus, Impervious+, Shrug It Off, 2 Shrug It Off+, 2 Taunt+
+- Powers (7): Aggression+, Demon Form+, Feel No Pain+, Inflame+, Stone Armor+, Unmovable+, Vicious+
 - Other (1): Ascender's Bane
-- Relics: Burning Blood, Golden Pearl, Bronze Scales, Shovel, White Star, War Paint, Petrified Toad, Lasting Candy, Bag of Preparation, Astrolabe, Pollinous Core, Mummified Hand, Pocketwatch, Amethyst Aubergine, Throwing Axe, Bag of Marbles, Gorget, Strawberry, Gremlin Horn, Red Skull, Chandelier
+- Relics: Burning Blood, New Leaf, Anchor, Frozen Egg, Bronze Scales, Book of Five Rings, Alchemical Coffer, Venerable Tea Set, Gorget, Reptile Trinket, Stone Calendar, Strawberry, Glitter, Centennial Puzzle
 
 </details>
 
@@ -268,13 +268,13 @@ Tungsten Rod does not work with this deck. It reduces every loss of HP by 1, so 
 <details>
 <summary>Example of a winning deck</summary>
 
-33 cards, 21 relics. Rupture was taken on floor 7. Final bosses: Test Subject, then Aeonglass. Seed 1002160.
+33 cards, 23 relics. Rupture was taken on floor 7. Final bosses: Test Subject, then Aeonglass. Seed 1000922.
 
-- Attacks (17): Bash, 6 Strike, Anger, Bully+, Dismantle, Feed, Fight Me!, Pommel Strike+, Stomp, 2 Twin Strike, Uppercut+
-- Skills (9): Defend, Brand, Expect a Fight, Infernal Blade+, Offering+, 2 Shrug It Off, Shrug It Off+, Taunt
-- Powers (6): Crimson Mantle+, Feel No Pain+, Inferno+, Rupture+, Stone Armor+, Unmovable
-- Other (1): Ascender's Bane
-- Relics: Burning Blood, Large Capsule, Bowler Hat, Bag of Preparation, Regal Pillow, Bag of Marbles, Stone Calendar, Amethyst Aubergine, Astrolabe, Lizard Tail, Pollinous Core, Blood Vial, Bellows, Razor Tooth, Lucky Fysh, Iron Club, Venerable Tea Set, Big Mushroom, Gremlin Horn, Pocketwatch, Pendulum
+- Attacks (19): Bash+, 4 Strike, Strike+, Bludgeon+, 2 Bully, Fisticuffs, Gunk Up+, Hemokinesis, Meteor Strike, 2 Rampage, Tear Asunder, Thunderclap+, Twin Strike, Uppercut+
+- Skills (9): 2 Defend+, Brand, Dark Shackles, Dominate, Expect a Fight+, Infernal Blade+, Shrug It Off, Tremble
+- Powers (3): Crimson Mantle+, Inflame, Rupture
+- Other (2): Ascender's Bane, Clumsy
+- Relics: Burning Blood, Fishing Rod, Gorget, Bag of Preparation, White Beast Statue, Red Mask, Radiant Pearl, Strike Dummy, Ripple Basin, Pendulum, Venerable Tea Set, War Paint, Crossbow, Happy Flower???, Anchor???, Orichalcum???, Venerable Tea Set???, Strike Dummy???, Pen Nib, Blood Vial, Oddly Smooth Stone, Tuning Fork, Happy Flower
 
 </details>
 
@@ -314,13 +314,13 @@ Collecting more Strikes does not raise the win rate. Not counting the starting S
 <details>
 <summary>Example of a winning deck</summary>
 
-34 cards, 17 relics. Perfected Strike was taken on floor 7. Final bosses: Queen, then Aeonglass. Seed 1000260.
+32 cards, 21 relics. Perfected Strike was taken on floor 2. Final bosses: Queen, then Aeonglass. Seed 1001161.
 
-- Attacks (14): Bash, 5 Strike, Beam Cell+, FTL, Fight Me!+, Fisticuffs, Perfected Strike, 2 Pommel Strike, Twin Strike
-- Skills (12): 3 Defend, 2 Colossus, Evil Eye+, Expect a Fight, 2 Shrug It Off, 3 Taunt
-- Powers (5): Aggression+, Echo Form, Hellraiser+, 2 Stone Armor+
-- Other (3): Ascender's Bane, 2 Clumsy
-- Relics: Burning Blood, Stone Humidifier, Ripple Basin, Meal Ticket, Potion Belt, Bag of Marbles, Pael's Legion, Strike Dummy, Strawberry, The Courier, Music Box, Meat on the Bone, Centennial Puzzle, Tiny Mailbox, Mighty Wings, Chandelier, Anchor
+- Attacks (13): Bash+, Bludgeon+, Feed, Iron Wave, Perfected Strike, 2 Pillage, 2 Pommel Strike, Spite, Stomp, Thunderclap, Twin Strike
+- Skills (9): Cascade+, Infernal Blade+, Panic Button, Production, Shrug It Off, Shrug It Off+, Stoke, Stoke+, Taunt
+- Powers (9): Crimson Mantle, Crimson Mantle+, Cruelty+, Hellraiser, Juggling, Pyre, Rupture+, Stone Armor+, Unmovable
+- Other (1): Ascender's Bane
+- Relics: Burning Blood, Large Capsule, Whetstone, Mummified Hand, Sword of Jade, Permafrost, Akabeko, Strawberry, Pandora's Box, Happy Flower, Anchor, Captain's Wheel, Strike Dummy, Meal Ticket, Paper Phrog, Iron Club, History Course, Planisphere, Bronze Scales, Mercury Hourglass, Demon Tongue
 
 </details>
 
@@ -345,26 +345,26 @@ The published model was run with 13 different key cards, on 300 seeds each. The 
 
 | Key card | Win rate | Without a key card | Key card in the final deck | Of these, with a synergy card |
 |---|---|---|---|---|
-| Barricade | 67% | 68% | 22% | 82% |
-| Body Slam | 67% | 72% | 83% | 95% |
-| Burning Pact | 67% | 69% | 22% | – |
-| Corruption | 69% | 70% | 1% | – |
-| Demon Form | 69% | 68% | 28% | 88% |
-| Dominate | 68% | 68% | 30% | 70% |
-| Feel No Pain | 67% | 70% | 56% | 78% |
-| Juggling | 66% | 68% | 51% | – |
-| Offering | 72% | 71% | 24% | 54% |
-| Perfected Strike | 67% | 69% | 85% | 87% |
-| Rupture | 66% | 70% | 50% | 50% |
-| Second Wind | 69% | 70% | 31% | – |
-| Vicious | 69% | 72% | 49% | 98% |
-| All 13 | 67.9% | 69.6% | 41% | 81% |
+| Barricade | 78% | 79% | 25% | 73% |
+| Body Slam | 75% | 80% | 88% | 91% |
+| Burning Pact | 78% | 79% | 44% | – |
+| Corruption | 80% | 80% | 0% | – |
+| Demon Form | 82% | 80% | 32% | 82% |
+| Dominate | 79% | 81% | 31% | 66% |
+| Feel No Pain | 77% | 81% | 60% | 75% |
+| Juggling | 75% | 78% | 60% | – |
+| Offering | 80% | 79% | 28% | 54% |
+| Perfected Strike | 75% | 75% | 84% | 79% |
+| Rupture | 72% | 80% | 56% | 31% |
+| Second Wind | 80% | 80% | 44% | – |
+| Vicious | 75% | 77% | 56% | 99% |
+| All 13 | 77.3% | 79.2% | 47% | 75% |
 
-Playing with a key card costs 1.7 points on average (±0.5). For a single card the standard error is up to 2.7 points, so most of the differences between cards are within the noise.
+Playing with a key card costs 1.9 points on average (±0.5). For a single card the standard error is up to 2.7 points, so most of the differences between cards are within the noise.
 
 - Rare cards such as Barricade and Demon Form are not offered in most runs.
 - Corruption is an Ancient card. It does not appear in rewards or shops and only comes from the relic Dusty Tome, which Darv offers. Break is similar and comes from Archaic Tooth, which Orobas offers.
-- The last column is the share of the decks with the key card that also have one of its synergy cards. These are the cards that [partners.json](../sts2_env/game/partners.json) lists for the key card. It lists none for Burning Pact, Corruption and Second Wind, and only relics for Juggling. The last row covers the nine other key cards. In decks that contain the same cards without a key card, the share is 76%.
+- The last column is the share of the decks with the key card that also have one of its synergy cards. These are the cards that [partners.json](../sts2_env/game/partners.json) lists for the key card. It lists none for Burning Pact, Corruption and Second Wind, and only relics for Juggling. The last row covers the nine other key cards. In decks that contain the same cards without a key card, the share is 80%. These decks probably have an advantage, because without a key card the agent takes such a card mainly when it already suits the deck.
 
 The per-run results are in [results/eval](../results/eval/key_cards_13x300_v115.jsonl.gz). To repeat the measurement (about 5 minutes on an RTX 4080 SUPER):
 
