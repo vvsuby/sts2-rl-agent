@@ -149,7 +149,7 @@ than *own*, the pair whose line gives the lowest cost at the use of *own* (the b
 
 2026-12-30 14:35, before any run of A-dev, of the pupil or of a test seed: **a further copy of the promised card is a card like any other.** A promise asks for one copy, but the mark stood on every copy on offer, and the 1,140M network
 took 92% of the 1,214 further copies (Body Slam 2.18 a deck, 1.17 without a promise). Now a card in a reward, a bundle or a shop has the mark only until the deck holds one; the card in the deck keeps it. The same 3,900 dev runs of 13 cards, played by the
-unchanged network: 34% of the further copies taken, 3,014 -> 3,048 wins (+0.87 +-0.28 points), the card in 46.8% of the final decks before and after, played in 14.6 instead of 15.6% of the fights. *steer* always meant the first copy only. In the training from 1,171M on.
+unchanged network: 34% of the further copies taken, 3,014 -> 3,048 wins (+0.87 +-0.28 points), the card in 46.8% of the final decks before and after, played in 14.6 instead of 15.6% of the fights. *steer* always meant the first copy only. In the training from 1,172M on.
 T1 to T5 and their limits stay as they are.
 
 2026-12-30 14:46, before any run of A-dev, of the pupil or of a test seed: **the final network is taught once more what goes with the promised card** (`scripts/teach_partners.py`, the lesson of 653M, strength 8), after its last look and before A-dev.

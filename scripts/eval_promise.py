@@ -15,7 +15,8 @@ Conditions (the card is named in all of them but "none"; in every one the networ
 Card i of the list plays the seeds with seed mod k = i mod k, k = seeds / per-card, so that all conditions of a card share seeds
 and every seed is used by about as many cards. Dev seeds are 1,000,000 + i; --base 2000000 = the pool for the last word, once.
 One line a run: won, floor, fights, how many of them saw each card played, every offer of the named card, the deck at the end.
-Engines: --engines 44 on a free GPU; --cpu plays in this process. OUT is written in parts of 20,000 runs; runs in it are not played again.
+Engines: --engines 44 on a free GPU; --cpu plays in this process. Two evaluations side by side, --part 0/2 and --part 1/2 with 40 engines and
+a file each, use the GPU better; the two files put together (cat) are the one file of a single evaluation, in another order. OUT is written in parts of 20,000 runs; runs in it are not played again.
 """
 import argparse
 import gzip
@@ -157,13 +158,15 @@ def main():
     ap.add_argument("--conds", default="none,own,on,off"), ap.add_argument("--cards", default="all")
     ap.add_argument("--seeds", default="0:4800"), ap.add_argument("--per-card", type=int, default=300)
     ap.add_argument("--base", type=int, default=1_000_000), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--cpu", action="store_true")
+    ap.add_argument("--part", default="0/1", help="i/n: only every n-th run, from run i on")
     a = ap.parse_args()
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)  # now, not behind an hour of runs
     import eval_rules as er
     os.environ["OPENBLAS_NUM_THREADS"] = "1"
     er.at_home(os.getcwd())
     done = {f"{r['seed']}|{r['card']}|{r['cond']}" for r in there(a.out)}
-    jobs, t = [j for j in jobs_of(a) if j not in done], time.time()
+    first, parts = map(int, a.part.split("/"))
+    jobs, t = [j for j in jobs_of(a)[first::parts] if j not in done], time.time()
     print(f"{len(jobs)} runs to play, {len(done)} there already", flush=True)
     n = bad = 0
     # in parts, so that a stop loses little; a gzip file may be written in parts
