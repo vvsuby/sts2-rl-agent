@@ -1,6 +1,7 @@
 # Promised cards: what will be measured, and what each outcome means
 
-Written 2026-12-28, before any of the runs below. A change after a run is listed at the end with its reason, never made silently.
+Written 2026-12-28, before any of the runs below. A change after a run is listed further down with its reason, never made silently.
+The [results](#results-2026-12-31) are at the end. T2 to T5 hold. T1, the main one, does not: steering is cheaper.
 
 **The claim to test.** In Slay the Spire 2 (Ironclad, Ascension 10, three acts, the game's own library, v0.115.0, corrected rules) one
 policy network takes any one of the 82 offerable cards as a commitment named before the run and builds most of the run on it; when to
@@ -161,3 +162,48 @@ Only the two rows of the mark change, so *none* and every run without a promise 
 the cards and relics that go with it (`sts2_env/game/partners.json`), *own* less every other condition (`promise_table.py --partners`, one standard error, seeds as clusters). It asks what steering cannot give: a higher score for one card
 fetches this card, and says nothing about the others. On A-dev: own less *steer:8:1* +0.132 +-0.008 a deck (5,220 runs), less *steer:16:1* +0.139 +-0.008, less *off* +0.143 +-0.008, less *on* +0.001 +-0.001. A-test is read the same way, and the number is
 reported whatever it is. T1 on A-dev was +0.48 [-0.05, +1.00]: at the same use the promise was not cheaper than steering. T1 to T5 and their limits stay as they are.
+
+## Results, 2026-12-31
+
+The final network is the last look of the training (1,290M decisions) with the lesson of 2026-12-30 14:46. A-test: 250,800 runs, no engine error; where the card never came, *own* and *on* agree in all
+21,831 runs. B-test: 98,400 runs, 3 engine errors.
+
+| Condition | Runs | Won | Wins against *none* [95%] | Use | Held at the end | Kept where it was possible |
+|---|---|---|---|---|---|---|
+| none | 4,800 | 81.3% | | 8.0% | 18.2% | |
+| own | 49,200 | 80.1% | −1.17 [−1.64, −0.68] | 20.3% | 52.1% | 94.6% |
+| on | 49,200 | 79.9% | −1.41 [−1.90, −0.92] | 21.0% | 54.9% | 99.7% |
+| off | 49,200 | 80.1% | −1.21 [−1.61, −0.82] | 20.3% | 51.7% | 93.8% |
+| steer:8:1 | 49,200 | 80.7% | −0.57 [−0.95, −0.18] | 20.0% | 47.2% | 85.7% |
+| steer:16:1 | 49,200 | 80.0% | −1.30 [−1.75, −0.85] | 23.5% | 51.7% | 93.8% |
+
+| Test | Outcome | |
+|---|---|---|
+| T1 | at the same use (20.3%) *own* costs 0.54 points more than steering [0.26, 0.82] | **steering is cheaper**; the words "cheaper than steering" go |
+| T2 | *own* is 0.14 points above the line [0.06, 0.21], shared p 0.001 | holds, but judging the moment is worth little |
+| T3 | *on* plays the card in 0.67% more of the fights than *off* [0.61, 0.73], at 0.20 points [−0.07, 0.46], shared p 0.001 | holds |
+| T4 | the 16 new cards gain 1.01 times as much as the trained ones [0.96, 1.06], shared p 0.001; the pupil's trained cards reach 98% of the gain they have in the final network | holds: an instruction it understands |
+| T5 | 81 of 82 cards, shared p 0.001; not CORRUPTION, which was never taken | holds |
+| Price | 1.17 points [0.68, 1.64] | holds (at most 3) |
+| Waiting | 0.13 points [−0.03, 0.30] in 22,114 runs | holds (at most 1) |
+
+**What goes with the card** (the tables of 2026-12-29 12:50 and 2026-12-30 22:53). Of 22,281 final decks with the promised card 48% hold at least one of its partners, of the decks that hold the same card without a promise 45%;
+0.65 and 0.59 partners a deck (+0.06 [+0.05, +0.07]), won 82 and 83%. On the runs whose final decks hold the card under both conditions, partners a deck, *own* less the other condition:
+
+| Less | Runs | Partners a deck |
+|---|---|---|
+| steer:8:1 | 20,941 | +0.139 ±0.004 |
+| steer:16:1 | 22,501 | +0.144 ±0.004 |
+| off | 22,511 | +0.141 ±0.004 |
+| on | 24,074 | −0.000 ±0.001 |
+
+So the promise brings them, not the judgement of when to take the card.
+
+**Card by card.** Eleven of the 82 surely cost wins (points, shrunk): Havoc 2.9, One-Two Punch 2.6, Blood Wall, Drum of Battle, Juggling and True Grit 2.3, Rampage and Taunt 2.2, Perfected Strike 2.0, Stomp 1.9, Pact's End 1.8.
+B-test, 13 cards with 2,400 runs each: *own* −1.41 [−1.89, −0.93], *on* −1.92 [−2.43, −1.42], *steer:8:1* −0.59 [−0.95, −0.20]. Every card is in [DECKS.md](DECKS.md).
+
+**Looked at afterwards, not planned.** With the card in as many final decks (*own* 52.1%, *steer:16:1* 51.7%) the two cost the same: *own* less *steer:16:1* +0.13 ±0.14 points (49,200 pairs). *steer:16:1* plays the card in more fights,
+because the second part of its rule asks for that.
+
+**What is left of the claim.** One network builds on any card named before the run, also on cards it was never told to use in training, for 1.2 points of win rate. Raising the score of the card in the finished network gets it played as often
+for about half of that. The higher score does not bring the cards that go with it; the promise does.
