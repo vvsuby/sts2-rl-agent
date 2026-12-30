@@ -1,5 +1,5 @@
-"""draw.py FONT.ttf FITS.json: all pictures of the front page and the deck guide, light and dark.
-FONT: Nanum Pen Script (SIL Open Font License); FITS: scripts/synergy.py --out. Card and relic names come from the installed game (STS2_CLI_DIR, see env.sh)."""
+"""draw.py FONT.ttf FITS.json TOGETHER.json: all pictures of the front page, the deck guide and the report, light and dark.
+FONT: Nanum Pen Script (SIL Open Font License); FITS: scripts/synergy.py --out; TOGETHER: scripts/together.py. Card and relic names come from the installed game (STS2_CLI_DIR, see env.sh)."""
 import json, os, re, sys
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
 from cards import DOODLE
@@ -44,7 +44,7 @@ def deck(key, fits, theme, hand, called):
             w, good = s * unit, s > 0; q = [(x0, y + 4), (x0 + w, y + 4), (x0 + w, y + 24), (x0, y + 24)]; c = "red" if good else "blue"; p.fill(q, c, 6.5, 2); p.stroke(q, c, 2, shake=.6, closed=True)
             p.text(x0 - 12 if good else x0 + 12, y + 23, called(k), 27, anchor="end" if good else "start"); p.text(x0 + w + (10 if good else -10), y + 23, f"{s:+.1f}", 27, c, "start" if good else "end"); y += 34
         y += 4
-    X, W, Y, H = 590, 330, 62, 235; kind = fits["keys"][key]["kind"]; p.text(X - 44, 34, KIND[key], 29); at = axis(p, X, Y, W, H, 30, 70, 10); most = max(v[0] for t in ("with", "without") for v in kind[t]); step = W / max(5, most)
+    X, W, Y, H = 590, 330, 62, 235; kind = fits["keys"][key]["kind"]; p.text(X - 44, 34, KIND[key], 29); rates = [v[1] for t in ("with", "without") for v in kind[t]]; at = axis(p, X, Y, W, H, int(min(rates) // 10) * 10, -int(-max(rates) // 10) * 10, 10); most = max(v[0] for t in ("with", "without") for v in kind[t]); step = W / max(5, most)
     for v in range(0, most + 1): p.text(X + v * step, Y + H + 27, f"{v}" + ("+" if v == 9 else ""), 24, "grey", "middle", .5)
     p.text(X + W, Y + H + 56, "number in the deck", 24, "grey", "end")
     for t, c in (("without", "blue"), ("with", "red")):
@@ -56,17 +56,27 @@ def title(theme, hand):
     w = p.text(60, 112, a, 104); p.stroke([(62, 132), (60 + w * .5, 126), (64 + w, 131)], "red", 5, curve=True); p.text(66, 190, b, 45); x = 84 + hand.width(b, 45); p.arrow([(x, 177), (x + 40, 172), (x + 74, 192), (x + 82, 224)], "red", 4, 16); return p
 
 LOOKS = [(3.65, 34.7), (3.9, 44.2), (4.15, 46.0), (4.4, 49.3), (4.65, 53.7), (4.9, 54.4), (5.15, 58.1), (5.3, 58.2), (5.4, 58.8), (5.51, 64.5), (5.9, 67.3), (6.15, 67.6), (6.4, 69.4), (6.65, 69.4), (6.9, 69.8), (7.15, 70.6), (7.4, 71.7), (7.65, 73.5), (7.9, 72.9), (8.15, 73.3),
-         (8.4, 74.2), (8.65, 73.8), (8.9, 75.4), (9.15, 75.6), (9.4, 76.8), (9.65, 77.0), (9.9, 76.8), (10.15, 76.4), (10.4, 78.0), (10.65, 78.8), (10.9, 78.4), (11.15, 78.4), (11.4, 79.3)]  # 100 million steps, % of the same 4,800 runs won (docs/EXPERIMENTS.md); up to the model in models/
+         (8.4, 74.2), (8.65, 73.8), (8.9, 75.4), (9.15, 75.6), (9.4, 76.8), (9.65, 77.0), (9.9, 76.8), (10.15, 76.4), (10.4, 78.0), (10.65, 78.8), (10.9, 78.4), (11.15, 78.4), (11.4, 79.3), (11.65, 78.9), (11.9, 78.7), (12.15, 81.1), (12.4, 80.5), (12.65, 79.6), (12.9, 81.0)]  # 100 million steps, % of the same 4,800 runs won (docs/EXPERIMENTS.md); up to the model in models/
 def steps(p, X, Y, W, H):
     """x scale of the training steps; gives back the function 100 million steps -> place"""
-    x = lambda v: X + 26 + (v - 3.6) / 8 * (W - 50)
-    for v in range(4, 12, 2): p.text(x(v), Y + H + 34, f"{v}00M", 28, "grey", "middle"); p.line(x(v), Y + H - 4, x(v), Y + H + 6, "grey", 2)
+    x = lambda v: X + 26 + (v - 3.6) / 9.4 * (W - 50)
+    for v in range(4, 14, 2): p.text(x(v), Y + H + 34, f"{v}00M", 28, "grey", "middle"); p.line(x(v), Y + H - 4, x(v), Y + H + 6, "grey", 2)
     p.text(X + W, Y + H + 66, "training steps", 27, "grey", "end"); return x
 def curve(theme, hand):
     p = Sheet(960, 440, theme, hand, 11, "Win rate by training steps: " + ", ".join(f"{a * 100:.0f}M {b}%" for a, b in LOOKS)); X, Y, W, H = 84, 40, 820, 320; at = axis(p, X, Y, W, H, 30, 90, 10); x = steps(p, X, Y, W, H)
     d = [(x(a), at(b)) for a, b in LOOKS]; p.stroke(d, "red", 3.6, shake=.5); [p.circle(*q, 3.8, "red", 3) for q in d]
     for i, dx, dy in ((0, 14, 22), (3, 14, 26), (9, 12, 30), (-1, -6, -22)): p.text(d[i][0] + dx, d[i][1] + dy, f"{LOOKS[i][1]}%", 31, "red", "middle" if i < 0 else "start")
     p.text(x(3.8), at(83.6), "average of four models, event training", 28); p.arrow([(x(5.25), at(81.3)), (x(5.36), at(74)), (x(5.49), at(66.6))], width=2.4, head=10); return p
+
+PAIRS = (("Rupture + Crimson Mantle", "red"), ("Feel No Pain + Stoke", "blue"), ("Hellraiser + Perfected Strike", "black"))
+def together(data, theme, hand):
+    """how often two cards stand in one deck against chance, by training steps (scripts/together.py)"""
+    looks = [(int(m) / 100, v) for m, v in data["looks"].items()]; near = next(k for k in looks[0][1] if "between" in k)
+    p = Sheet(960, 452, theme, hand, 23, "How often two cards are in the same deck, compared with chance, by training steps: " + "; ".join(f"{n} {looks[0][1][n]:.1f} at {looks[0][0] * 100:.0f}M, {looks[-1][1][n]:.1f} at {looks[-1][0] * 100:.0f}M" for n, _ in PAIRS)); X, Y, W, H = 84, 62, 570, 310
+    p.text(X - 44, 30, "decks with both cards, compared with chance", 29); at = axis(p, X, Y, W, H, 0, 3, 1, "x"); x = steps(p, X, Y, W, H)
+    p.stroke([(x(a), at(v[near])) for a, v in looks], "grey", 3, shake=.3); p.text(X + W + 14, at(1) + 9, "unrelated cards", 27, "grey")
+    for n, c in PAIRS: d = [(x(a), at(v[n])) for a, v in looks]; p.stroke(d, c, 3.4, shake=.4); [p.circle(*q, 3.2, c, 2.6) for q in d]; p.text(X + W + 14, d[-1][1] + 9, n, 27, c)
+    return p
 
 NOTES = ((("wins with any deck",), 2, 90, "grey", "start"), (("wins with Rupture",), 2, 15, "blue", "start"),
          (("Rupture was on offer,", "the player took Taunt"), 20, 14, "red", "start"), (("Brand would", "have doubled", "the chance"), 48, 92, "red", "end"))
@@ -94,9 +104,9 @@ def table(key, fits, called):
 
 if __name__ == "__main__":
     hand = Hand(sys.argv[1]); fits = json.load(open(sys.argv[2], encoding="utf-8")); names = {k: json.load(open(f"{os.environ['STS2_CLI_DIR']}/localization_eng/{k}.json", encoding="utf-8-sig")) for k in ("cards", "relics")}
-    called = lambda k: names["relics"][k[2:] + ".title"] if k[:2] == "R:" else names["cards"][k + ".title"]
+    called = lambda k: names["relics"][k[2:] + ".title"] if k[:2] == "R:" else names["cards"][k + ".title"]; data = json.load(open(sys.argv[3], encoding="utf-8"))
     for t in ("light", "dark"):
-        title(t, hand).save(f"{HERE}/title_{t}.svg"); curve(t, hand).save(f"{HERE}/curve_{t}.svg")
+        title(t, hand).save(f"{HERE}/title_{t}.svg"); curve(t, hand).save(f"{HERE}/curve_{t}.svg"); together(data, t, hand).save(f"{HERE}/together_{t}.svg")
         with open(f"{HERE}/../../examples/rupture_review.json", encoding="utf-8") as f: review(json.load(f), NOTES, "Key card Rupture, lost on floor 48", t, hand).save(f"{HERE}/review_{t}.svg")
         for k in CARD: card(k, t, hand).save(f"{HERE}/card_{k.lower()}_{t}.svg"); deck(k, fits, t, hand, called).save(f"{HERE}/deck_{k.lower()}_{t}.svg")
     page = os.path.join(HERE, "..", "DECKS.md")
