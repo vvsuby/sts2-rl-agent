@@ -85,7 +85,7 @@ comes from the global token.
 ## Setup (Windows, Git Bash)
 
 ```bash
-git clone https://github.com/vvsuby/sts2-rl-agent.git && cd sts2-rl-agent
+git clone https://github.com/vvsuby/spire-buildaround.git && cd spire-buildaround
 py -3.12 -m venv .venv && .venv/Scripts/python -m pip install -r requirements-train.txt \
     --extra-index-url https://download.pytorch.org/whl/cu132
 .venv/Scripts/python -m pip install -e . --no-deps

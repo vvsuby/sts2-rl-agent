@@ -10,9 +10,9 @@
   <a href="docs/DECKS.md#perfected-strike"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/card_perfected_strike_dark.svg"><img src="docs/art/card_perfected_strike_light.svg" alt="Perfected Strike" width="128"></picture></a>
 </p>
 
-# sts2-rl-agent
+# Spire Buildaround
 
-A reinforcement learning agent for [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) that can be told which card to build its deck around.
+A reinforcement learning agent for [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) that builds its deck around a card you choose.
 
 The agent plays complete Ironclad runs at Ascension 10. One transformer makes every decision, in combat and outside it. It is trained with PPO on the game's own code, which runs headlessly through [sts2-cli](https://github.com/wuhao21/sts2-cli). The trained model is included in this repository.
 
@@ -78,7 +78,7 @@ Requirements:
 - An NVIDIA GPU for evaluation and training. Single runs also work on the CPU.
 
 ```bash
-git clone https://github.com/vvsuby/sts2-rl-agent && cd sts2-rl-agent
+git clone https://github.com/vvsuby/spire-buildaround && cd spire-buildaround
 py -3.12 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements-train.txt \
   --extra-index-url https://download.pytorch.org/whl/cu132
