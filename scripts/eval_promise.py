@@ -59,7 +59,7 @@ def run(jobs, asc, rules, think):
     from sts2_env.game.entities import COMMIT, hid
     from sts2_env.game.env import STS2GameEnv
     from sts2_env.game.rollout_worker import THEMES
-    env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
+    env = STS2GameEnv(ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
                       stall_turns=int(os.environ.get("STS2_STALL", 0)))
     job = next(jobs, None)
     while job is not None:

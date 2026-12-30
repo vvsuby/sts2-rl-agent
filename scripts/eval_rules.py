@@ -88,7 +88,7 @@ def play(seeds, asc, rules, think, search=None):
     """Greedy runs of *seeds* (an iterator; a path is a boss save to start from), one result each; think(env, e) = (the
     logits of the candidates, the value). search: scripts/eval_search.py's settings."""
     from sts2_env.game.env import STS2GameEnv
-    env = STS2GameEnv(character_id="Ironclad", ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
+    env = STS2GameEnv(ascension_level=asc, max_acts=3, reuse_engine=True, flat_obs=False,
                       stall_turns=int(os.environ.get("STS2_STALL", 0)),  # 20 for young networks (env._no_progress)
                       **({"reward_shaping": True, "rewards": search["rewards"]} if search else {}))
     if search:

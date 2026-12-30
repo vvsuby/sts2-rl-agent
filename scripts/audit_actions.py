@@ -114,7 +114,7 @@ def worker(job):
     from sts2_env.game.env import STS2GameEnv
     from sts2_env.game.entity_model import collate
     model = load(ckpt).eval()
-    env = STS2GameEnv(character_id="Ironclad", ascension_level=10, max_acts=3, reuse_engine=True)
+    env = STS2GameEnv(ascension_level=10, max_acts=3, reuse_engine=True)
     reasons = Counter()
     orig = env._note_fallback
     where = lambda: (env._state or {}).get("event_name") or (env._state or {}).get("decision")  # which event threw

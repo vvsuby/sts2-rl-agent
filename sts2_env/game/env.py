@@ -345,7 +345,7 @@ class STS2GameEnv(gymnasium.Env):
 
     def __init__(
         self,
-        character_id: str = "Ironclad",
+        character_id: str = os.environ.get("STS2_CHARACTER", "Ironclad"),
         ascension_level: int = 0,
         max_steps: int = R.DEFAULT_MAX_STEPS,
         max_combat_turns: int = R.DEFAULT_MAX_COMBAT_TURNS,

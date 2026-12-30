@@ -20,13 +20,15 @@ T_MAX, C_MAX = 512, 256  # tokens / candidates a shared row holds: the largest s
 _TOK = ("tok_type", "tok_id", "tok_slot", "tok_id2", "tok_stat", "tok_stat_val")
 _CAND = ("cand_kind", "cand_src", "cand_tgt", "cand_num", "cand_flag")
 # Never a commitment: the starting cards, and two pool cards the engine never dealt in 85,740 training runs (12-22).
-COMMIT_SKIP = {"STRIKE_IRONCLAD", "DEFEND_IRONCLAD", "BASH", "DEMONIC_SHIELD", "TANK"}
+COMMIT_SKIP = {"STRIKE_IRONCLAD", "DEFEND_IRONCLAD", "BASH", "DEMONIC_SHIELD", "TANK",
+               "STRIKE_SILENT", "DEFEND_SILENT", "NEUTRALIZE", "SURVIVOR", "FLANKING", "SNEAKY"}  # ... the last two of each: several players only
 
 
-def commit_pool() -> tuple[str, ...]:
-    """Cards a training run can be committed to: the Ironclad pool, as the engine names them ("RUPTURE")."""
-    from sts2_env.core.card_pools import IRONCLAD_CARD_POOL
-    names = (c.name[:-len("_CARD")] if c.name.endswith("_CARD") else c.name for c in IRONCLAD_CARD_POOL)
+def commit_pool(character: str | None = None) -> tuple[str, ...]:
+    """Cards a training run can be committed to: the character's pool, as the engine names them ("RUPTURE")."""
+    from sts2_env.core import card_pools
+    pool = getattr(card_pools, (character or os.environ.get("STS2_CHARACTER", "Ironclad")).upper() + "_CARD_POOL")
+    names = (c.name[:-len("_CARD")] if c.name.endswith("_CARD") else c.name for c in pool)
     return tuple(n for n in names if n not in COMMIT_SKIP)
 
 
@@ -332,7 +334,7 @@ def worker(conn, env_kwargs: dict, seed: int, seed_min: int, shared=None) -> Non
     commit_frac = env_kwargs.pop("commit_frac", 0.0)  # train_entity --commit-frac: share of fresh runs with a commitment
     commit_start = env_kwargs.pop("commit_start", 0.5)  # ... of those, the share that starts with the cards in its deck
     theme_frac = env_kwargs.pop("theme_frac", 0.0)  # train_entity --theme-frac: share of fresh runs that start with cards of one theme
-    pool = commit_pool() if commit_frac or theme_frac else ()
+    pool = commit_pool(env_kwargs.get("character_id")) if commit_frac or theme_frac else ()
     hold_out = frozenset(filter(None, os.environ.get("STS2_HOLD_OUT", "").split(",")))
     assert not commit_frac or hold_out <= set(pool), hold_out - set(pool)
     if deck_log:

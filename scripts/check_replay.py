@@ -3,7 +3,7 @@ handoff of that day: a Strike after Soldier's Stew was announced with 6 damage a
 
     STS2_CLI_DIR=<engine> STS2_DOTNET=<.NET 9 dotnet.exe> python scripts/check_replay.py [SAVE of a run with Glam or Spiral cards ...]
 
-Every Ironclad card is played once alone and once after a Duplicator: what the network is told (_forecast: damage to the target, block)
+Every Ironclad card (STS2_CHARACTER=Silent: every card of the Silent) is played once alone and once after a Duplicator: what the network is told (_forecast: damage to the target, block)
 against what happens. Then Soldier's Stew, Throwing Axe (the first card of a fight), One-Two Punch (attacks only), Headbutt, and with
 saves: an enchanted card repeats as long as it says so (Glam once a fight, Spiral always)."""
 import logging, os, sys
@@ -20,7 +20,7 @@ bad = []
 
 
 def fight(deck, potions=(), relics=(), seed="REPLAY1"):
-    g.request({"cmd": "start_run", "character": "Ironclad", "seed": seed, "ascension": 0})
+    g.request({"cmd": "start_run", "character": os.environ.get("STS2_CHARACTER", "Ironclad"), "seed": seed, "ascension": 0})
     g.request({"cmd": "set_player", "hp": 300, "max_hp": 300, "potions": list(potions), "deck": list(deck)})
     for r in relics:
         g.request({"cmd": "obtain_relic", "relic": r})
