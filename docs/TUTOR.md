@@ -6,6 +6,8 @@
 
 The game writes a record of every finished run to `%APPDATA%\SlayTheSpire2\steam\<id>\profile1\saves\history\*.run`. The record lists what changed on each floor: cards, relics and potions gained, used or removed, HP, gold, the rooms, the cards offered and the one taken. It does not contain the moves of a fight, the map beyond the route, the goods of a shop, or the counters of relics.
 
+The game also keeps the newest 100 records in the Steam Cloud, and Steam copies them to every PC on which the game is installed. The script reads this copy too (`<Steam>\userdata\<id>\2868840\remote\profile1\saves\history`), so runs from a Steam Deck can be reviewed without moving any files.
+
 From this the script rebuilds deck, relics, potions, HP and gold after every floor.
 
 ## Choices

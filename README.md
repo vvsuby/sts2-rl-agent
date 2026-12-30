@@ -133,7 +133,7 @@ To check the installation, run the tests, which takes a few minutes:
 .venv/Scripts/python scripts/review.py last --card Rupture
 ```
 
-`last` is the newest single-player Ironclad run in the game's folder. The path of any other `.run` file works as well; [`examples/rupture.run`](examples/rupture.run) is one to try. The review is written to `output/reviews` as an HTML page. For a run that reached Act 3 it takes about 15 minutes on an RTX 4080 SUPER with `--engines 72`, which needs 32 GB of memory.
+`last` is your newest single-player Ironclad run. Runs from a Steam Deck or another PC are found as well once Steam has copied them to this PC. The path of any other `.run` file works as well; [`examples/rupture.run`](examples/rupture.run) is one to try. The review is written to `output/reviews` as an HTML page. For a run that reached Act 3 it takes about 15 minutes on an RTX 4080 SUPER with `--engines 72`, which needs 32 GB of memory.
 
 | Option | Meaning |
 |---|---|
@@ -148,7 +148,7 @@ To check the installation, run the tests, which takes a few minutes:
 .venv/Scripts/python scripts/habits.py
 ```
 
-This looks at all Ironclad runs at Ascension 10 in the game's folder. The page `output/reviews/habits.html` shows in which rooms the chance to win went down, which cards you take or pass over too often, and how your fights compare with the agent's. With `--engines 72`, plan for about an hour for 90 runs.
+This looks at all your Ironclad runs at Ascension 10. The page `output/reviews/habits.html` shows in which rooms the chance to win went down, which cards you take or pass over too often, and how your fights compare with the agent's. With `--engines 72`, plan for about an hour for 90 runs.
 
 ### Play a run
 

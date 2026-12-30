@@ -240,7 +240,7 @@ def page(rooms: list[dict], cards: dict, foes: list[dict], runs: int, ascension:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("runs", nargs="*", default=[HISTORY], help=".run files or folders of them"), ap.add_argument("--ascension", type=int, default=10)
+    ap.add_argument("runs", nargs="*", default=HISTORY, help=".run files or folders of them"), ap.add_argument("--ascension", type=int, default=10)
     ap.add_argument("--worlds", type=int, default=12, help="runs for each card compared"), ap.add_argument("--tries", type=int, default=12, help="runs after each floor and tries of each fight")
     ap.add_argument("--ckpt", default="models/ironclad_a10.pt"), ap.add_argument("--engines", type=int, default=44), ap.add_argument("--out", default="output/reviews"), ap.add_argument("--study"), ap.add_argument("--no-rooms", action="store_true", help="leave out the rooms, the longest part")
     a = ap.parse_args()

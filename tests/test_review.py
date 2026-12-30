@@ -8,7 +8,7 @@ from collections import Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "scripts"), ROOT]
 from habits import habits, weak_spots, where  # noqa: E402
-from review import fights, history, page, playable, review, rewards, verdict  # noqa: E402
+from review import fights, history, page, playable, recorded, review, rewards, verdict  # noqa: E402
 
 with open(os.path.join(ROOT, "examples", "rupture.run"), encoding="utf-8") as f:
     RUN = json.load(f)
@@ -20,6 +20,15 @@ def test_the_last_state_is_the_final_deck():
     assert cards(last["deck"]) == cards(player["deck"])
     assert Counter(r["id"] for r in last["relics"]) == Counter(r["id"] for r in player["relics"])
     assert sorted(last["potions"]) == sorted(p["id"] for p in player["potions"])
+
+
+def test_a_run_that_lies_in_two_places_comes_once(tmp_path):
+    for place, names in (("game", "12"), ("cloud", "23")):
+        (tmp_path / place).mkdir()
+        for n in names:
+            (tmp_path / place / f"{n}.run").write_text(json.dumps(RUN), encoding="utf-8")
+    found = [os.path.relpath(p, tmp_path) for p, _ in recorded([str(tmp_path / "game"), str(tmp_path / "cloud")])]
+    assert found == [os.path.join("cloud", "3.run"), os.path.join("game", "2.run"), os.path.join("game", "1.run")]
 
 
 def test_weak_spots():
