@@ -16,9 +16,9 @@ You name your *key card*, the card the deck was meant to be built around. The tu
 
 The agent is a neural network trained on the game's own code, which runs without graphics through [sts2-cli](https://github.com/wuhao21/sts2-cli). It can also [play by itself](#play-a-run), with or without a key card. The trained model is included in this repository.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/review_dark.svg"><img src="docs/art/review_light.svg" alt="Review of a run with Rupture as the key card, lost on floor 48: the chance to win after every floor, with any deck and with Rupture in the deck. Three choices are marked in red: Taunt instead of Rupture on floor 20, an upgrade on floor 42, and Expect a Fight instead of Brand on floor 43" width="860"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/review_dark.svg"><img src="docs/art/review_light.svg" alt="Review of a run with Rupture as the key card, lost on floor 48: the chance to win after every floor, with any deck and with Rupture in the deck. Two choices are marked in red: Taunt instead of Rupture on floor 20 and Expect a Fight instead of Brand on floor 43" width="860"></picture>
 
-*Review of [`examples/rupture.run`](examples/rupture.run), a run of an earlier version of the agent with Rupture as the key card. Rupture was offered once, on floor 20, and passed over for Taunt. By wins alone that was no mistake: the agent wins 88% of the runs after Taunt and 85% after Rupture. But after Taunt it wins only 33% with Rupture in the deck. The red lines show how far the better option would have led.*
+*Review of [`examples/rupture.run`](examples/rupture.run), a run of an earlier version of the agent with Rupture as the key card. Rupture was offered once, on floor 20, and passed over for Taunt. By wins alone that was no mistake: the agent wins 86% of the runs after Taunt and 83% after Rupture. But after Taunt it wins only 31% with Rupture in the deck. The red lines show how far the better option would have led.*
 
 A review contains
 
@@ -89,7 +89,7 @@ To check the installation, run the tests, which takes a few minutes:
 `last` is your newest single-player Ironclad run, whether it was finished or abandoned. Only the first profile of the game is read. Runs from a Steam Deck or another PC are found as well once Steam has copied them to this PC. The path of any other `.run` file works too; [`examples/rupture.run`](examples/rupture.run) is one to try. The review is written to `output/reviews` as an HTML page:
 
 <p align="center">
-  <img src="docs/art/review_page.png" alt="Part of a review page. Floor 20: Rupture, the key card, 85%, Molten Fist+ 37%, no card 37%, Taunt, which was taken, 33%. Rupture would have been better by 52 points. Floor 43: Brand 44%, Infernal Blade 27%, no card 27%, Expect a Fight, which was taken, 22%. Brand would have been better by 22 points" width="640">
+  <img src="docs/art/review_page.png" alt="Part of a review page. Floor 20: Rupture, the key card, 83%, no card 42%, Molten Fist+ 40%, Taunt, which was taken, 31%. Rupture would have been better by 52 points. Floor 43: Brand 38%, Infernal Blade 32%, no card 28%, Expect a Fight, which was taken, 20%. Brand would have been better by 17 points" width="640">
 </p>
 
 *Part of the page for `examples/rupture.run`. The numbers on the right are the probabilities with which the agent would have chosen each option.*

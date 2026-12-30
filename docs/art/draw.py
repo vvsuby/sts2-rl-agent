@@ -79,7 +79,7 @@ def together(data, theme, hand):
     return p
 
 NOTES = ((("wins with any deck",), 2, 90, "grey", "start"), (("wins with Rupture",), 2, 15, "blue", "start"),
-         (("Rupture was on offer,", "the player took Taunt"), 20, 14, "red", "start"), (("Brand would", "have doubled", "the chance"), 48, 92, "red", "end"))
+         (("Rupture was on offer,", "the player took Taunt"), 20, 11, "red", "start"), (("Brand would have", "nearly doubled", "the chance"), 48, 92, "red", "end"))
 def review(res, notes, name, theme, hand):
     """A reviewed run (the .json that scripts/review.py writes): the chance to win after every floor, grey with any deck, blue with the key card in it. The costly
     places are marked in red the way a teacher corrects a page, up to where the better way would have led. notes: ((words, floor, share, ink, anchor), ...)"""
