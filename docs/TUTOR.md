@@ -12,7 +12,7 @@ From this the script rebuilds deck, relics, potions, HP and gold after every flo
 
 ## Choices
 
-Three kinds of choices are judged: card rewards, the relics an ancient offers at the start of each act, and what was done at a rest site.
+Three kinds of choices are judged: card rewards, the relics an Ancient offers at the start of each act, and what was done at a rest site.
 
 1. The state before the choice is put into a save of a run that has not been played yet, at the start of the same act. Its map gets the kinds of rooms the player went through and those that were still ahead. Everything else is new: enemies, events, rewards and the dice.
 2. For every option, the agent finishes the run. All options are played in the same worlds, that is with the same map, enemies and random numbers.
@@ -21,13 +21,13 @@ Three kinds of choices are judged: card rewards, the relics an ancient offers at
 
 A choice is called costly if the alternative is at least 3 points better and the difference is more than 3 times its standard error. One point is one percent of the runs.
 
-The relics of an ancient are obtained anew in the engine, also the one the player took, and the agent makes the choices that come with them, such as the cards to remove. At a rest site the recorded result is compared with resting and with the upgrade the agent prefers.
+The relics of an Ancient are obtained anew in the engine, also the one the player took, and the agent makes the choices that come with them, such as the cards to remove. At a rest site the recorded result is compared with resting and with the upgrade the agent prefers.
 
 ## Fights
 
 The agent plays each fight 60 times from the state before it, against the same enemies, and the HP it has left is compared with the player's.
 
-Where the agent keeps clearly more HP or potions, the run is finished many times from the player's state after the fight, and as often with the HP and potions the agent had left. The difference is what the fight cost. The fight that ended the run cost everything the agent still wins from the state before it.
+Where the agent keeps clearly more HP or potions, the run is finished many times from the player's state after the fight, and as often with the HP and potions the agent had left. The difference is what the fight cost. For the fight that ended the run, the cost is the agent's whole remaining chance from the state before it.
 
 A fight can go badly by bad luck alone. It is only called costly if fewer than one in ten of the agent's tries ended as badly, with a potion counted as 5 HP. If more of them did, the page still shows the cost, but says that a hard fight or bad luck is a likelier reason than a mistake.
 
@@ -59,7 +59,7 @@ The agent played 288 runs while the true save after every floor was kept. From o
 
 ### Advice with and without the key card
 
-Two weaker networks from earlier in the training played as students, 1,200 runs each time, with 12 different key cards. A stronger network advised them on card rewards and in shops, and they followed the advice. Without knowing the key card, the advice made the students win more often but took their deck away. With the key card, they won almost as often and kept the deck.
+Two weaker networks from earlier in the training played as students, 1,200 runs each time, with 12 different key cards. A stronger network advised them on card rewards and in shops, and they followed the advice. Advice that did not know the key card made the students win more often, but the card was in fewer of their final decks (12 to 14% instead of 23%). With advice that knew it, they won slightly less often than that, but the card was in 43 to 47% of the final decks, and they won with it more than twice as often.
 
 | Student | Advice | Runs won | Key card in the final deck | Won with the key card |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@ Two weaker networks from earlier in the training played as students, 1,200 runs 
 | | without the key card | 37.3% | 13.5% | 6.1% |
 | | with the key card | 35.7% | 46.8% | 16.7% |
 
-The standard error of the differences in runs won is 1.3 to 1.5 points. `scripts/coach.py` runs this experiment. Both checks used the network at 1,140 million steps.
+The standard error of the differences in runs won is 1.3 to 1.5 points. `scripts/coach.py` runs this experiment. Both checks used the network at 1,140 million steps. Their raw data is not part of this repository; the scripts repeat them.
 
 ### Verdicts
 

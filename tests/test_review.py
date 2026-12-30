@@ -82,7 +82,7 @@ def test_planted_mistakes_are_found():
     res = review(RUN, "RUPTURE", agent(card, fight), first=60, again=900, say=lambda s: None)
     found = {o["floor"] for o in res["choices"] + res["fights"] if verdict(o) == "costly"}
     assert found == {card, fight} | ({len(states)} if not RUN["win"] else set())
-    assert "Rupture deck" in page(res) and f"Floor {card}<" in page(res)
+    assert "Key card Rupture, " in page(res) and f"Floor {card}<" in page(res)
 
 
 def test_floors_the_engine_cannot_play_are_left_out():
@@ -90,7 +90,7 @@ def test_floors_the_engine_cannot_play_are_left_out():
     broken = {rewards(states)[3]["floor"], fights(states)[5]["floor"], len(states) - 1}
     res = review(RUN, "RUPTURE", agent(broken=broken), first=20, again=90, say=lambda s: None)
     assert res["errors"] >= 20 * len(broken) and not broken & {o["floor"] for o in res["choices"] + res["fights"]}
-    assert res["fights"][-1]["floor"] == len(states) and res["fights"][-1]["gap"] and "Rupture deck" in page(res)
+    assert res["fights"][-1]["floor"] == len(states) and res["fights"][-1]["gap"] and "Key card Rupture, " in page(res)
 
 
 def test_the_last_fight_costs_wins_with_the_key_card():

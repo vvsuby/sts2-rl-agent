@@ -1,8 +1,8 @@
-# Entity token policy: behaviour cloning, PPO teacher, distilled student
+# Observations, network and training
 
-A small policy for full Ironclad runs on the real game engine
-([GAME_BACKEND.md](GAME_BACKEND.md)), built so a home GPU (RTX 3060/4060) can
-train and run the deployed model:
+A network for full Ironclad runs on the real game engine ([GAME_BACKEND.md](GAME_BACKEND.md)). The published model is the larger of two
+sizes, called the teacher here: 11.5 million parameters, started from the imitation of human runs and then trained with PPO. The
+smaller student learns from it, so that a home GPU (RTX 3060/4060) can train and run it. It is not published.
 
 1. **Behaviour cloning** on verified human replays (Spire Codex, v0.111.0 and
    v0.111.1, no console commands, no gameplay mods, single player).
@@ -233,7 +233,7 @@ The parameter counts, samples and speeds of this table are those of that day; [E
 | Check | Result |
 |---|---|
 | Fresh engine from `setup_sts2_cli.sh` | `test_game_backend.py` + `test_entity_policy.py`: 63 passed in 57 s |
-| BC data | 10,114 samples from 46 runs (41 gave samples; followed to the end by the engine: 3 of 46, measured 2026-12-24) |
+| BC data | 10,114 samples from 46 runs (41 gave samples; the corrected engine follows 36 of the 46 to the end) |
 | BC student | best validation accuracy 0.553 (371 samples) after ~5 epochs, overfits later |
 | BC student, A10 Ironclad, 4 runs | floors 12, 6, 7, 14 (mean 9.75), no wins, no engine errors |
 | PPO, 16 engines | ~300 decisions/s including updates |

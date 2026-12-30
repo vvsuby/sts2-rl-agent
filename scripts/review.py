@@ -514,12 +514,12 @@ def verdict(o: dict) -> str:
 
 # ---------------------------------------------------------------- the page
 
-TEXT = {"lang": "en", "won": "won", "lost": "lost", "title": "{result} on floor {floors}", "with": "{card} deck, ", "none": "No card",
+TEXT = {"lang": "en", "won": "won", "lost": "lost", "title": "{result} on floor {floors}", "with": "Key card {card}, ", "none": "No card",
         "summary": "{k} of {n} choices and {l} of {m} fights cost the run a clear part of its chances.", "summary_luck": "{h} more fights did too, but the agent often ends them as badly.",
         "about": "Ironclad, Ascension {ascension}, played on {build}.",
         "curve": "Chance to win", "curve2": "How often the agent still wins the run from the state after each floor. Red: the choices and fights that cost the most, up to where the better way would have led.", "curve3": "Dashed: how often it wins with {card} in the deck.",
         "floor": "Floor {floor}", "monster": "Fight", "elite": "Elite", "boss": "Boss", "unknown": "Fight", "ancient": "Ancient", "rest_site": "Rest site", "HEAL": "Rest", "SMITH": "Upgrade {card}", "state": "HP {hp}/{max_hp}, {size} cards",
-        "taken": "taken", "agent": "agent {p:.0%}", "synergy": "synergy", "key": "key card", "worst": "What cost the most", "cards": "Card rewards", "fights": "Fights", "ancients": "Relics from the ancients", "rests": "Rest sites",
+        "taken": "taken", "agent": "agent {p:.0%}", "synergy": "synergy", "key": "key card", "worst": "What cost the most", "cards": "Card rewards", "fights": "Fights", "ancients": "Relics from the Ancients", "rests": "Rest sites",
         "say_costly": "{best} would have been better by {d:.0f} points (±{e:.0f}).", "say_close": "{best} may have been better: {d:+.0f} points (±{e:.0f}), within the noise.",
         "say_fine": "No other choice did better.", "wins": "Share of runs won", "wins_with": "Share of runs won with {card}",
         "fight": "HP {hp} before, {after} after. The agent keeps {agent:.0f} on average.", "fight_worse": "{as_bad:.0%} of its {runs} tries ended as badly.", "fight_potions": "Potions left: {potions}, agent {agent_potions:.1f}.", "fight_dead": "HP {hp} before. The agent survives {s:.0%} of its {runs} tries.",

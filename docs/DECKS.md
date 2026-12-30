@@ -2,7 +2,7 @@
 
 Six common Ironclad decks, their key cards, and the cards and relics that have synergy with them. The selection of decks follows the [archetypes on Spire Codex](https://spire-codex.com/archetypes) and the [Ironclad guide on finalboss.io](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad). All win rates and scores come from runs of the agent in this repository. The example decks are won runs of the published model with that key card. `scripts/battle_log.py --card NAME --seed SEED` plays them again. To see how well one of your own runs built such a deck, name the same card in a [review](TUTOR.md).
 
-| Key card | Game plan | Win rate | Card with the highest synergy | Share of decks |
+| Key card | Game plan | Win rate | Card with the highest synergy | Share of all decks with this card |
 |---|---|---|---|---|
 | [Dominate](#dominate) | Stack Vulnerable, then turn it into Strength | 50% | Offering +2.8 | 18% |
 | [Barricade](#barricade) | Keep adding Block that no longer expires | 59% | Cascade +3.8 | 9% |
@@ -23,7 +23,7 @@ As a check, the runs were split into two parts of 309,000 and 125,000 runs. For 
 
 Two limitations apply to all numbers on this page except the [last section](#results-by-key-card):
 
-- The win rates come from training runs with random moves and from earlier versions of the network, and count only runs that reached the bosses of Act 3. They are meant for comparing cards with each other, not as the strength of the agent.
+- The win rates come from training runs, in which the agent deliberately varied its moves, and from earlier, weaker versions of the network, and count only runs that reached the bosses of Act 3. They are meant for comparing cards with each other, not as the strength of the agent.
 - The data is observational. A card can look good because it was picked in runs that were already going well.
 
 Red bars in the figures are cards and relics with a synergy score of at least 1 that raise the win rate of the deck by at least 1 point. Blue bars have a score of −1 or less and raise it by less than 1 point. At most six cards and four relics are shown in red, and four in blue.
@@ -142,7 +142,7 @@ Stoke fits it best. It exhausts the whole hand and replaces it with the same num
 
 The relics with the highest synergy are Game Piece, which draws a card whenever a Power is played, and Mummified Hand, which makes a card in hand free whenever a Power is played. Decks with Mummified Hand win 63%.
 
-Without any card that exhausts others, Feel No Pain brings nothing (49%, compared with 51% for decks with neither). With three such cards the win rate is 56%. As [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) point out, the cards needed to win the fight must not be exhausted along the way.
+Without any card that exhausts others, Feel No Pain does not help (49%, compared with 51% for decks with neither). With three such cards the win rate is 56%. As [guides](https://finalboss.io/slay-the-spire-2-how-to-build-ironclad) point out, the cards needed to win the fight must not be exhausted along the way.
 
 Dark Embrace, which guides usually list with this card, is in only about 660 of these decks (2%), because the agent rarely takes it. That is too few to judge it.
 

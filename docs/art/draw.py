@@ -68,13 +68,13 @@ def curve(theme, hand):
     for i, dx, dy in ((0, 14, 22), (3, 14, 26), (9, 12, 30), (-1, -6, -22)): p.text(d[i][0] + dx, d[i][1] + dy, f"{LOOKS[i][1]}%", 31, "red", "middle" if i < 0 else "start")
     p.text(x(3.8), at(83.6), "average of four models, event training", 28); p.arrow([(x(5.25), at(81.3)), (x(5.36), at(74)), (x(5.49), at(66.6))], width=2.4, head=10); return p
 
-NOTES = ((("wins with any deck",), 2, 90, "grey", "start"), (("wins with a Rupture deck",), 2, 15, "blue", "start"),
+NOTES = ((("wins with any deck",), 2, 90, "grey", "start"), (("wins with Rupture",), 2, 15, "blue", "start"),
          (("Rupture was on offer,", "the player took Taunt"), 20, 14, "red", "start"), (("Brand would", "have doubled", "the chance"), 48, 92, "red", "end"))
 def review(res, notes, name, theme, hand):
     """A reviewed run (the .json that scripts/review.py writes): the chance to win after every floor, grey with any deck, blue with the key card in it. The costly
     places are marked in red the way a teacher corrects a page, up to where the better way would have led. notes: ((words, floor, share, ink, anchor), ...)"""
     X, Y, W, H = 92, 92, 860, 300; p = Sheet(1000, 460, theme, hand, 7, f"{name}. Chance to win after each floor, with the costly choices and fights marked."); at = axis(p, X, Y, W, H, 0, 100, 50)
-    p.text(40, 48, name, 42); x = lambda f: X + 16 + (f - 1) / (res["floors"] - 1) * (W - 40); starts = [1 + sum(res["acts"][:i]) for i in range(len(res["acts"]))]
+    p.text(40, 48, name, 42); p.text(X + W, 48, "chance to win after each floor", 28, "grey", "end"); x = lambda f: X + 16 + (f - 1) / (res["floors"] - 1) * (W - 40); starts = [1 + sum(res["acts"][:i]) for i in range(len(res["acts"]))]
     for i, f in enumerate(starts): p.text(x(f) + 4, Y + H + 38, f"Act {i + 1}", 28, "grey"); i and p.line(x(f) - 6, Y - 4, x(f) - 6, Y + H + 40, "grey", 1.4)
     line = {f: v for f, *v in points_of(res)}
     for n, ink, width in ((0, "grey", 2.4), (1, "blue", 3.2)): p.stroke([(x(f), at(100 * v[n])) for f, v in line.items()], ink, width, shake=.4)
@@ -97,7 +97,7 @@ if __name__ == "__main__":
     called = lambda k: names["relics"][k[2:] + ".title"] if k[:2] == "R:" else names["cards"][k + ".title"]
     for t in ("light", "dark"):
         title(t, hand).save(f"{HERE}/title_{t}.svg"); curve(t, hand).save(f"{HERE}/curve_{t}.svg")
-        with open(f"{HERE}/../../examples/rupture_review.json", encoding="utf-8") as f: review(json.load(f), NOTES, "Rupture deck, lost on floor 48", t, hand).save(f"{HERE}/review_{t}.svg")
+        with open(f"{HERE}/../../examples/rupture_review.json", encoding="utf-8") as f: review(json.load(f), NOTES, "Key card Rupture, lost on floor 48", t, hand).save(f"{HERE}/review_{t}.svg")
         for k in CARD: card(k, t, hand).save(f"{HERE}/card_{k.lower()}_{t}.svg"); deck(k, fits, t, hand, called).save(f"{HERE}/deck_{k.lower()}_{t}.svg")
     page = os.path.join(HERE, "..", "DECKS.md")
     if os.path.exists(page):  # refresh the tables between their marks
