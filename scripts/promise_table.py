@@ -15,7 +15,8 @@ T1     what "own" costs less what steering costs at the same use (straight line 
 --hold-out  test T4: what the mark of a promise does for cards never promised in training, against the other cards of their group;
        --against: each side as a share of what the final network gains on the same cards, for cards differ in what a promise can do for them
 --tests  T1 to T5 with their errors shared by Holm, and the cards that surely cost wins (after A-test; RUNS there, the pupil's runs here)
---partners  do the decks around a promised card hold what goes with it (sts2_env/game/partners.json)? against the decks that hold the card without a promise
+--partners  do the decks around a promised card hold what goes with it (sts2_env/game/partners.json)? against the decks that hold the card without a promise,
+            and against the other conditions on the same runs
 --check only the stop rules of docs/PROMISE_TEST.md: engine errors, "own" = "on" where the card never came, "none" = the look of the same network
 """
 import argparse
@@ -116,6 +117,24 @@ def partners(runs, none, goes, least=10):
         a, b = (n @ np.array([z[side][1:] for z in out.values()]) / n.sum() for side in (0, 1))
         d, e = sum(off) / n.sum(), 1.96 * sum(err) ** 0.5 / n.sum()
         print(f"partners in {n.sum()} decks around {len(out)} promised cards (the same cards without a promise): at least one in {a[0]:.0f}% ({b[0]:.0f}%), {a[1]:.2f} ({b[1]:.2f}) a deck: {d:+.2f} [{d - e:+.2f}, {d + e:+.2f}]; won {a[2]:.0f}% ({b[2]:.0f}%)")
+    return out
+
+
+def beside(runs, goes):
+    """{condition: (runs, "own" less it, one standard error)}: cards and relics that go with the promised card, on the runs (seed, card) whose final decks hold the card under both; seeds as clusters."""
+    have = lambda r: sum(c in goes[r["card"]] for c in map(name, r["deck"])) + sum("R:" + name(x) in goes[r["card"]] for x in r.get("relic_names") or [])
+    by = {}
+    for (s, k, cond), r in runs.items():
+        own = runs.get((s, k, "own"))
+        if cond not in ("none", "own") and own and k in goes and all(k in map(name, x["deck"]) for x in (r, own)):
+            by.setdefault(cond, {}).setdefault(s, []).append(have(own) - have(r))
+    out = {}
+    for cond, seeds in sorted(by.items()):
+        n = np.array([len(x) for x in seeds.values()])
+        d = np.array([sum(x) for x in seeds.values()])
+        m = d.sum() / n.sum()
+        out[cond] = int(n.sum()), m, ((d - m * n) ** 2).sum() ** 0.5 / n.sum()
+        print(f"partners a deck, own less {cond}, on the {n.sum()} runs whose decks hold the card under both: {m:+.3f} +-{out[cond][2]:.3f}")
     return out
 
 
@@ -225,7 +244,9 @@ def main():
         else:
             print("T1: no two steering settings lie around the use of own: play a weaker or a stronger one")
     if a.partners:
-        for k, (x, y) in partners(runs, none, json.load(open("sts2_env/game/partners.json", encoding="utf-8"))).items():
+        goes = json.load(open("sts2_env/game/partners.json", encoding="utf-8"))
+        beside(runs, goes)
+        for k, (x, y) in partners(runs, none, goes).items():
             print(f"    {k:22s} {x[0]:4d} decks: at least one in {x[1]:3.0f}% ({y[1]:3.0f}%), {x[2]:.2f} ({y[2]:.2f}) a deck, won {x[3]:3.0f}% ({y[3]:3.0f}%)")
     final = load(a.against) if a.against else None
     if a.hold_out and not a.tests:

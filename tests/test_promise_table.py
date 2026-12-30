@@ -62,6 +62,12 @@ def test_decks_that_hold_what_goes_with_the_promised_card(capsys):
     out = table.partners(runs, none, {"A": {"B": 0.5, "R:C": 1.0}, "D": {"B": 1.0}})  # D is in no deck without a promise
     assert list(out) == ["A"] and np.allclose(out["A"], [(100, 80, 0.8, 100), (200, 20, 0.2, 0)])
     assert "+0.60 [+0.50, +0.70]" in capsys.readouterr().out
+    # the same runs under two conditions: three seeds, one of them with two cards; a deck without the card is left out
+    held = lambda card, cond, *deck, relics=(): {"card": card, "cond": cond, "deck": ["CARD." + c for c in deck], "relic_names": relics}
+    runs = {(1, "A", "own"): held("A", "own", "A", "B", "B"), (1, "A", "off"): held("A", "off", "A", "B"), (1, "E", "own"): held("E", "own", "E"), (1, "E", "off"): held("E", "off", "E"),
+            (2, "A", "own"): held("A", "own", "A+", relics=["RELIC.C"]), (2, "A", "off"): held("A", "off", "A"), (3, "A", "own"): held("A", "own", "A", "B"), (3, "A", "off"): held("A", "off", "B")}
+    n, more, error = table.beside(runs, {"A": {"B": 0.5, "R:C": 1.0}, "E": {"B": 1.0}})["off"]
+    assert n == 3 and np.allclose([more, error], [2 / 3, (2 / 9) ** 0.5 / 3])
 
 
 def test_shared_errors_and_sure_costs():

@@ -156,3 +156,8 @@ T1 to T5 and their limits stay as they are.
 Practice wears the lesson off, because no reward pays for these cards: on the same seeds, told less not told, decks held 0.204 of them more at 640M, right after the first lesson, and 0.089 at 1,140M. Tried on the 1,140M network, 3,900 dev runs of
 13 cards each, all with the mark on the first copy only: not taught again 3,048 wins and +0.102 cards a deck; strength 8 3,056 wins and +0.180; strength 16 3,030 wins and +0.291. Strength 8 is taken, because 16 costs 0.67 +-0.29 points against it.
 Only the two rows of the mark change, so *none* and every run without a promise stay as they are. T1 to T5 and their limits stay as they are.
+
+2026-12-30 22:53, after A-dev, while the runs of A-test were being played and before any of them was read: **one comparison more in the table of 12-29 12:50**. On the runs whose final decks hold the promised card under both conditions,
+the cards and relics that go with it (`sts2_env/game/partners.json`), *own* less every other condition (`promise_table.py --partners`, one standard error, seeds as clusters). It asks what steering cannot give: a higher score for one card
+fetches this card, and says nothing about the others. On A-dev: own less *steer:8:1* +0.132 +-0.008 a deck (5,220 runs), less *steer:16:1* +0.139 +-0.008, less *off* +0.143 +-0.008, less *on* +0.001 +-0.001. A-test is read the same way, and the number is
+reported whatever it is. T1 on A-dev was +0.48 [-0.05, +1.00]: at the same use the promise was not cheaper than steering. T1 to T5 and their limits stay as they are.
