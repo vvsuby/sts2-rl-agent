@@ -294,22 +294,22 @@ All currently counted relic classes now have direct implementation and test refe
 - Snapshot date: 2026-03-17
 - Reference implementation: `decompiled/`
 - Test snapshot used for this inventory:
-  - [tests/test_combat_parity.py](../tests/test_combat_parity.py)
-  - [tests/test_card_choice_parity.py](../tests/test_card_choice_parity.py)
-  - [tests/test_silent_choice_parity.py](../tests/test_silent_choice_parity.py)
-  - [tests/test_defect_choice_parity.py](../tests/test_defect_choice_parity.py)
-  - [tests/test_colorless_parity.py](../tests/test_colorless_parity.py)
-  - [tests/test_regent_parity.py](../tests/test_regent_parity.py)
-  - [tests/test_necrobinder_parity.py](../tests/test_necrobinder_parity.py)
-  - [tests/test_parity_helpers.py](../tests/test_parity_helpers.py)
-  - [tests/test_events_shared_state_changes_parity.py](../tests/test_events_shared_state_changes_parity.py)
-  - [tests/test_events_act2_state_changes_parity.py](../tests/test_events_act2_state_changes_parity.py)
-  - [tests/test_relic_reward_and_card_reward_hooks_parity.py](../tests/test_relic_reward_and_card_reward_hooks_parity.py)
-  - [tests/test_relic_rest_site_hooks_parity.py](../tests/test_relic_rest_site_hooks_parity.py)
-  - [tests/test_shop_relic_hooks.py](../tests/test_shop_relic_hooks.py)
-  - [tests/test_relic_shop_event_combat_reward_hooks_parity.py](../tests/test_relic_shop_event_combat_reward_hooks_parity.py)
-  - [tests/test_combat_potion_action_space_parity.py](../tests/test_combat_potion_action_space_parity.py)
-  - [tests/test_bridge_state_adapter.py](../tests/test_bridge_state_adapter.py)
+  - [tests/test_combat_parity.py](../../tests/test_combat_parity.py)
+  - [tests/test_card_choice_parity.py](../../tests/test_card_choice_parity.py)
+  - [tests/test_silent_choice_parity.py](../../tests/test_silent_choice_parity.py)
+  - [tests/test_defect_choice_parity.py](../../tests/test_defect_choice_parity.py)
+  - [tests/test_colorless_parity.py](../../tests/test_colorless_parity.py)
+  - [tests/test_regent_parity.py](../../tests/test_regent_parity.py)
+  - [tests/test_necrobinder_parity.py](../../tests/test_necrobinder_parity.py)
+  - [tests/test_parity_helpers.py](../../tests/test_parity_helpers.py)
+  - [tests/test_events_shared_state_changes_parity.py](../../tests/test_events_shared_state_changes_parity.py)
+  - [tests/test_events_act2_state_changes_parity.py](../../tests/test_events_act2_state_changes_parity.py)
+  - [tests/test_relic_reward_and_card_reward_hooks_parity.py](../../tests/test_relic_reward_and_card_reward_hooks_parity.py)
+  - [tests/test_relic_rest_site_hooks_parity.py](../../tests/test_relic_rest_site_hooks_parity.py)
+  - [tests/test_shop_relic_hooks.py](../../tests/test_shop_relic_hooks.py)
+  - [tests/test_relic_shop_event_combat_reward_hooks_parity.py](../../tests/test_relic_shop_event_combat_reward_hooks_parity.py)
+  - [tests/test_combat_potion_action_space_parity.py](../../tests/test_combat_potion_action_space_parity.py)
+  - [tests/test_bridge_state_adapter.py](../../tests/test_bridge_state_adapter.py)
 - Verification status for the parity-focused suites above:
   - `uv run pytest -q ...`
   - Result: `270 passed in 0.29s`

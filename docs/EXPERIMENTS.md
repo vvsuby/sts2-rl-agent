@@ -1,6 +1,6 @@
 # Experiment protocol
 
-Rules that keep the numbers in `paper/` honest, and the commands that produce them.
+Rules that keep the published numbers honest, and the commands that produce them.
 
 ## Seeds
 

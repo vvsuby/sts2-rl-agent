@@ -123,7 +123,7 @@ Core dependencies are `gymnasium` and `numpy`. The `train` extra adds `stable-ba
 
 ### 2. Decompile the game (needed for faithful rules)
 
-The simulator reads card metadata (card tags, end-of-turn-in-hand effects, multiplayer-only flags) from `decompiled/MegaCrit.Sts2.Core.Models.Cards/` when it is imported, and the parity tests compare against the same files. Create the folder from your own copy of the game. The simulator targets game v0.111.1, but the card metadata reader and the parity tests were written against a v0.107.1 decompile (see [GAME_VERSIONS.md](../../GAME_VERSIONS.md)); the card changes after v0.107.1 are applied on top of it (`V0_111_1_METADATA_OVERRIDES` in `sts2_env/cards/reference_static_metadata.py`). A decompile of a newer game build gives newer metadata for the cards changed since v0.107.1, so some parity tests will not match it:
+The simulator reads card metadata (card tags, end-of-turn-in-hand effects, multiplayer-only flags) from `decompiled/MegaCrit.Sts2.Core.Models.Cards/` when it is imported, and the parity tests compare against the same files. Create the folder from your own copy of the game. The simulator targets game v0.111.1, but the card metadata reader and the parity tests were written against a v0.107.1 decompile (see [GAME_VERSIONS.md](GAME_VERSIONS.md)); the card changes after v0.107.1 are applied on top of it (`V0_111_1_METADATA_OVERRIDES` in `sts2_env/cards/reference_static_metadata.py`). A decompile of a newer game build gives newer metadata for the cards changed since v0.107.1, so some parity tests will not match it:
 
 ```bash
 # Install ILSpy CLI
